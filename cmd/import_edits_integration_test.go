@@ -218,16 +218,6 @@ func TestImportOfAVersionVoidedToMakeRoomIsRecordedAgainOnARealDatabase(t *testi
 	if verify := e.must("verify"); !strings.Contains(verify, "沒有無法解釋的差異") {
 		t.Errorf("verify printed:\n%s", verify)
 	}
-
-	// A void that nothing came after is the user's say: apply tells it and leaves it.
-	e.void(l, again[0])
-	if closed := e.must("apply"); !strings.Contains(closed, "這個版本已作廢 1 筆") || strings.Contains(closed, "已重新記錄") {
-		t.Errorf("apply after the user gave the unit up printed:\n%s", closed)
-	}
-	if n := len(e.ofRow(l, paid)); n != 3 {
-		t.Errorf("the ledger has %d transactions of the row, want 3: nothing recorded", n)
-	}
-
 }
 
 func TestImportOfAPlanOfInstalmentsTheExportNoLongerHasOnARealDatabase(t *testing.T) {

@@ -241,7 +241,6 @@ func TestWhatTheCommandsPrintIsInChinese(t *testing.T) {
 				New:      map[model.UnitKind]int{model.KindExpense: 2}, Updated: map[model.UnitKind]int{model.KindIncome: 1},
 				Revived:   map[model.UnitKind]int{model.KindTransfer: 1},
 				Duplicate: map[model.UnitKind]int{model.KindDealing: 1}, Stale: stale, Blocked: blocked, Uncovered: uncovered,
-				Voided:             []usecase.VoidedUnit{{Unit: unit, Lines: []int{6}}},
 				Removed:            []usecase.Orphan{waiting},
 				Orphans:            []usecase.Orphan{counting},
 				Failed:             []usecase.Failure{{Unit: unit, Lines: []int{4}, Err: errors.New("ledger refuses")}},

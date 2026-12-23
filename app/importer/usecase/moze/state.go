@@ -45,7 +45,7 @@ type state struct {
 	planRows    map[string]bool
 	units       map[string][]versioned
 	rowUnits    map[string]map[string]bool
-	adjustments map[string]bool
+	adjustments map[string]model.Adjustment
 	// instalmentUnits are the units of the plan that are made of rows of an instalment
 	// (a conversion, a payment, interest), by ID, with the account of the ledger they
 	// are of; plansGone are the plans of instalments the import recorded that the plan
@@ -240,9 +240,9 @@ func (st *state) index(plan model.Plan) {
 			}
 		}
 	}
-	st.adjustments = map[string]bool{}
+	st.adjustments = map[string]model.Adjustment{}
 	for _, adj := range plan.Adjustments {
-		st.adjustments[adj.Key] = true
+		st.adjustments[adj.Row] = adj
 	}
 	st.units = map[string][]versioned{}
 	st.rowUnits = map[string]map[string]bool{}
@@ -255,7 +255,7 @@ func (st *state) index(plan model.Plan) {
 	sort.Strings(keys)
 	for _, key := range keys {
 		parsed, ok := model.ParseKey(key)
-		if !ok || st.adjustments[key] {
+		if _, adjusts := st.adjustments[parsed.ID]; !ok || adjusts {
 			continue
 		}
 		t := st.byKey[key]

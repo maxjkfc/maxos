@@ -80,8 +80,6 @@ func (a *Importer) applyUnits(ctx context.Context, r refs, st *state, plan model
 			out.Stale = append(out.Stale, st.staleUnit(plan, u))
 		case res == resultBlocked:
 			out.Blocked = append(out.Blocked, usecase.BlockedUnit{Unit: u, Lines: linesOf(plan, u), Plan: st.look(u).blocker()})
-		case res == resultVoided:
-			out.Voided = append(out.Voided, usecase.VoidedUnit{Unit: u, Lines: linesOf(plan, u)})
 		case res == resultRevived:
 			out.Revived[u.Kind]++
 		case res == resultUpdated:
@@ -123,9 +121,8 @@ const (
 	// resultUpdated is a unit whose draft of an earlier version was discarded and
 	// recorded again (or whose earlier version was voided, and is recorded again).
 	resultUpdated
-	// resultRevived is a unit whose present version had been voided, to make room for
-	// another version that is gone too, and which is recorded again under a key of its
-	// own.
+	// resultRevived is a unit whose present version had been voided, and which is recorded
+	// again under a key of its own.
 	resultRevived
 	// resultDuplicate is a unit the ledger had in the version the plan says.
 	resultDuplicate
@@ -135,8 +132,6 @@ const (
 	// resultBlocked is a unit that a plan of instalments that is gone, and confirmed,
 	// holds back: it is not recorded beside it.
 	resultBlocked
-	// resultVoided is a unit whose present version the user voided, which stays so.
-	resultVoided
 )
 
 // applyUnit brings the ledger up to what the plan says of the unit. The transactions of
@@ -146,9 +141,8 @@ const (
 // confirmed; otherwise the drafts are discarded, and the unit is recorded. The
 // transactions it already has in its present version are not recorded again, which is
 // how an apply that was cut short is taken up where it stopped. A present version that
-// was voided is left so, unless the void was what made room for a version that is gone
-// too: then it is recorded again, under a key of its own, since the ledger would answer
-// the key it has with the voided transaction.
+// was voided is recorded again, under a key of its own, since the ledger would answer the
+// key it has with the voided transaction.
 func (a *Importer) applyUnit(ctx context.Context, r refs, st *state, u model.Unit) (result, error) {
 	l := st.look(u)
 	s, _ := stateOf(u, l)
@@ -158,8 +152,6 @@ func (a *Importer) applyUnit(ctx context.Context, r refs, st *state, u model.Uni
 		return resultStale, nil
 	case s == unitBlocked:
 		return resultBlocked, nil
-	case s == unitVoid:
-		return resultVoided, nil
 	case (s == unitDraft || s == unitConfirmed) && len(drafts) == 0:
 		// All of it is there, in the version the plan says, and nothing is left of
 		// another: nothing to ask of the ledger.
@@ -173,11 +165,7 @@ func (a *Importer) applyUnit(ctx context.Context, r refs, st *state, u model.Uni
 		st.discarded[o.tx.ID] = true
 		discarded++
 	}
-	attempt := l.attempt
-	if s == unitRevived {
-		attempt++
-	}
-	c, err := a.record(ctx, r, u, attempt)
+	c, err := a.record(ctx, r, u, l.attempt)
 	if err != nil {
 		return resultNew, err
 	}

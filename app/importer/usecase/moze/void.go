@@ -3,12 +3,15 @@ package moze
 import (
 	"context"
 	"errors"
+	"slices"
 
+	finance "github.com/maxjkfc/maxos/app/finance/usecase/port/in/usecase"
+	"github.com/maxjkfc/maxos/app/importer/domain/model"
 	"github.com/maxjkfc/maxos/app/importer/usecase/port/in/usecase"
 )
 
 // Void voids what the other use cases tell the user to void, and nothing else, and only
-// when Confirmed says so; without it, it says what it would void. Each transaction is
+// when Expected says so; without it, it says what it would void. Each transaction is
 // voided on its own, so a call that stops half way is taken up by the next one: what is
 // void is not in the way any more, and is not listed again.
 func (a *Importer) Void(ctx context.Context, in usecase.VoidInput) (usecase.VoidOutput, error) {
@@ -19,13 +22,22 @@ func (a *Importer) Void(ctx context.Context, in usecase.VoidInput) (usecase.Void
 	}
 	plan := ld.plan
 	out.Warnings = plan.Warnings
+	out.Export = in.Export
+	out.First, out.Last = plan.Days()
 	st, err := a.openState(ctx, plan)
 	var later *usecase.LaterStartError
+	if err == nil || errors.As(err, &later) {
+		// Before anything else: of what an old export does not have, it does not say
+		// whether it is wrong or came later.
+		if after := st.after(plan); len(after) > 0 {
+			return out, &usecase.OlderExportError{Last: out.Last, LedgerLast: after[len(after)-1].OccurredOn, Count: len(after)}
+		}
+	}
 	switch {
 	case errors.As(err, &later) && in.BeforeExport:
 		// What the export says of the rest is only known once these are gone.
 		out.Before = later.Before
-		return out, a.takeBack(ctx, st, in, out.Before, &out)
+		return out, a.takeBack(ctx, st, in, slices.Clone(out.Before), &out)
 	case err != nil:
 		return out, err
 	}
@@ -53,20 +65,39 @@ func (a *Importer) Void(ctx context.Context, in usecase.VoidInput) (usecase.Void
 	return out, a.takeBack(ctx, st, in, append(all, out.Orphans...), &out)
 }
 
+// after are the transactions of the import, not void, of days after the last row of the
+// export, the oldest first. An opening balance is dated from another row, so its day says
+// nothing.
+func (st *state) after(plan model.Plan) []finance.Transaction {
+	_, last := plan.Days()
+	var out []finance.Transaction
+	for _, t := range st.byKey {
+		if t.Status != "void" && t.Kind != openingKind && t.OccurredOn.After(last) {
+			out = append(out, t)
+		}
+	}
+	oldestFirst(out)
+	return out
+}
+
 // takeBack voids the confirmed ones of the transactions and discards the drafts, when the
-// user has said so. One that is in the list twice, as it is for two units that are made of
-// its rows, is taken back once.
+// user has said how many they are. One that is in the list twice, as it is for two units
+// that are made of its rows, is taken back once.
 func (a *Importer) takeBack(ctx context.Context, st *state, in usecase.VoidInput, ts []usecase.Orphan, out *usecase.VoidOutput) error {
 	seen := map[string]bool{}
-	for _, o := range ts {
-		if seen[o.Key] {
-			continue
-		}
+	ts = slices.DeleteFunc(ts, func(o usecase.Orphan) bool {
+		again := seen[o.Key]
 		seen[o.Key] = true
-		out.Found++
-		if !in.Confirmed {
-			continue
-		}
+		return again
+	})
+	out.Found = len(ts)
+	if in.Expected == 0 {
+		return nil
+	}
+	if in.Expected != out.Found {
+		return &usecase.VoidCountError{Expected: in.Expected, Found: out.Found}
+	}
+	for _, o := range ts {
 		id := st.byKey[o.Key].ID
 		if !o.Confirmed() {
 			if err := a.ledger.DiscardDraft.DiscardDraft(ctx, id); err != nil {

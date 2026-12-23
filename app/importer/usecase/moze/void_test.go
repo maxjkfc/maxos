@@ -2,6 +2,7 @@ package moze_test
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -66,13 +67,13 @@ func TestAVersionThatWasVoidedToMakeRoomIsRecordedAgainWhenThePlanGoesBackToIt(t
 		t.Fatalf("keys = %v, want both versions void", got)
 	}
 	st, err := w.imp.Status(context.Background(), usecase.StatusInput{Files: w.files})
-	if err != nil || st.Months[0].NotApplied != 1 || st.Months[0].Voided != 0 {
+	if err != nil || st.Months[0].NotApplied != 1 {
 		t.Errorf("status = %+v, %v, want the unit to be one that apply records", st.Months[0], err)
 	}
 
 	out := w.apply()
-	if out.Revived[model.KindIncome] != 1 || sum(out.Updated) != 0 || sum(out.New) != 0 || len(out.Voided) != 0 || len(out.Stale) != 0 || len(out.Failed) != 0 {
-		t.Fatalf("apply = revived %v, updated %v, new %v, voided %d, stale %d, want the one unit revived", out.Revived, out.Updated, out.New, len(out.Voided), len(out.Stale))
+	if out.Revived[model.KindIncome] != 1 || sum(out.Updated) != 0 || sum(out.New) != 0 || len(out.Stale) != 0 || len(out.Failed) != 0 {
+		t.Fatalf("apply = revived %v, updated %v, new %v, stale %d, want the one unit revived", out.Revived, out.Updated, out.New, len(out.Stale))
 	}
 	got := w.keysOf(key)
 	if len(got) != 3 || !strings.Contains(got[2], "~2 draft") {
@@ -86,7 +87,7 @@ func TestAVersionThatWasVoidedToMakeRoomIsRecordedAgainWhenThePlanGoesBackToIt(t
 	// further apply has nothing to do.
 	w.mustConfirm("2026-01")
 	again := w.apply()
-	if sum(again.New)+sum(again.Updated)+sum(again.Revived) != 0 || len(again.Voided) != 0 || len(again.Stale) != 0 {
+	if sum(again.New)+sum(again.Updated)+sum(again.Revived) != 0 || len(again.Stale) != 0 {
 		t.Errorf("a further apply = %+v, want nothing to do", again)
 	}
 	v, err := w.imp.Verify(context.Background(), usecase.VerifyInput{Files: w.files})
@@ -130,36 +131,53 @@ func TestAVersionVoidedThenTheDraftOfAnotherDiscardedWhenThePlanGoesBack(t *test
 	}
 }
 
-func TestAVoidNothingCameAfterIsLeftAndSaid(t *testing.T) {
+// Whoever voids a unit that the plan has, and for whatever reason, the plan still has it: to
+// be rid of a row is to leave it out in the mapping.
+func TestAVoidedUnitThatThePlanHasIsRecordedAgainUnlessTheMappingLeavesItOut(t *testing.T) {
 	w := applied(t)
 	w.mustConfirm("2026-01")
 	key := w.rowKeyOf("Someone paid")
-	before := len(w.ledger.txns)
-	if n := w.ledger.void("moze:" + key); n != 1 {
-		t.Fatalf("voided %d transactions", n)
+	w.ledger.void("moze:" + key)
+	if _, err := w.confirm("2026-01"); !errors.Is(err, usecase.ErrNotApplied) {
+		t.Errorf("confirm = %v, want it to wait for the unit", err)
 	}
+	if out := w.apply(); out.Revived[model.KindIncome] != 1 {
+		t.Fatalf("apply = %+v, want the unit recorded again", out)
+	}
+	w.mustConfirm("2026-01")
 
+	w.ledger.void("moze:" + key)
+	w.override(key, model.RowOverride{Treatment: model.TreatmentSkip})
+	if out := w.apply(); sum(out.Revived)+sum(out.New)+sum(out.Updated) != 0 {
+		t.Errorf("apply = %+v, want nothing recorded of a row that is left out", out)
+	}
+}
+
+// Only the expense of the two was voided, as a void that stopped half way leaves them, and
+// the plan is what it was: the reward is in the way, and the two are recorded together.
+func TestHalfOfARewardedExpenseThatIsLeftIsInTheWay(t *testing.T) {
+	w := applied(t)
+	w.mustConfirm("2026-01")
+	key := w.rowKeyOf("Coffee")
+	for _, x := range w.ledger.ofRow(key) {
+		if !strings.HasSuffix(x.IdempotencyKey, model.RewardKeySuffix) {
+			w.ledger.void(x.IdempotencyKey)
+			break
+		}
+	}
+	// The start of the key of the expense is that of the reward too.
+	for _, x := range w.ledger.ofRow(key) {
+		if strings.HasSuffix(x.IdempotencyKey, model.RewardKeySuffix) {
+			x.Status, x.VoidedAt = "confirmed", nil
+		}
+	}
 	out := w.apply()
-	if len(out.Voided) != 1 || out.Voided[0].Unit.Kind != model.KindIncome || len(out.Voided[0].Lines) != 1 {
-		t.Fatalf("voided = %+v, want the one unit told", out.Voided)
+	if len(out.Stale) != 1 || len(out.Stale[0].Confirmed) != 1 || !strings.HasSuffix(out.Stale[0].Confirmed[0].Key, model.RewardKeySuffix) {
+		t.Fatalf("stale = %+v, want the reward that is left", out.Stale)
 	}
-	if sum(out.New)+sum(out.Updated)+sum(out.Revived) != 0 || len(out.Stale) != 0 {
-		t.Errorf("apply = new %v, updated %v, revived %v, want nothing recorded", out.New, out.Updated, out.Revived)
-	}
-	// It is not one of the units the ledger already had: it is not there, and it is said.
-	if want := len(w.plan().Units) - 1; sum(out.Duplicate) != want {
-		t.Errorf("duplicates = %d, want %d: the voided unit is not counted as one", sum(out.Duplicate), want)
-	}
-	if len(w.ledger.txns) != before {
-		t.Errorf("the ledger has %d transactions, want %d", len(w.ledger.txns), before)
-	}
-	st, err := w.imp.Status(context.Background(), usecase.StatusInput{Files: w.files})
-	if err != nil || st.Months[0].Voided != 1 || st.Months[0].NotApplied != 0 {
-		t.Errorf("status = %+v, %v, want the unit counted as voided", st.Months[0], err)
-	}
-	// The month it is in does not wait for it.
-	if _, err := w.confirm("2026-01"); err != nil {
-		t.Errorf("confirm = %v, want a voided unit not to stand in the way", err)
+	w.ledger.void(out.Stale[0].Confirmed[0].Key)
+	if out := w.apply(); out.Revived[model.KindExpenseReward] != 1 {
+		t.Errorf("apply = %+v, want the two recorded again", out)
 	}
 }
 

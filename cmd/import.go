@@ -294,10 +294,11 @@ func newImportVerifyCmd() *cobra.Command {
 
 func newImportVoidCmd() *cobra.Command {
 	var files importFiles
-	var yes, beforeExport bool
+	var yes int
+	var beforeExport bool
 	c := &cobra.Command{
 		Use:   "void",
-		Short: "List the confirmed transactions of the import that the other commands say to void; with --yes, void them",
+		Short: "List the confirmed transactions of the import that the other commands say to void; with --yes and how many they are, void them",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			resolved, err := files.resolve()
@@ -305,7 +306,7 @@ func newImportVoidCmd() *cobra.Command {
 				return err
 			}
 			return runImport(cmd, func(ctx context.Context, w io.Writer, uc importDeps) error {
-				out, err := uc.Void.Void(ctx, usecase.VoidInput{Files: resolved, Confirmed: yes, BeforeExport: beforeExport})
+				out, err := uc.Void.Void(ctx, usecase.VoidInput{Files: resolved, Expected: yes, BeforeExport: beforeExport})
 				if err != nil && out.Voided+out.Discarded == 0 {
 					return refuse(w, out.Warnings, err)
 				}
@@ -320,7 +321,7 @@ func newImportVoidCmd() *cobra.Command {
 		},
 	}
 	files.bind(c)
-	c.Flags().BoolVar(&yes, "yes", false, "void what is listed; without it nothing is changed. A void cannot be undone")
+	c.Flags().IntVar(&yes, "yes", 0, "void what is listed, which is this many; without it nothing is changed. A void cannot be undone")
 	c.Flags().BoolVar(&beforeExport, "before-export", false, "the first rows were deleted in MOZE, and the export is whole: take back what the ledger has before it")
 	return c
 }
