@@ -28,15 +28,15 @@ type detailsInput struct {
 	Merchant       string   `json:"merchant,omitempty" jsonschema:"The shop or the payer, when known."`
 	Area           string   `json:"area,omitempty" jsonschema:"The area it belongs to. Choose the one that fits; leave it out when a project decides it."`
 	Project        string   `json:"project,omitempty" jsonschema:"Only when the owner names a project. One that is active on the day is applied by itself."`
-	NoProject      bool     `json:"no_project,omitempty" jsonschema:"True for what has nothing to do with the project active on the day, such as rent, a subscription or the salary."`
+	NoProject      bool     `json:"no_project,omitempty" jsonschema:"True for a fixed charge, such as rent or a subscription, that has nothing to do with the project active on the day. Every other transaction of the day goes to that project, a transfer too."`
 	Tags           []string `json:"tags,omitempty" jsonschema:"Only tags the owner asks for."`
 }
 
 type feeInput struct {
 	Account   string `json:"account" jsonschema:"The account the fee is paid from."`
 	Currency  string `json:"currency" jsonschema:"The code of what the fee is paid in: a currency, or another instrument such as TRX."`
-	Amount    string `json:"amount"`
-	AmountTWD string `json:"amount_twd,omitempty" jsonschema:"As for amounts: only when the owner or the receipt says it."`
+	Amount    string `json:"amount" jsonschema:"As a plain number. It is taken out of the account besides the amount of the transaction, so that amount has to be the one before the fee."`
+	AmountTWD string `json:"amount_twd,omitempty" jsonschema:"Only when the fee is not in TWD, and only when the owner or the receipt says the amount in TWD. Otherwise leave it out: the server uses the exchange rate of the day."`
 	Category  string `json:"category" jsonschema:"An expense category, the one for fees."`
 	Memo      string `json:"memo,omitempty"`
 }
@@ -187,7 +187,8 @@ type incomeLine struct {
 
 func addRecordIncomeTool(s *sdk.Server, caller mcpserver.Caller, uc usecase.NoteIncome) {
 	addRecordTool(s, "record_income", "Record income draft",
-		"Record one income of the owner, such as the salary. Money that a party pays back is not one: use record_dealing. Cashback and card rewards are not either: use record_reward.",
+		"Record one income of the owner, such as the salary. A refund of a purchase from the shop, to a card too, is recorded as an income of the category for refunds, with the category of the purchase in memo. "+
+			"Money that a party pays back is not an income: use record_dealing. Cashback and card rewards are not either: use record_reward.",
 		func(ctx context.Context, r *reader, in incomeInput) (usecase.NoteOutput, error) {
 			n := usecase.NoteIncomeInput{Account: in.Account, Currency: in.Currency, Fees: r.fees(in.Fees)}
 			for i, l := range in.Lines {
@@ -232,7 +233,7 @@ type exchangeInput struct {
 	FromAmount   string     `json:"from_amount" jsonschema:"What was really given up, as a plain number. A fee is not in it."`
 	ToAccount    string     `json:"to_account" jsonschema:"The account the currency received came into. It may be the same account."`
 	ToCurrency   string     `json:"to_currency"`
-	ToAmount     string     `json:"to_amount" jsonschema:"What was really received. Ask the owner for it: do not work it out from a rate."`
+	ToAmount     string     `json:"to_amount" jsonschema:"What was received before any fee. When a fee was taken out of it and the owner knows only what arrived, add the fee back, or leave the fee out. Ask the owner for it: do not work it out from a rate."`
 	Fees         []feeInput `json:"fees,omitempty" jsonschema:"Fees that were charged, besides the amounts."`
 }
 
@@ -256,14 +257,14 @@ type dealingInput struct {
 	Account   string     `json:"account" jsonschema:"The owner's account that the money left or came into."`
 	Party     string     `json:"party"`
 	Currency  string     `json:"currency"`
-	Amount    string     `json:"amount" jsonschema:"As a plain number, greater than zero in either direction."`
+	Amount    string     `json:"amount" jsonschema:"As a plain number, greater than zero in either direction, before any fee."`
 	Fees      []feeInput `json:"fees,omitempty" jsonschema:"Fees that were charged, besides the amount."`
 }
 
 func addRecordDealingTool(s *sdk.Server, caller mcpserver.Caller, uc usecase.NoteDealing) {
 	addRecordTool(s, "record_dealing", "Record dealing draft",
 		"Record money that moves between the owner and a party they settle with: a loan, paying something entirely for someone, or being paid back. It changes what the party owes, and is neither an expense nor an income. "+
-			"When the owner paid for themselves and others together, use record_expense with shares.",
+			"When the owner paid for themselves and others together, use record_expense with shares. When a party paid for something of the owner's, no money came into an account: use record_expense with paid_by.",
 		func(ctx context.Context, r *reader, in dealingInput) (usecase.NoteOutput, error) {
 			n := usecase.NoteDealingInput{
 				Direction: in.Direction, Account: in.Account, Party: in.Party, Currency: in.Currency,
@@ -278,15 +279,15 @@ type rewardInput struct {
 	detailsInput
 	Account   string     `json:"account" jsonschema:"The account the reward was paid into."`
 	Currency  string     `json:"currency" jsonschema:"The code of what the reward was paid in: a currency, or another instrument."`
-	Amount    string     `json:"amount" jsonschema:"As a plain number."`
+	Amount    string     `json:"amount" jsonschema:"As a plain number, before any fee."`
 	AmountTWD string     `json:"amount_twd,omitempty" jsonschema:"Only when it was not paid in TWD, and only when the owner says the amount in TWD. Otherwise leave it out: the server uses the exchange rate of the day."`
 	Fees      []feeInput `json:"fees,omitempty" jsonschema:"Fees that were charged, besides the amount."`
 }
 
 func addRecordRewardTool(s *sdk.Server, caller mcpserver.Caller, uc usecase.NoteReward) {
 	addRecordTool(s, "record_reward", "Record reward draft",
-		"Record money or credit that a card or another means of payment gave back afterwards, such as cashback. A discount at the checkout is not one: it belongs to the expense. "+
-			"Points are recorded only when they pay for something: the expense at the full price, and a reward of what the points paid into the same account.",
+		"Record money or credit that a card or another means of payment gave back afterwards, such as cashback. A discount at the checkout is not one: it belongs to the expense. A refund from the shop is not one either: use record_income. "+
+			"Points are recorded only when they pay for something: the expense at the full price, and a reward of what the points paid into the same account, each with an idempotency_key of its own.",
 		func(ctx context.Context, r *reader, in rewardInput) (usecase.NoteOutput, error) {
 			n := usecase.NoteRewardInput{
 				Account: in.Account, Instrument: in.Currency,

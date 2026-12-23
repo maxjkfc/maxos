@@ -149,6 +149,19 @@ func (l *lookUp) optional(what, name string, entries []entry) *uuid.UUID {
 	return new(l.id(what, name, entries))
 }
 
+// optionalOfAny is optional for reading: an entry that is not in use can be named too,
+// when none that is in use has the name.
+func (l *lookUp) optionalOfAny(what, name string, entries []entry) *uuid.UUID {
+	if id, err := find(what, name, entries); err == nil {
+		return &id
+	}
+	all := slices.Clone(entries)
+	for i := range all {
+		all[i].inUse = true
+	}
+	return l.optional(what, name, all)
+}
+
 func (l *lookUp) err() error { return errors.Join(l.problems...) }
 
 // converter works out amounts in the base currency, from the rates of the day of the
@@ -449,14 +462,4 @@ func (dir *directory) decimals(id uuid.UUID) int32 {
 		}
 	}
 	return 0
-}
-
-// anyOf returns the entries as they are looked up for reading: those that are not in
-// use can be named too.
-func anyOf(entries []entry) []entry {
-	out := slices.Clone(entries)
-	for i := range out {
-		out[i].inUse = true
-	}
-	return out
 }

@@ -26,7 +26,7 @@ type findInput struct {
 
 type findOutput struct {
 	Transactions []transaction `json:"transactions" jsonschema:"Newest first."`
-	HasMore      bool          `json:"has_more" jsonschema:"True when more follow: call again with offset advanced. Do not add amounts up before you have them all."`
+	HasMore      bool          `json:"has_more" jsonschema:"True when more follow: call again with offset advanced by the number of transactions returned. Do not add amounts up before you have them all."`
 }
 
 func addFindTransactionsTool(s *sdk.Server, find usecase.FindTransactions) {
@@ -47,7 +47,9 @@ func addFindTransactionsTool(s *sdk.Server, find usecase.FindTransactions) {
 			Account: in.Account, Party: in.Party, Project: in.Project, Area: in.Area,
 			Limit: in.Limit, Offset: in.Offset,
 		})
-		if name, ok := errors.AsType[*usecase.UnknownNameError](err); ok && name != nil {
+		// Without the advice of explain, which is for recording.
+		var name *usecase.UnknownNameError
+		if errors.As(err, &name) {
 			return nil, findOutput{}, err
 		}
 		if err != nil {

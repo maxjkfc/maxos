@@ -5,6 +5,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/google/uuid"
@@ -217,7 +218,42 @@ func TestAKeyThatRecordedAnotherKindIsRefused(t *testing.T) {
 
 	b.refused("record_reward", asked(map[string]any{
 		"idempotency_key": args["idempotency_key"], "original_text": args["original_text"], "account": "海妖", "currency": "TWD", "amount": "120",
-	}), "another kind", wrong.Draft.ID, "discard_draft", "new idempotency_key")
+	}), "another kind", wrong.Draft.ID, "No draft was made", "discard_draft", "new idempotency_key")
+}
+
+func TestCallsAtTheSameTimeOfTwoKindsWithOneKeyRecordOne(t *testing.T) {
+	b := newBooksOfAllKinds(t)
+	spend := expense(nil)
+	reward := asked(map[string]any{
+		"idempotency_key": spend["idempotency_key"], "original_text": spend["original_text"], "account": "海妖", "currency": "TWD", "amount": "120",
+	})
+	type answer struct {
+		tool string
+		res  *mcp.CallToolResult
+	}
+	answers := make([]answer, 8)
+	var wg sync.WaitGroup
+	for i := range answers {
+		wg.Go(func() {
+			tool, args := "record_expense", spend
+			if i%2 == 1 {
+				tool, args = "record_reward", reward
+			}
+			res, _ := b.session.CallTool(context.Background(), &mcp.CallToolParams{Name: tool, Arguments: args})
+			answers[i] = answer{tool, res}
+		})
+	}
+	wg.Wait()
+
+	if n := b.count(`SELECT count(*) FROM fin_transaction`); n != 1 {
+		t.Fatalf("%d transactions, want 1", n)
+	}
+	recordedBy := "record_" + b.drafts()[0].Kind
+	for _, a := range answers {
+		if a.res == nil || a.res.IsError == (a.tool == recordedBy) {
+			t.Errorf("%s recorded it, and %s was answered %+v", recordedBy, a.tool, a.res)
+		}
+	}
 }
 
 func TestARateIsAskedForOnceForEachCurrency(t *testing.T) {
@@ -261,6 +297,7 @@ func TestFindingTransactionsOfAnyOrigin(t *testing.T) {
 		{"an account", map[string]any{"account": "國泰cube信用卡"}, []string{mine.Draft.ID, imported}},
 		{"a party", map[string]any{"party": "Joyce"}, []string{lent.Draft.ID}},
 		{"a project", map[string]any{"project": "沖繩"}, []string{mine.Draft.ID}},
+		{"an area", map[string]any{"area": "旅遊"}, []string{mine.Draft.ID}},
 		{"a status that none has", map[string]any{"status": "void"}, nil},
 	}
 	for _, tt := range tests {
@@ -286,6 +323,24 @@ func TestFindingTransactionsOfAnyOrigin(t *testing.T) {
 	b.ok("find_transactions", map[string]any{"limit": 2}, &page)
 	if len(page.Transactions) != 2 || !page.HasMore {
 		t.Errorf("a page of 2 = %+v", page)
+	}
+	b.ok("find_transactions", map[string]any{"limit": 2, "offset": 2}, &page)
+	if len(page.Transactions) != 1 || page.Transactions[0].ID != imported || page.HasMore {
+		t.Errorf("the page after it = %+v, want only %s", page, imported)
+	}
+
+	// An archived account can be read of, unless one in use has the name.
+	if _, err := b.pool.Exec(ctx, `UPDATE fin_account SET archived_at = now() WHERE id = $1`, b.cash.ID); err != nil {
+		t.Fatal(err)
+	}
+	b.ok("find_transactions", map[string]any{"account": "國泰Cube 信用卡"}, &page)
+	if len(page.Transactions) != 2 {
+		t.Errorf("%d transactions of the archived card, want 2", len(page.Transactions))
+	}
+	made(b.ledger.CreateAccount.CreateAccount(ctx, usecase.CreateAccountInput{Name: "國泰cube 信用卡", Kind: "card"}))
+	b.ok("find_transactions", map[string]any{"account": "國泰cube 信用卡"}, &page)
+	if len(page.Transactions) != 0 {
+		t.Errorf("%d transactions of the new card, want none", len(page.Transactions))
 	}
 	b.refused("find_transactions", map[string]any{"account": "國泰"}, `no account is called "國泰"`)
 	b.refused("find_transactions", map[string]any{"kind": "lunch"}, "refused", "want expense, income")
@@ -314,6 +369,24 @@ func TestVoidingTakesBackWhatTheToolsRecordedAndNothingElse(t *testing.T) {
 	}
 	if held := b.balances(); len(held) != 0 {
 		t.Errorf("a void expense counts: %q", held)
+	}
+
+	// At the same time, one call voids it and the others find it void.
+	var other recorded
+	b.ok("record_expense", expense(nil), &other)
+	b.ok("confirm_drafts", map[string]any{"ids": []string{other.Draft.ID}}, &struct{}{})
+	results := make([]*mcp.CallToolResult, 6)
+	var wg sync.WaitGroup
+	for i := range results {
+		wg.Go(func() {
+			results[i], _ = b.session.CallTool(ctx, &mcp.CallToolParams{Name: "void_transaction", Arguments: map[string]any{"id": other.Draft.ID}})
+		})
+	}
+	wg.Wait()
+	for _, res := range results {
+		if res == nil || res.IsError {
+			t.Errorf("a call to void at the same time was answered %+v", res)
+		}
 	}
 
 	// A late repeat of the record shows the void one, and records nothing.

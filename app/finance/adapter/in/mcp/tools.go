@@ -21,7 +21,7 @@ type contextOutput struct {
 	IncomeCategories  []string         `json:"income_categories"`
 	Currencies        []string         `json:"currencies"`
 	OtherInstruments  []string         `json:"other_instruments" jsonschema:"What the owner holds that is not a currency, such as BTC. Buying and selling them cannot be recorded with these tools."`
-	Areas             []string         `json:"areas" jsonschema:"The sides of the owner's life an expense can belong to."`
+	Areas             []string         `json:"areas" jsonschema:"The sides of the owner's life a transaction can belong to."`
 	Projects          []contextProject `json:"projects"`
 	Parties           []string         `json:"parties" jsonschema:"People and organisations the owner settles money with."`
 	Tags              []string         `json:"tags"`
@@ -35,7 +35,7 @@ type contextAccount struct {
 
 type contextProject struct {
 	Name        string `json:"name"`
-	ActiveToday bool   `json:"active_today" jsonschema:"True when today is in its active period. An expense of today goes to it by itself when it is the only such project; when there are several, none is applied: ask the owner which one and give it in project."`
+	ActiveToday bool   `json:"active_today" jsonschema:"True when today is in its active period. A transaction of today goes to it by itself when it is the only such project; when there are several, none is applied: ask the owner which one and give it in project."`
 }
 
 func addContextTool(s *sdk.Server, get usecase.GetBookkeepingContext) {
@@ -78,7 +78,7 @@ type listInput struct {
 
 type listOutput struct {
 	Drafts  []transaction `json:"drafts" jsonschema:"Newest first."`
-	HasMore bool          `json:"has_more" jsonschema:"True when more drafts follow: call again with offset advanced."`
+	HasMore bool          `json:"has_more" jsonschema:"True when more drafts follow: call again with offset advanced by the number of drafts returned."`
 }
 
 func addListDraftsTool(s *sdk.Server, list usecase.ListNotedDrafts) {

@@ -142,7 +142,7 @@ adapter  →  usecase  →  domain
 
 適用於所有經 MCP 進來的寫入。
 
-1. 每次新增都帶冪等鍵，重複呼叫回傳既有結果。只改變既有資料狀態的寫入（確認、捨棄）以對象的 id 識別，不另帶鍵：重複呼叫不出錯，也不再改變任何東西。
+1. 每次新增都帶冪等鍵，重複呼叫回傳既有結果。只改變既有資料狀態的寫入（確認、捨棄、作廢）以對象的 id 識別，不另帶鍵：重複呼叫不出錯，也不再改變任何東西。
 2. 原始輸入先進 `inbox`，記下來源與身分。
 3. 由模型辨識出的資料先存成草稿，使用者確認後才生效。
 4. 工具是業務動作，不提供任意寫入資料表的工具。
@@ -180,7 +180,7 @@ adapter  →  usecase  →  domain
 | | MCP | 網頁 |
 |---|---|---|
 | 共用註冊表 | `pkg/mcpserver` | `pkg/webserver`（版面、導覽、安全標頭、錯誤頁、金額與日期的格式）；圖表在 `pkg/svgchart` |
-| context 的登記 | `app/<context>/adapter/in/mcp`：`NewRegistrar(use case…)` | `app/<context>/adapter/in/web`：頁面的 handler、view 與內嵌的 `templates/*.gohtml`；`NewRegistrar(Ports)`，`Ports` 是一個沒有 Fx 的普通 struct |
+| context 的登記 | `app/<context>/adapter/in/mcp`：`NewRegistrar(use case…)`，用例多時是 `NewRegistrar(Ports)`，同網頁的做法，填它的 Fx struct 在 `cmd/dp.go` | `app/<context>/adapter/in/web`：頁面的 handler、view 與內嵌的 `templates/*.gohtml`；`NewRegistrar(Ports)`，`Ports` 是一個沒有 Fx 的普通 struct |
 | Fx | `MCPModule`，value group `mcp.registrars` | `WebModule`（`cmd/web.go`），value group `web.registrars`；填 `Ports` 的 Fx struct 也在 `cmd/web.go`，adapter 不認識 Fx |
 | 路徑 | `/mcp` | `/app/` 底下 |
 | 守門 | `verifier.Middleware`（在 `newHTTPHandler` 最外面） | 同一個 verifier；它同時是 `webserver.Registry.Pages` 必填的參數，沒有 guard 就建不出頁面 |

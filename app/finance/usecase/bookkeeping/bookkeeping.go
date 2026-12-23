@@ -143,10 +143,17 @@ func (s *Service) VoidNotedTransaction(ctx context.Context, id uuid.UUID) (useca
 	if t.Status == string(model.StatusVoid) {
 		return usecase.VoidNotedTransactionOutput{Transaction: dir.named(t), AlreadyVoid: true}, nil
 	}
-	if t, err = s.d.Void.VoidTransaction(ctx, id); err != nil {
+	voided, err := s.d.Void.VoidTransaction(ctx, id)
+	if errors.Is(err, model.ErrNotConfirmed) {
+		// It is a draft, or another call voided it in between.
+		if t, getErr := s.d.GetTransaction.GetTransaction(ctx, id); getErr == nil && t.Status == string(model.StatusVoid) {
+			return usecase.VoidNotedTransactionOutput{Transaction: dir.named(t), AlreadyVoid: true}, nil
+		}
+	}
+	if err != nil {
 		return usecase.VoidNotedTransactionOutput{}, err
 	}
-	return usecase.VoidNotedTransactionOutput{Transaction: dir.named(t)}, nil
+	return usecase.VoidNotedTransactionOutput{Transaction: dir.named(voided)}, nil
 }
 
 // FindTransactions turns the names into ids and lists what the ledger finds.
@@ -161,10 +168,10 @@ func (s *Service) FindTransactions(ctx context.Context, in usecase.FindTransacti
 		Kind:      in.Kind,
 		From:      in.From,
 		To:        in.To,
-		AccountID: look.optional("account", in.Account, anyOf(dir.accounts)),
-		PartyID:   look.optional("party", in.Party, anyOf(dir.parties)),
-		ProjectID: look.optional("project", in.Project, anyOf(dir.projects)),
-		AreaID:    look.optional("area", in.Area, anyOf(dir.areas)),
+		AccountID: look.optionalOfAny("account", in.Account, dir.accounts),
+		PartyID:   look.optionalOfAny("party", in.Party, dir.parties),
+		ProjectID: look.optionalOfAny("project", in.Project, dir.projects),
+		AreaID:    look.optionalOfAny("area", in.Area, dir.areas),
 		Limit:     in.Limit,
 		Offset:    in.Offset,
 	}
