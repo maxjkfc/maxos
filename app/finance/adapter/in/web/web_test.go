@@ -69,6 +69,7 @@ func TestTheRoutes(t *testing.T) {
 		"GET /app/cards",
 		"GET /app/cards/{account}",
 		"GET /app/drafts",
+		"GET /app/investments",
 		"GET /app/networth",
 		"GET /app/rewards",
 		"GET /app/spending",
@@ -332,6 +333,7 @@ func TestPagesIssueAFixedNumberOfCalls(t *testing.T) {
 		"the spending, later": "/app/spending?month=2024-03",
 		"the rewards":         "/app/rewards",
 		"the net worth":       "/app/networth",
+		"the investments":     "/app/investments",
 	}
 	world := func(n int) *fake {
 		f := populated()

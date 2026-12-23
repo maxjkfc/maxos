@@ -1,0 +1,194 @@
+package model
+
+import (
+	"cmp"
+	"slices"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
+)
+
+// InvestmentPosting is a posting of a confirmed transaction that moves an instrument that is
+// not a currency: every posting of it that says where something came from or went to, those
+// in currencies too, and none of the accounts, of the dealings and of the instalments.
+type InvestmentPosting struct {
+	TransactionID uuid.UUID
+	Day           time.Time
+	Kind          Kind
+	Book          Book
+	InstrumentID  uuid.UUID
+	Quantity      decimal.Decimal
+	Base          decimal.Decimal
+}
+
+// Holding is what is held of an instrument that is not a currency, with what it cost, in the
+// base currency. The cost is the average one, of all accounts together: moving the instrument
+// between accounts is no posting of an investment, and changes nothing.
+type Holding struct {
+	InstrumentID uuid.UUID
+	Quantity     decimal.Decimal
+	Cost         decimal.Decimal
+	// Realised is what was gained by selling, and by paying with it, over the average cost.
+	Realised decimal.Decimal
+	// Estimated tells that some of the cost is the price of the day it was first recorded on,
+	// and not what was paid.
+	Estimated bool
+	// Unknown tells that the cost, and so any gain, cannot be told: a price that it needs is
+	// missing.
+	Unknown bool
+	// missing is what reconciliations took away beyond what was held, which is negative. It is in
+	// Quantity, and in no cost: another reconciliation finds it again, as when a transfer between
+	// two accounts was not recorded and each is put right by itself.
+	missing decimal.Decimal
+	// lost and lostCost are what reconciliations took of what was held, and what it cost: what is
+	// found later comes back at that cost.
+	lost, lostCost decimal.Decimal
+}
+
+// AverageCost is what one unit cost, and zero of nothing.
+func (h Holding) AverageCost() decimal.Decimal {
+	if !h.Quantity.IsPositive() {
+		return decimal.Zero
+	}
+	return h.Cost.Div(h.Quantity)
+}
+
+// add puts a quantity in at a cost. What fills a quantity that was sold without being there
+// is not held: its cost is what the sale is short of.
+func (h *Holding) add(quantity, cost decimal.Decimal) {
+	if h.Quantity.IsNegative() {
+		filled := decimal.Min(quantity, h.Quantity.Neg())
+		part := cost.Mul(filled).Div(quantity)
+		h.Realised = h.Realised.Sub(part)
+		cost = cost.Sub(part)
+	}
+	h.Quantity = h.Quantity.Add(quantity)
+	h.Cost = h.Cost.Add(cost)
+}
+
+// take takes a quantity out, for what it was given for, at the average cost.
+func (h *Holding) take(quantity, proceeds decimal.Decimal) {
+	cost := h.costOf(quantity)
+	h.Quantity = h.Quantity.Sub(quantity)
+	h.Cost = h.Cost.Sub(cost)
+	h.Realised = h.Realised.Add(proceeds.Sub(cost))
+}
+
+// costOf is the cost of a quantity of what is held, and all of it for as much or more, so
+// that nothing is left of the cost when nothing is held.
+func (h *Holding) costOf(quantity decimal.Decimal) decimal.Decimal {
+	if quantity.GreaterThanOrEqual(h.Quantity) {
+		return h.Cost
+	}
+	return h.Cost.Mul(quantity).Div(h.Quantity)
+}
+
+// HoldingsOf works the holdings out of the postings, by the order of their days; on one day
+// what comes in goes before what goes out. What a trade was paid with is worth the rate of
+// its day.
+//
+// An opening balance comes in at the price of its day, since what was paid for it is not
+// known. A quantity that a reconciliation found or missed is an error of the record and not a
+// purchase or a sale: the average cost stays as it is, unless nothing was held, when what was
+// found comes in at the price of the day. What one took away, the next
+// one that finds something finds first, at what it cost: so it does not matter in which order
+// two accounts are put right that a transfer was missed between.
+func HoldingsOf(postings []InvestmentPosting, v Valuer) []Holding {
+	type move struct {
+		InvestmentPosting
+		paid  decimal.Decimal // of a trade, in the base currency
+		known bool
+	}
+	trades := make(map[uuid.UUID]InvestmentPosting) // the side of the currency
+	for _, p := range postings {
+		if p.Book == BookConversion && v.IsCurrency(p.InstrumentID) {
+			trades[p.TransactionID] = p
+		}
+	}
+	var moves []move
+	for _, p := range postings {
+		if v.IsCurrency(p.InstrumentID) || p.Quantity.IsZero() {
+			continue
+		}
+		m := move{InvestmentPosting: p, known: true}
+		// A posting says where the quantity went: negative is what came in.
+		m.Quantity = p.Quantity.Neg()
+		switch p.Book {
+		case BookConversion:
+			side, found := trades[p.TransactionID]
+			if !found {
+				m.known = false
+				break
+			}
+			m.paid, m.known = v.Value(side.InstrumentID, side.Quantity.Abs(), p.Day)
+		case BookExpense, BookIncome, BookReward:
+			m.paid = p.Base.Abs()
+		case BookOpening:
+			m.paid, m.known = v.Value(p.InstrumentID, m.Quantity.Abs(), p.Day)
+		}
+		moves = append(moves, m)
+	}
+	slices.SortStableFunc(moves, func(a, b move) int {
+		return cmp.Or(a.Day.Compare(b.Day), b.Quantity.Sign()-a.Quantity.Sign())
+	})
+
+	byID := make(map[uuid.UUID]*Holding)
+	var order []uuid.UUID
+	for _, m := range moves {
+		h := byID[m.InstrumentID]
+		if h == nil {
+			h = &Holding{InstrumentID: m.InstrumentID}
+			byID[m.InstrumentID] = h
+			order = append(order, m.InstrumentID)
+		}
+		size := m.Quantity.Abs()
+		switch {
+		case m.Book != BookAdjustment:
+		case m.Quantity.IsNegative():
+			taken := decimal.Min(size, decimal.Max(h.Quantity, decimal.Zero))
+			cost := h.costOf(taken)
+			h.take(taken, cost)
+			h.lost, h.lostCost = h.lost.Add(taken), h.lostCost.Add(cost)
+			h.missing = h.missing.Sub(size.Sub(taken))
+			continue
+		default:
+			found := decimal.Min(size, h.missing.Neg())
+			h.missing = h.missing.Add(found)
+			size = size.Sub(found)
+			if back := decimal.Min(size, h.lost); back.IsPositive() {
+				cost := h.lostCost
+				if back.LessThan(h.lost) {
+					cost = cost.Mul(back).Div(h.lost)
+				}
+				h.lost, h.lostCost = h.lost.Sub(back), h.lostCost.Sub(cost)
+				h.add(back, cost)
+				size = size.Sub(back)
+			}
+			if size.IsZero() {
+				continue
+			}
+			if h.Quantity.IsPositive() {
+				h.Cost = h.Cost.Add(h.Cost.Mul(size).Div(h.Quantity))
+				h.Quantity = h.Quantity.Add(size)
+				continue
+			}
+			m.paid, m.known = v.Value(m.InstrumentID, size, m.Day)
+		}
+		if !m.known {
+			h.Unknown = true
+		}
+		if m.Quantity.IsPositive() {
+			h.add(size, m.paid)
+			h.Estimated = h.Estimated || m.Book == BookOpening || m.Book == BookAdjustment
+		} else {
+			h.take(size, m.paid)
+		}
+	}
+	holdings := make([]Holding, len(order))
+	for i, id := range order {
+		holdings[i] = *byID[id]
+		holdings[i].Quantity = holdings[i].Quantity.Add(holdings[i].missing)
+	}
+	return holdings
+}

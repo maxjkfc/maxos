@@ -216,6 +216,10 @@ type TransactionRepo interface {
 	// Flows returns what the confirmed transactions up to and including the day added to
 	// each book, for each day, kind and instrument, in no order that matters.
 	Flows(ctx context.Context, day time.Time) ([]model.Flow, error)
+	// InvestmentPostings returns the postings of the confirmed transactions up to and
+	// including the day that say where an instrument that is not a currency came from or
+	// went to, and what it was traded for, oldest first.
+	InvestmentPostings(ctx context.Context, day time.Time) ([]model.InvestmentPosting, error)
 	// InstalmentPlans returns where each confirmed instalment plan stands on the
 	// day, newest first (by the day of the origin, then the latest made first): what
 	// it splits, what of it has been charged by the day, the day it is charged

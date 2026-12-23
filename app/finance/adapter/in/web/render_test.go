@@ -1068,3 +1068,26 @@ func TestThePricesOfTheNetWorthHaveFiguresAndItsHistoryOutlivesWhatIsHeld(t *tes
 	wantIn(t, page, "每個月的變化")
 	wantNotIn(t, page, "還沒有已確認的餘額", "組成")
 }
+
+func TestTheInvestments(t *testing.T) {
+	f := newFake()
+	s := f.site(t)
+	wantIn(t, s.page("/app/investments"), "還沒有已確認的投資標的")
+	on := date(2026, time.November, 20)
+	f.invested = usecase.GetInvestmentsOutput{
+		Cost: new(dec("100")), Value: new(dec("80")), Unrealised: new(dec("-20")), Realised: dec("7"), Incomplete: true,
+		Investments: []usecase.Investment{
+			{InstrumentID: btc, Quantity: dec("0.5"), Cost: new(dec("100")), AverageCost: new(dec("200")), Realised: new(dec("7")), Estimated: true,
+				Price: new(dec("160")), PriceOn: &on, Value: new(dec("80")), Unrealised: new(dec("-20"))},
+			{InstrumentID: seqID(9), Quantity: dec("1")},
+		},
+	}
+	page := s.page("/app/investments")
+	wantIn(t, between(page, `id="hero-title"`, "</section>"), `<span class="amt neg">−20.00`, "−20.0%", "&#43;7.00", "沒有算進它缺的合計")
+	f.invested.Cost, f.invested.Value, f.invested.Unrealised = nil, nil, nil
+	unknown := between(s.page("/app/investments"), `id="hero-title"`, "</section>")
+	wantIn(t, unknown, `<p class="hero-figure">算不出來</p>`, "&#43;7.00")
+	wantNotIn(t, unknown, "現值 ")
+	table := between(page, "各標的的成本、現值與損益", "</table>")
+	wantIn(t, table, "200.00", "含估計", "160.00", "2026-11-20", `amt neg">−20.00`, "算不出來", "查不到")
+}
