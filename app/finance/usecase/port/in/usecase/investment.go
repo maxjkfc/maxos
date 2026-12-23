@@ -25,13 +25,15 @@ type Investment struct {
 	InstrumentID uuid.UUID
 	Code         string
 	Quantity     decimal.Decimal
-	// Cost, AverageCost and Realised are nil when the cost cannot be told, because a price or
-	// a rate that it needs is missing.
+	// Cost and AverageCost are nil when the cost cannot be told, because a price or a rate that
+	// it needs is missing, and Realised when something was sold while that was so.
 	Cost        *decimal.Decimal
 	AverageCost *decimal.Decimal
 	Realised    *decimal.Decimal
 	// Estimated tells that some of the cost is the price of the day it was first recorded on.
 	Estimated bool
+	// RealisedEstimated tells that something was sold while the cost was estimated.
+	RealisedEstimated bool
 	// CostSetOn is the last day that the cost was set for with SetCostBasis; nil when it is
 	// worked out from the transactions alone.
 	CostSetOn *time.Time
@@ -48,12 +50,14 @@ var (
 	ErrNotHeld = errors.New("none of it was held at the end of that day")
 	// ErrDayToCome is returned for setting a cost of a day that has not come.
 	ErrDayToCome = errors.New("the day has not come yet")
+	// ErrCostNegative is returned for a cost of less than nothing.
+	ErrCostNegative = errors.New("the cost cannot be less than zero")
 	// ErrNoCostBasis is returned for taking away a cost that was not set.
 	ErrNoCostBasis = errors.New("no cost was set for that day")
 )
 
 // SetCostBasis says what one unit of an instrument that is not a currency had cost on average
-// at the end of a day, for when the owner knows it better than the transactions tell: they
+// up to a day, for when the owner knows it better than the transactions tell: they
 // lack trades, or decimal places. It takes the place of the cost that they come to until then;
 // later ones go on from it. It changes no transaction, no quantity and no gain that was
 // realised by then. Set again for the same day, it is replaced.
@@ -70,7 +74,8 @@ type SetCostBasisInput struct {
 }
 
 // SetNamedCost is SetCostBasis with the code of the instrument, and the cost in any currency,
-// which counts at the rate of the day.
+// which counts at the rate of the day: the change of the rate since it was paid is then in the
+// cost, and no longer in the gain.
 type SetNamedCost interface {
 	SetNamedCost(ctx context.Context, in SetNamedCostInput) (SetNamedCostOutput, error)
 }

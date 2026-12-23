@@ -37,13 +37,12 @@ type Holding struct {
 	// Unknown tells that the cost, and so any gain, cannot be told: a price that it needs is
 	// missing.
 	Unknown bool
-	// RealisedUnknown tells that Realised cannot be told though the cost can: something was sold
-	// while the cost was unknown, and the owner said later what the rest had cost.
-	RealisedUnknown bool
-	// CostSetOn is the last day that the owner said the cost of; nil when there is none.
+	// RealisedEstimated and RealisedUnknown tell the same of Realised: something was sold while
+	// the cost was so. They stay when the owner says later what the rest had cost.
+	RealisedEstimated, RealisedUnknown bool
+	// CostSetOn is the last day that the owner said the cost of; nil when there is none, and
+	// once nothing is left of it.
 	CostSetOn *time.Time
-	// sold tells that something was sold or paid with.
-	sold bool
 	// missing is what reconciliations took away beyond what was held, which is negative. It is in
 	// Quantity, and in no cost: another reconciliation finds it again, as when a transfer between
 	// two accounts was not recorded and each is put right by itself.
@@ -61,21 +60,25 @@ type CostBasis struct {
 	UnitCost     decimal.Decimal
 }
 
-// set makes the cost what the owner says, of what reconciliations took away too.
+// set makes the cost what the owner says, of what reconciliations took away too. It is
+// nothing to what is not held.
 func (h *Holding) set(b CostBasis) {
+	if !h.Quantity.IsPositive() && h.lost.IsZero() {
+		return
+	}
 	h.Cost = b.UnitCost.Mul(decimal.Max(h.Quantity, decimal.Zero))
 	h.lostCost = b.UnitCost.Mul(h.lost)
-	h.RealisedUnknown = h.RealisedUnknown || h.Unknown && h.sold
 	h.Estimated, h.Unknown = false, false
 	h.CostSetOn = &b.AsOf
 }
 
-// AverageCost is what one unit cost, and zero of nothing.
+// AverageCost is what one unit cost, and zero of nothing. What is missing carries no cost.
 func (h Holding) AverageCost() decimal.Decimal {
-	if !h.Quantity.IsPositive() {
+	held := h.Quantity.Sub(h.missing)
+	if !held.IsPositive() {
 		return decimal.Zero
 	}
-	return h.Cost.Div(h.Quantity)
+	return h.Cost.Div(held)
 }
 
 // add puts a quantity in at a cost. What fills a quantity that was sold without being there
@@ -119,8 +122,9 @@ func (h *Holding) costOf(quantity decimal.Decimal) decimal.Decimal {
 // one that finds something finds first, at what it cost: so it does not matter in which order
 // two accounts are put right that a transfer was missed between.
 //
-// A cost basis takes the place of the cost that everything up to the end of its day came to,
-// and what was gained by then stays as it was worked out.
+// A cost basis takes the place of the cost that everything up to its day came to, what came in
+// on the day too. What goes out on the day goes at that cost: it does not change the average.
+// What was gained before stays as it was worked out.
 func HoldingsOf(postings []InvestmentPosting, bases []CostBasis, v Valuer) []Holding {
 	type move struct {
 		InvestmentPosting
@@ -164,9 +168,9 @@ func HoldingsOf(postings []InvestmentPosting, bases []CostBasis, v Valuer) []Hol
 	slices.SortStableFunc(bases, func(a, b CostBasis) int { return a.AsOf.Compare(b.AsOf) })
 	byID := make(map[uuid.UUID]*Holding)
 	var order []uuid.UUID
-	// setBefore applies the bases of the days before the day.
-	setBefore := func(day time.Time) {
-		for len(bases) > 0 && bases[0].AsOf.Before(day) {
+	// setUntil applies the bases of before the day, and of the day when it is included.
+	setUntil := func(day time.Time, included bool) {
+		for len(bases) > 0 && (bases[0].AsOf.Before(day) || included && bases[0].AsOf.Equal(day)) {
 			if h := byID[bases[0].InstrumentID]; h != nil {
 				h.set(bases[0])
 			}
@@ -174,7 +178,7 @@ func HoldingsOf(postings []InvestmentPosting, bases []CostBasis, v Valuer) []Hol
 		}
 	}
 	for _, m := range moves {
-		setBefore(m.Day)
+		setUntil(m.Day, m.Quantity.IsNegative())
 		h := byID[m.InstrumentID]
 		if h == nil {
 			h = &Holding{InstrumentID: m.InstrumentID}
@@ -217,16 +221,22 @@ func HoldingsOf(postings []InvestmentPosting, bases []CostBasis, v Valuer) []Hol
 		if !m.known {
 			h.Unknown = true
 		}
+		if m.Quantity.IsNegative() || h.Quantity.IsNegative() && !m.known {
+			h.RealisedUnknown = h.RealisedUnknown || h.Unknown
+			h.RealisedEstimated = h.RealisedEstimated || h.Estimated
+		}
 		if m.Quantity.IsPositive() {
 			h.add(size, m.paid)
 			h.Estimated = h.Estimated || m.Book == BookOpening || m.Book == BookAdjustment
 		} else {
 			h.take(size, m.paid)
-			h.sold = true
+			if h.Quantity.IsZero() && h.lost.IsZero() {
+				h.CostSetOn = nil
+			}
 		}
 	}
 	if len(bases) > 0 {
-		setBefore(bases[len(bases)-1].AsOf.AddDate(0, 0, 1))
+		setUntil(bases[len(bases)-1].AsOf, true)
 	}
 	holdings := make([]Holding, len(order))
 	for i, id := range order {

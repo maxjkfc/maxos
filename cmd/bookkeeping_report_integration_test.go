@@ -203,13 +203,26 @@ func TestTheOwnerSetsWhatAnInvestmentCost(t *testing.T) {
 	if want := (investment{"BTC", "0.01", "1655250", "16552.5", "13447.5", "2026-11-14"}); got.Investment != want || len(got.Rates) != 1 {
 		t.Errorf("set %+v, want %+v", got, want)
 	}
+	// What is sold later that day goes at it: 0.002 for 8,000 and not at 1,500,000 each.
+	var sold recorded
+	b.ok("record_trade", asked(map[string]any{
+		"direction": "sell", "instrument": "BTC", "quantity": "0.002", "account": "海妖", "currency": "TWD", "amount": "8000",
+	}), &sold)
+	b.confirm(sold.Draft.ID)
+	var gained struct {
+		Realised string `json:"realised_gain_twd"`
+	}
+	b.ok("get_investments", map[string]any{}, &gained)
+	if gained.Realised != "4689.5" {
+		t.Errorf("realised %s, want 8,000 less 3,310.50", gained.Realised)
+	}
 	// The cost of a unit stays when the quantity is put right.
 	var counted reconciled
-	b.ok("reconcile_account", asked(map[string]any{"account": "海妖", "currency": "BTC", "actual_balance": "0.00987654"}), &counted)
+	b.ok("reconcile_account", asked(map[string]any{"account": "海妖", "currency": "BTC", "actual_balance": "0.00787654"}), &counted)
 	b.confirm(counted.Draft.ID)
 	var all struct{ Investments []investment }
 	b.ok("get_investments", map[string]any{}, &all)
-	if len(all.Investments) != 1 || all.Investments[0].Quantity != "0.00987654" || all.Investments[0].Average != "1655250" {
+	if len(all.Investments) != 1 || all.Investments[0].Quantity != "0.00787654" || all.Investments[0].Average != "1655250" {
 		t.Errorf("then %+v", all)
 	}
 	got = output{}
@@ -225,10 +238,12 @@ func TestTheOwnerSetsWhatAnInvestmentCost(t *testing.T) {
 		"must not be a currency":   {"instrument": "USDT"},
 		"either average_cost":      {"remove": true},
 		`currency is called "EUR"`: {"currency": "EUR"},
-		"greater than zero":        {"average_cost": "-1"},
+		"less than zero":           {"average_cost": "-1"},
 	} {
 		b.refused("set_average_cost", set(more), want)
 	}
+	b.rates.err = fmt.Errorf("down")
+	b.refused("set_average_cost", set(nil), "average cost in TWD", "TWD as currency")
 }
 
 // TestWhatIsPaidInCryptoIsWorthItsPrice: a fee in ETH and a reward in BTC need no amount in
@@ -248,5 +263,10 @@ func TestWhatIsPaidInCryptoIsWorthItsPrice(t *testing.T) {
 	if m := moves(got.Draft); !slices.Contains(m, "expense(手續費) 0.0002 BTC =600") {
 		t.Errorf("a fee is %q", m)
 	}
+	// A price of the market that is three days old is one that could not be had since.
+	b.refused("record_reward", asked(map[string]any{"date": "2026-11-04", "account": "海妖", "currency": "BTC", "amount": "0.0001"}), "amount_twd")
+	b.refused("record_transfer", asked(map[string]any{
+		"from_account": "海妖", "to_account": "國泰銀行", "currency": "USDT", "amount": "10", "fees": fee("海妖", "BTC", "0.000000001"), "date": "2026-11-01",
+	}), "worth less than the ledger can hold", "leave it out")
 	b.refused("record_reward", asked(map[string]any{"date": "2026-10-20", "account": "海妖", "currency": "BTC", "amount": "0.0001"}), "no exchange rate of BTC for 2026-10-20", "amount_twd")
 }

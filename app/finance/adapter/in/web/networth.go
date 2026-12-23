@@ -132,7 +132,7 @@ func changeView(r *refs, c *usecase.NetWorthChange) *netWorthChange {
 // pricePlaces is how many places a price is written with: at least four figures of one that is
 // below ten, whose first may come after many zeros.
 func pricePlaces(price decimal.Decimal) int {
-	if price.GreaterThanOrEqual(decimal.NewFromInt(10)) {
+	if price.IsZero() || price.GreaterThanOrEqual(decimal.NewFromInt(10)) {
 		return 2
 	}
 	places := 4

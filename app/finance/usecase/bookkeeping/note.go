@@ -22,6 +22,10 @@ import (
 // of the market are shorter.
 const maxRateAge = 14 * 24 * time.Hour
 
+// maxPriceDays is how old a price of the market may be, which has one every day: it lacks the
+// last days only when it cannot be reached.
+const maxPriceDays = 2
+
 // recorder records a transaction with the ledger.
 type recorder func(ctx context.Context, d usecase.RecordDetails) (usecase.RecordOutput, error)
 
@@ -208,7 +212,7 @@ func (c *converter) base(ctx context.Context, what string, instrument uuid.UUID,
 	}
 	base := amount.Mul(value).Round(c.dir.decimals(model.BaseCurrencyID))
 	if amount.IsPositive() && base.IsZero() {
-		return nil, fmt.Errorf("%s: %w: %s %s is worth less than the ledger can hold", what, model.ErrBaseAmountNotPositive, amount, code)
+		return nil, fmt.Errorf("%s: %s %s %w", what, amount, code, usecase.ErrWorthTooLittle)
 	}
 	return &base, nil
 }
@@ -248,7 +252,7 @@ func (c *converter) price(ctx context.Context, code string) (decimal.Decimal, er
 	if i < 0 {
 		return decimal.Zero, &usecase.RateUnavailableError{Currency: code, Day: day, Err: rate.ErrNoSource}
 	}
-	prices, err := c.s.d.Prices.Prices(ctx, rate.Instrument{Code: code, Kind: c.dir.instrumentList[i].Kind}, day.Add(-maxRateAge), day)
+	prices, err := c.s.d.Prices.Prices(ctx, rate.Instrument{Code: code, Kind: c.dir.instrumentList[i].Kind}, day.AddDate(0, 0, -maxPriceDays), day)
 	if err == nil && len(prices) == 0 {
 		err = rate.ErrNotFound
 	}

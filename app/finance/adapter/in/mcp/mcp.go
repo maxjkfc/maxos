@@ -224,7 +224,7 @@ var refusals = []error{
 	model.ErrInvalidTradeDirection, model.ErrNetWorthMonths, model.ErrCodeEmpty, model.ErrCodeHasSpace, model.ErrNameEmpty,
 	model.ErrNoCardPosting, model.ErrPostedBeforeOccurred, model.ErrTransactionVoid, usecase.ErrStatementUnusable,
 	model.ErrEveryMonthsOutOfRange, usecase.ErrFirstDueTooOld, usecase.ErrChargeNotDue, usecase.ErrNotTheExpense, usecase.ErrUnknownCharge,
-	usecase.ErrNotHeld, usecase.ErrDayToCome, usecase.ErrNoCostBasis,
+	usecase.ErrCostNegative, usecase.ErrDayToCome, usecase.ErrNoCostBasis,
 }
 
 const (
@@ -266,6 +266,10 @@ func explain(err error, outcome string) error {
 		return fmt.Errorf("refused: %w. %s. Show the owner what is in maybe_recorded_as of get_recurring_charges: link it when it is this charge, and record with not_recorded_yet when it is not", err, outcome)
 	case errors.Is(err, usecase.ErrChargeSettled):
 		return fmt.Errorf("refused: %w. %s. If it was after all, use record_expense, and link it", err, outcome)
+	case errors.Is(err, usecase.ErrWorthTooLittle):
+		return fmt.Errorf("refused: %w. %s. When it is a fee, leave it out: reconcile_account puts the quantity right later", err, outcome)
+	case errors.Is(err, usecase.ErrNotHeld):
+		return fmt.Errorf("refused: %w. %s. When the owner does hold it, record what they hold first, with record_trade or reconcile_account, and have it confirmed", err, outcome)
 	case errors.Is(err, usecase.ErrDueDaysDropped):
 		return fmt.Errorf("refused: %w. %s. Record, link or skip those with settle_recurring_charges first, as the owner says, or give the first_due that the charge has", err, outcome)
 	case errors.Is(err, usecase.ErrChargeOutdated):

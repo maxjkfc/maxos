@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -56,6 +57,9 @@ func (e *RateUnavailableError) Error() string {
 }
 
 func (e *RateUnavailableError) Unwrap() error { return e.Err }
+
+// ErrWorthTooLittle is returned for an amount that rounds to nothing in the base currency.
+var ErrWorthTooLittle = errors.New("is worth less than the ledger can hold")
 
 // NotNotedError is returned for a transaction that was not noted, such as one of an
 // import.

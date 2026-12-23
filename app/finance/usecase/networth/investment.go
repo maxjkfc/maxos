@@ -42,13 +42,13 @@ func (s *Service) GetInvestments(ctx context.Context) (usecase.GetInvestmentsOut
 	var cost, value decimal.Decimal
 	known := false
 	for _, h := range model.HoldingsOf(postings, bases, book) {
-		i := usecase.Investment{InstrumentID: h.InstrumentID, Code: book.codes[h.InstrumentID], Quantity: h.Quantity, Estimated: h.Estimated, CostSetOn: h.CostSetOn}
+		i := usecase.Investment{InstrumentID: h.InstrumentID, Code: book.codes[h.InstrumentID], Quantity: h.Quantity, Estimated: h.Estimated, RealisedEstimated: h.RealisedEstimated, CostSetOn: h.CostSetOn}
 		if !h.Unknown {
 			i.Cost = new(h.Cost.Round(book.places))
 			i.AverageCost = new(h.AverageCost())
-			if !h.RealisedUnknown {
-				i.Realised = new(h.Realised.Round(book.places))
-			}
+		}
+		if !h.RealisedUnknown {
+			i.Realised = new(h.Realised.Round(book.places))
 		}
 		if price, ok := book.priceOn(h.InstrumentID, today); ok {
 			i.Price, i.PriceOn = &price.Value, &price.On
@@ -101,7 +101,7 @@ func (s *Service) SetCostBasis(ctx context.Context, in usecase.SetCostBasisInput
 	case day.After(model.DateOf(s.clock.Now())):
 		return usecase.Investment{}, usecase.ErrDayToCome
 	case in.UnitCost != nil && in.UnitCost.IsNegative():
-		return usecase.Investment{}, model.ErrAmountNotPositive
+		return usecase.Investment{}, usecase.ErrCostNegative
 	}
 	if in.UnitCost == nil {
 		err := s.bases.Delete(ctx, instrument.ID, day)
