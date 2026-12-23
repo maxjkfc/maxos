@@ -4,6 +4,7 @@ import (
 	"crypto/rsa"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -12,41 +13,45 @@ import (
 	"time"
 
 	"github.com/go-jose/go-jose/v4"
-	"github.com/go-jose/go-jose/v4/jwt"
 )
 
 // keyServer is a stand-in for the endpoint of the signing keys, and the verifier that
 // fetches from it, on a clock that the test moves.
 type keyServer struct {
 	verifier *Verifier
+	client   *http.Client // the one that fetches the keys
 	url      string
 
 	mu      sync.Mutex
 	keys    []jose.JSONWebKey
-	status  int
+	broken  http.HandlerFunc // answers in place of the keys, when there is one
 	fetches int
 	clock   time.Time
 }
 
 func newKeyServer(t *testing.T) *keyServer {
 	t.Helper()
-	s := &keyServer{status: http.StatusOK, clock: time.Now()}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	s := &keyServer{clock: time.Now()}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		s.fetches++
+		if s.broken != nil {
+			s.broken(w, r)
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(s.status)
 		_ = json.NewEncoder(w).Encode(jose.JSONWebKeySet{Keys: s.keys})
 	}))
 	t.Cleanup(srv.Close)
 	s.url = srv.URL
 
-	v, err := newVerifier(srv.URL, testAUD, slog.New(slog.DiscardHandler), newKeyClient(5*time.Second, func() time.Time {
+	s.client = newKeyClient(5*time.Second, func() time.Time {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		return s.clock
-	}))
+	})
+	v, err := newVerifier(srv.URL, testAUD, slog.New(slog.DiscardHandler), s.client)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,10 +66,11 @@ func (s *keyServer) publish(kid string, key *rsa.PrivateKey) {
 	s.keys = append(s.keys, jose.JSONWebKey{Key: &key.PublicKey, KeyID: kid, Algorithm: "RS256", Use: "sig"})
 }
 
-func (s *keyServer) answer(status int) {
+// breakWith makes the endpoint answer with h, and with the keys again when h is nil.
+func (s *keyServer) breakWith(h http.HandlerFunc) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.status = status
+	s.broken = h
 }
 
 func (s *keyServer) advance(d time.Duration) {
@@ -85,21 +91,12 @@ func (s *keyServer) wantFetches(t *testing.T, want int) {
 // token is a token that is valid but for the key, when that is not a published one.
 func (s *keyServer) token(t *testing.T, kid string, key *rsa.PrivateKey) string {
 	t.Helper()
-	signer, err := jose.NewSigner(
-		jose.SigningKey{Algorithm: jose.RS256, Key: jose.JSONWebKey{Key: key, KeyID: kid}}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	raw, err := jwt.Signed(signer).Claims(map[string]any{
+	return signWithID(t, kid, key, map[string]any{
 		"aud": []string{testAUD},
 		"iss": s.url,
 		"sub": "user",
 		"exp": time.Now().Add(time.Hour).Unix(),
-	}).Serialize()
-	if err != nil {
-		t.Fatal(err)
-	}
-	return raw
+	})
 }
 
 // send returns the status of a request with the token.
@@ -160,38 +157,85 @@ func TestANewSigningKeyIsPickedUp(t *testing.T) {
 	s.wantFetches(t, 2)
 }
 
-// TestAFailedFetchIsTriedAgainSooner: a failure is not repeated for each request, and it
-// does not keep the owner out for as long as keys that were fetched are kept.
-func TestAFailedFetchIsTriedAgainSooner(t *testing.T) {
-	s := newKeyServer(t)
-	key := newKey(t)
-	s.publish("good", key)
-	valid := s.token(t, "good", key)
-
-	s.answer(http.StatusInternalServerError)
-	for range 10 {
-		s.wantStatus(t, valid, http.StatusUnauthorized)
-	}
-	s.wantFetches(t, 1)
-
-	s.answer(http.StatusOK)
-	s.advance(keysRetryAfter)
-	s.wantStatus(t, valid, http.StatusOK)
-	s.wantFetches(t, 2)
+// noKeys are the ways in which the endpoint answers without keys.
+var noKeys = map[string]http.HandlerFunc{
+	"500": func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusInternalServerError) },
+	"redirect": func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/moved", http.StatusFound)
+	},
+	"200, empty":       func(http.ResponseWriter, *http.Request) {},
+	"200, a page":      func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "<html></html>") },
+	"200, no set":      func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, `{"error":"x"}`) },
+	"200, empty set":   func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, `{"keys":[]}`) },
+	"200, unknown key": func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, `{"keys":[{"kty":"?"}]}`) },
 }
 
-// TestTheFirstRequestsAtOnceAllGetIn: a request that finds no keys just as another has
-// fetched them must get those keys, not be refused because it comes too soon.
-func TestTheFirstRequestsAtOnceAllGetIn(t *testing.T) {
-	s := newKeyServer(t)
+// TestAFetchWithoutKeysIsTriedAgainSooner: a failure is not repeated for each request,
+// and it does not keep the owner out for as long as keys that were fetched are kept.
+func TestAFetchWithoutKeysIsTriedAgainSooner(t *testing.T) {
 	key := newKey(t)
-	s.publish("good", key)
-	valid := s.token(t, "good", key)
+	for name, broken := range noKeys {
+		t.Run(name, func(t *testing.T) {
+			s := newKeyServer(t)
+			s.publish("good", key)
+			valid := s.token(t, "good", key)
 
-	var wg sync.WaitGroup
-	for range 50 {
-		wg.Go(func() { s.wantStatus(t, valid, http.StatusOK) })
+			s.breakWith(broken)
+			for range 10 {
+				s.wantStatus(t, valid, http.StatusUnauthorized)
+			}
+			s.wantFetches(t, 1)
+
+			s.breakWith(nil)
+			s.advance(keysRetryAfter)
+			s.wantStatus(t, valid, http.StatusOK)
+			s.wantFetches(t, 2)
+		})
 	}
-	wg.Wait()
+}
+
+// TestAFetchWithoutKeysKeepsTheOnesThereAre: a forged token that makes the server fetch
+// while the endpoint is broken does not lock the owner out.
+func TestAFetchWithoutKeysKeepsTheOnesThereAre(t *testing.T) {
+	key, forger := newKey(t), newKey(t)
+	for name, broken := range noKeys {
+		t.Run(name, func(t *testing.T) {
+			s := newKeyServer(t)
+			s.publish("good", key)
+			valid := s.token(t, "good", key)
+			s.wantStatus(t, valid, http.StatusOK)
+
+			s.breakWith(broken)
+			s.advance(keysFreshFor)
+			s.wantStatus(t, s.token(t, "forged", forger), http.StatusUnauthorized)
+			s.wantFetches(t, 2)
+			s.wantStatus(t, valid, http.StatusOK)
+		})
+	}
+}
+
+// TestAFetchThatComesTooSoonGetsTheKeys: a request that finds no keys just as another has
+// fetched them fetches again at once, and must get those keys and not an error. go-oidc
+// leaves too little time between the two to have it happen through the verifier.
+func TestAFetchThatComesTooSoonGetsTheKeys(t *testing.T) {
+	s := newKeyServer(t)
+	s.publish("good", newKey(t))
+
+	var bodies [2]string
+	for i := range bodies {
+		resp, err := s.client.Get(s.url)
+		if err != nil {
+			t.Fatalf("fetch %d: %v", i+1, err)
+		}
+		body, err := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if err != nil || resp.StatusCode != http.StatusOK {
+			t.Fatalf("fetch %d: status %d, err %v", i+1, resp.StatusCode, err)
+		}
+		bodies[i] = string(body)
+	}
+	if bodies[0] == "" || bodies[0] != bodies[1] {
+		t.Errorf("the second fetch got %q, want what the first got, %q", bodies[1], bodies[0])
+	}
 	s.wantFetches(t, 1)
 }

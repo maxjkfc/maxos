@@ -59,8 +59,8 @@ func NewHTTPServer(addr string, handler http.Handler) *http.Server {
 		Addr:              addr,
 		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
-		// The whole of a request: a call to a tool is small, and no response is a
-		// stream that outlives it (the MCP endpoint is stateless).
+		// For reading the whole of a request, which is small: a call to a tool or a
+		// page. It does not limit how long the answer takes.
 		ReadTimeout: 30 * time.Second,
 		// Longer than the 90 seconds for which cloudflared keeps an idle connection, so
 		// that it is the one to close it and never sends on one that is being closed.
