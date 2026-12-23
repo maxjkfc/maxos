@@ -116,6 +116,9 @@ type WorthChange struct {
 	Opening, Correction decimal.Decimal
 }
 
+// Other is the part that was neither earned nor spent nor gained.
+func (c WorthChange) Other() decimal.Decimal { return c.Opening.Add(c.Correction) }
+
 // ChangeBetween explains the change from one day to a later one. ok is false when it cannot
 // be done: an instrument has no price on one of the two days, or on a day that something
 // happened to it which needs one.

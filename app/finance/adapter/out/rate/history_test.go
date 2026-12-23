@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -72,7 +73,11 @@ func TestMoreDaysThanACallHoldsAreAskedForInTurn(t *testing.T) {
 	calls := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v2/rates" {
-			_, _ = fmt.Fprint(w, `[{"date":"2023-12-29","base":"USD","quote":"TWD","rate":1}]`)
+			var weeks []string
+			for d := from.AddDate(0, 0, -3); d.Before(from.AddDate(0, 0, 1500)); d = d.AddDate(0, 0, 7) {
+				weeks = append(weeks, `{"date":"`+d.Format(time.DateOnly)+`","base":"USD","quote":"TWD","rate":1}`)
+			}
+			_, _ = fmt.Fprint(w, "["+strings.Join(weeks, ",")+"]")
 			return
 		}
 		calls++
@@ -135,7 +140,8 @@ func (c *counting) Prices(_ context.Context, _ rate.Instrument, from, to time.Ti
 func TestPricesAreKeptForAWhileAndOutliveAFailure(t *testing.T) {
 	now := time.Date(2026, 10, 10, 9, 0, 0, 0, time.UTC)
 	src := &counting{}
-	c := adapter.NewCached(src, func() time.Time { return now })
+	var logged strings.Builder
+	c := adapter.NewCached(src, func() time.Time { return now }, slog.New(slog.NewTextHandler(&logged, nil)))
 	ask := func(from, to string) string {
 		t.Helper()
 		got, err := c.Prices(context.Background(), rate.Instrument{Code: "USD"}, dayOf(from), dayOf(to))
@@ -163,4 +169,23 @@ func TestPricesAreKeptForAWhileAndOutliveAFailure(t *testing.T) {
 	now, src.err = now.Add(2*time.Hour), errors.New("down")
 	want(ask("2026-10-05", "2026-10-06"), "10-05=3 10-06=3", 4)
 	want(ask("2026-10-05", "2026-10-06"), "10-05=3 10-06=3", 4)
+	if n := strings.Count(logged.String(), "instrument=USD err=down"); n != 2 {
+		t.Errorf("the failures are logged %d times, want 2:\n%s", n, logged.String())
+	}
+}
+
+func TestACloseIsNotTurnedIntoTheBaseCurrencyAtARateThatIsTooOld(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v2/rates" {
+			_, _ = fmt.Fprint(w, `[{"date":"2026-10-01","base":"USD","quote":"TWD","rate":30}]`)
+			return
+		}
+		_, _ = fmt.Fprintf(w, `[[%d,"1","1","1","2"],[%d,"1","1","1","3"]]`, dayOf("2026-10-15").UnixMilli(), dayOf("2026-10-16").UnixMilli())
+	}))
+	defer srv.Close()
+	got, err := adapter.NewMarket(adapter.NewFrankfurter(srv.URL), srv.URL).Prices(context.Background(),
+		rate.Instrument{Code: "BTC", Kind: "crypto"}, dayOf("2026-10-15"), dayOf("2026-10-16"))
+	if err != nil || lines(got) != "10-15=60" {
+		t.Errorf("prices %s, %v, want only the day that has a rate of two weeks before", lines(got), err)
+	}
 }

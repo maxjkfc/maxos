@@ -2,6 +2,8 @@ package rate
 
 import (
 	"context"
+	"errors"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -22,6 +24,7 @@ const (
 type Cached struct {
 	source rate.History
 	now    func() time.Time
+	logger *slog.Logger
 
 	mu      sync.Mutex
 	entries map[rate.Instrument]*entry
@@ -37,9 +40,10 @@ type entry struct {
 
 var _ rate.History = (*Cached)(nil)
 
-// NewCached returns the history with a memory. now is the time it is.
-func NewCached(source rate.History, now func() time.Time) *Cached {
-	return &Cached{source: source, now: now, entries: make(map[rate.Instrument]*entry)}
+// NewCached returns the history with a memory. now is the time it is,
+// and the logger is told of the failures, which the answers do not show.
+func NewCached(source rate.History, now func() time.Time, logger *slog.Logger) *Cached {
+	return &Cached{source: source, now: now, logger: logger, entries: make(map[rate.Instrument]*entry)}
 }
 
 // Prices answers from memory when it has the days and they are fresh.
@@ -90,6 +94,9 @@ func (e *entry) ask(ctx context.Context, c *Cached, i rate.Instrument, from, to 
 	}
 	e.from, e.to, e.err = from, to, err
 	if err != nil {
+		if !errors.Is(err, rate.ErrNoSource) {
+			c.logger.WarnContext(ctx, "prices are not to be had", "instrument", i.Code, "err", err)
+		}
 		e.until = c.now().Add(failedFor)
 		return
 	}

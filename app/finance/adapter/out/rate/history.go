@@ -66,7 +66,7 @@ func (m *Market) Prices(ctx context.Context, i rate.Instrument, from, to time.Ti
 }
 
 // inBase turns closes in dollars into the base currency, each with the last rate of the
-// dollar of its day or before. A close with none before it is left out.
+// dollar of its day or before. A close with none in the two weeks before it is left out.
 func inBase(closes, dollars []rate.Rate) []rate.Rate {
 	out := make([]rate.Rate, 0, len(closes))
 	next := 0
@@ -74,7 +74,7 @@ func inBase(closes, dollars []rate.Rate) []rate.Rate {
 		for next < len(dollars) && !dollars[next].On.After(c.On) {
 			next++
 		}
-		if next > 0 {
+		if next > 0 && c.On.Sub(dollars[next-1].On) <= rateGap {
 			out = append(out, rate.Rate{Value: c.Value.Mul(dollars[next-1].Value), On: c.On})
 		}
 	}

@@ -86,7 +86,10 @@ func (s *Service) GetNetWorth(ctx context.Context, in usecase.GetNetWorthInput) 
 		now := model.WorthOn(flows, day, book)
 		m := usecase.NetWorthMonth{Month: month, Day: day, Total: now.Total, Missing: now.Missing}
 		if c, ok := model.ChangeBetween(flows, worth, now, book); ok {
-			m.Change = new(usecase.NetWorthChange(c))
+			m.Change = &usecase.NetWorthChange{
+				Total: c.Total, Income: c.Income, Rewards: c.Rewards, Expense: c.Expense, Investment: c.Investment, FX: c.FX,
+				Opening: c.Opening, Correction: c.Correction, Other: c.Other(),
+			}
 		}
 		out.Months = append(out.Months, m)
 		worth = now

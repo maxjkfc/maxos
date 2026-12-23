@@ -217,8 +217,8 @@ func RateModule() fx.Option {
 	bank := financerateout.NewFrankfurter(financerateout.FrankfurterURL)
 	return fx.Provide(
 		func() financerate.Source { return bank },
-		func(clk financeclock.Clock) financerate.History {
-			return financerateout.NewCached(financerateout.NewMarket(bank, financerateout.BinanceURL), clk.Now)
+		func(clk financeclock.Clock, logger *slog.Logger) financerate.History {
+			return financerateout.NewCached(financerateout.NewMarket(bank, financerateout.BinanceURL), clk.Now, logger)
 		},
 	)
 }

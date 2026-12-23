@@ -54,6 +54,8 @@ type NetWorthChange struct {
 	// investments that a reconciliation put right.
 	Opening    decimal.Decimal
 	Correction decimal.Decimal
+	// Other is the two of them together.
+	Other decimal.Decimal
 }
 
 // NetWorthMonth is the net worth at the end of a month, or today for the one that is not

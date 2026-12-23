@@ -1034,7 +1034,7 @@ func TestTheNetWorth(t *testing.T) {
 		},
 		Months: []usecase.NetWorthMonth{
 			{Month: date(2026, time.October, 1), Total: dec("-1500"), Change: &usecase.NetWorthChange{
-				Total: dec("-1500"), Income: dec("100"), Rewards: dec("5"), Expense: dec("700"), Investment: dec("-10"), FX: dec("5"), Opening: dec("-900"),
+				Total: dec("-1500"), Income: dec("100"), Rewards: dec("5"), Expense: dec("700"), Investment: dec("-10"), FX: dec("5"), Opening: dec("-900"), Other: dec("-900"),
 			}},
 			{Month: date(2026, time.November, 1), Total: dec("-1000"), Missing: []uuid.UUID{btc}},
 		},
@@ -1045,8 +1045,26 @@ func TestTheNetWorth(t *testing.T) {
 	parts := between(page, "各標的的數量、價格與價值", "</table>")
 	wantIn(t, parts, "帳戶　−5,000.00", "往來　300.00", "未到期分期　−300.00", "0.2000", "2026-11-20", "未計入", "查不到")
 	months := between(page, "每個月的淨資產與變化的原因", "</table>")
-	wantIn(t, months, "&#43;105.00", "−700.00", "−10.00", "&#43;5.00", "−900.00", "不含 BTC", "缺少價格，算不出來")
+	wantIn(t, months, "&#43;100.00", "&#43;5.00", "−700.00", "−10.00", "&#43;5.00", "−900.00", "不含 BTC", "缺少價格，算不出來")
+	wantNotIn(t, page, "chart-columns") // below nothing
 	if strings.Index(months, "2026-11") > strings.Index(months, "2026-10") {
 		t.Error("the latest month is not first")
 	}
+}
+
+func TestThePricesOfTheNetWorthHaveFiguresAndItsHistoryOutlivesWhatIsHeld(t *testing.T) {
+	f := newFake()
+	s := f.site(t)
+	on := date(2026, time.November, 20)
+	for price, want := range map[string]string{"12.345": "12.35", "9.8668": "9.8668", "0.2061": "0.2061", "0.0000321": "0.00003210"} {
+		f.worth = usecase.GetNetWorthOutput{
+			Lines:  []usecase.NetWorthLine{{InstrumentID: btc, Held: dec("1"), Quantity: dec("1"), Price: new(dec(price)), PriceOn: &on, Value: new(dec("1"))}},
+			Months: []usecase.NetWorthMonth{{Month: on, Total: dec("1")}},
+		}
+		wantIn(t, s.page("/app/networth"), "<span>"+want+"<", "chart-columns")
+	}
+	f.worth.Lines = nil
+	page := s.page("/app/networth")
+	wantIn(t, page, "每個月的變化")
+	wantNotIn(t, page, "還沒有已確認的餘額", "組成")
 }

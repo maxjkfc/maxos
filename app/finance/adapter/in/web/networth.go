@@ -3,6 +3,7 @@ package web
 import (
 	"html/template"
 	"net/http"
+	"slices"
 	"strconv"
 
 	"github.com/google/uuid"
@@ -50,8 +51,7 @@ type netWorthMonth struct {
 }
 
 type netWorthChange struct {
-	Total, Income, Expense, Investment, FX, Other amountView
-	HasOther                                      bool
+	Total, Income, Rewards, Expense, Investment, FX, Other amountView
 }
 
 // netWorth reads the net worth, and the instruments that name what it is made of.
@@ -114,9 +114,8 @@ func buildNetWorth(r *refs, in usecase.GetNetWorthOutput) netWorthView {
 		if c := m.Change; c != nil {
 			signed := func(d decimal.Decimal) amountView { return r.changed(model.BaseCurrencyID, d) }
 			month.Change = &netWorthChange{
-				Total: signed(c.Total), Income: signed(c.Income.Add(c.Rewards)), Expense: signed(c.Expense.Neg()),
-				Investment: signed(c.Investment), FX: signed(c.FX), Other: signed(c.Opening.Add(c.Correction)),
-				HasOther: !c.Opening.IsZero() || !c.Correction.IsZero(),
+				Total: signed(c.Total), Income: signed(c.Income), Rewards: signed(c.Rewards), Expense: signed(c.Expense.Neg()),
+				Investment: signed(c.Investment), FX: signed(c.FX), Other: signed(c.Other),
 			}
 		}
 		// The latest month is the first row: it is what is looked for.
@@ -125,16 +124,22 @@ func buildNetWorth(r *refs, in usecase.GetNetWorthOutput) netWorthView {
 			Label: strconv.Itoa(int(m.Month.Month())) + "月", Value: m.Total, Text: month.Total.Text + " " + month.Total.Unit, Highlight: month.Current,
 		})
 	}
-	if len(bars) > 0 {
+	// The columns stand on nothing: a net worth below it has none, and the table says it.
+	if len(bars) > 0 && !slices.ContainsFunc(in.Months, func(m usecase.NetWorthMonth) bool { return m.Total.IsNegative() }) {
 		v.Chart = svgchart.Columns(svgchart.Chart{ID: "net-worth", Title: "每個月底的淨資產"}, bars)
 	}
 	return v
 }
 
-// pricePlaces is how many places a price is written with: enough for one that is small.
+// pricePlaces is how many places a price is written with: at least four figures of one that is
+// below ten, whose first may come after many zeros.
 func pricePlaces(price decimal.Decimal) int {
-	if price.LessThan(decimal.NewFromInt(10)) {
-		return 4
+	if price.GreaterThanOrEqual(decimal.NewFromInt(10)) {
+		return 2
 	}
-	return 2
+	places := 4
+	for limit := decimal.New(1, -1); places < 16 && price.LessThan(limit); limit = limit.Shift(-1) {
+		places++
+	}
+	return places
 }
