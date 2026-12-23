@@ -33,8 +33,8 @@
 3. 核對筆數：`docker compose exec postgres psql -U maxos -d maxos_restored -c 'SELECT status, count(*) FROM fin_transaction GROUP BY status'`，和備份時印出來的一樣。
 4. 換名字，壞掉的那份留著：
    `docker compose exec postgres psql -U maxos -d postgres -v ON_ERROR_STOP=1 -c 'ALTER DATABASE maxos RENAME TO maxos_broken' -c 'ALTER DATABASE maxos_restored RENAME TO maxos'`
-5. `docker compose up -d`，確認沒問題後再決定要不要刪 `maxos_broken`。
+5. 確認 `.env` 的 `MAXOS_DB_NAME` 是 `maxos`（範例檔寫的是試用的 `maxos_trial`），再 `docker compose up -d`，確認沒問題後再決定要不要刪 `maxos_broken`。
 
 不能只把 `MAXOS_DB_NAME` 改成 `maxos_restored`：`make backup` 與 `make migrate` 固定用 `maxos`，之後的備份會一直備份舊的帳本，而且顯示成功。
 
-新的電腦：取回程式碼，寫好 `.env`，`make up`（會建出空的 `maxos`），再從第 2 步做起；第 4 步的 `maxos_broken` 是那個空的資料庫，可以刪掉。
+新的電腦：取回程式碼，寫好 `.env`（`MAXOS_DB_NAME=maxos`），`make up`（會建出空的 `maxos`），再從第 2 步做起；第 4 步的 `maxos_broken` 是那個空的資料庫，可以刪掉。
