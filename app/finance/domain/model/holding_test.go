@@ -73,7 +73,7 @@ func TestTheCostOfAHoldingIsTheAverageOne(t *testing.T) {
 			for _, m := range tt.moves {
 				postings = append(postings, m...)
 			}
-			got := model.HoldingsOf(postings, market)
+			got := model.HoldingsOf(postings, nil, market)
 			if len(got) != 1 || got[0].InstrumentID != coinID {
 				t.Fatalf("holdings %+v, want the one that is no currency", got)
 			}
@@ -83,6 +83,57 @@ func TestTheCostOfAHoldingIsTheAverageOne(t *testing.T) {
 			}
 			if s := fmt.Sprint(h.Estimated, h.Unknown); s != tt.flags {
 				t.Errorf("estimated and unknown are %s, want %s", s, tt.flags)
+			}
+		})
+	}
+}
+
+func TestTheOwnerSaysWhatAHoldingCost(t *testing.T) {
+	market := marketPrices{coinID: {1: "100", 10: "110"}}
+	type p = model.InvestmentPosting
+	on := func(day int) time.Time { return time.Date(2026, time.November, day, 0, 0, 0, 0, time.UTC) }
+	n := 0
+	trade := func(day int, quantity, amount string) []p {
+		n++
+		id := uuid.NewSHA1(uuid.Nil, fmt.Append(nil, n))
+		return []p{
+			{TransactionID: id, Day: on(day), Kind: model.KindTrade, Book: model.BookConversion, InstrumentID: coinID, Quantity: decimal.RequireFromString(quantity)},
+			{TransactionID: id, Day: on(day), Kind: model.KindTrade, Book: model.BookConversion, InstrumentID: model.BaseCurrencyID, Quantity: decimal.RequireFromString(amount)},
+		}
+	}
+	one := func(day int, book model.Book, quantity string) []p {
+		return []p{{Day: on(day), Book: book, InstrumentID: coinID, Quantity: decimal.RequireFromString(quantity)}}
+	}
+	basis := func(day int, cost string) model.CostBasis {
+		return model.CostBasis{InstrumentID: coinID, AsOf: on(day), UnitCost: decimal.RequireFromString(cost)}
+	}
+	for _, tt := range []struct {
+		name  string
+		moves [][]p
+		bases []model.CostBasis
+		want  string // quantity, cost, realised, and what is estimated and unknown, the realised gain last
+	}{
+		{"in place of an estimate", [][]p{one(1, model.BookOpening, "-2")}, []model.CostBasis{basis(5, "70")}, "2 140 0 false false false"},
+		{"at the end of its day", [][]p{trade(5, "-2", "160")}, []model.CostBasis{basis(5, "70")}, "2 140 0 false false false"},
+		{"and later trades go on from it", [][]p{trade(1, "-2", "160"), trade(6, "-2", "260"), trade(7, "1", "-120")}, []model.CostBasis{basis(5, "70")}, "3 300 20 false false false"},
+		{"a gain of before stays", [][]p{trade(1, "-2", "160"), trade(2, "1", "-100")}, []model.CostBasis{basis(5, "70")}, "1 70 20 false false false"},
+		{"the last one counts, in whatever order they are given", [][]p{trade(1, "-2", "160")}, []model.CostBasis{basis(6, "50"), basis(5, "70")}, "2 100 0 false false false"},
+		{"a quantity put right later keeps it", [][]p{trade(1, "-2", "160"), one(6, model.BookAdjustment, "-0.5")}, []model.CostBasis{basis(5, "70")}, "2.5 175 0 false false false"},
+		{"and one of before too", [][]p{trade(1, "-2", "160"), one(4, model.BookAdjustment, "-0.5")}, []model.CostBasis{basis(5, "70")}, "2.5 175 0 false false false"},
+		{"what was lost before and found after", [][]p{trade(1, "-2", "160"), one(4, model.BookAdjustment, "1"), one(6, model.BookAdjustment, "-1")}, []model.CostBasis{basis(5, "70")}, "2 140 0 false false false"},
+		{"in place of what was not known", [][]p{one(3, model.BookOpening, "-2")}, []model.CostBasis{basis(5, "70")}, "2 140 0 false false false"},
+		{"but what was sold of it is not", [][]p{one(3, model.BookOpening, "-2"), trade(4, "1", "-90")}, []model.CostBasis{basis(5, "70")}, "1 70 90 false false true"},
+		{"of nothing", [][]p{trade(1, "-2", "160"), trade(2, "2", "-200"), trade(6, "-1", "50")}, []model.CostBasis{basis(5, "70")}, "1 50 40 false false false"},
+		{"of before there was any", [][]p{trade(6, "-1", "50")}, []model.CostBasis{basis(5, "70")}, "1 50 0 false false false"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			var postings []p
+			for _, m := range tt.moves {
+				postings = append(postings, m...)
+			}
+			h := model.HoldingsOf(postings, tt.bases, market)[0]
+			if s := fmt.Sprint(h.Quantity, h.Cost, h.Realised, h.Estimated, h.Unknown, h.RealisedUnknown); s != tt.want {
+				t.Errorf("got %s, want %s", s, tt.want)
 			}
 		})
 	}

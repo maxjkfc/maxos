@@ -14,6 +14,7 @@ import (
 
 	"github.com/maxjkfc/maxos/app/finance/domain/model"
 	"github.com/maxjkfc/maxos/app/finance/usecase/port/in/usecase"
+	"github.com/maxjkfc/maxos/app/finance/usecase/port/out/rate"
 	inboxusecase "github.com/maxjkfc/maxos/app/inbox/usecase/port/in/usecase"
 )
 
@@ -197,15 +198,15 @@ func (c *converter) base(ctx context.Context, what string, instrument uuid.UUID,
 	if given != nil || instrument == model.BaseCurrencyID || c.day.IsZero() {
 		return given, nil
 	}
-	code := nameOf(instrument, c.dir.instruments)
+	code, ask := nameOf(instrument, c.dir.instruments), c.rate
 	if !c.dir.isCurrency(instrument) {
-		return nil, &usecase.RateUnavailableError{Currency: code, Day: model.DateOf(c.day), Err: usecase.ErrNoRateOfInstrument}
+		ask = c.price
 	}
-	rate, err := c.rate(ctx, code)
+	value, err := ask(ctx, code)
 	if err != nil {
 		return nil, err
 	}
-	base := amount.Mul(rate).Round(c.dir.decimals(model.BaseCurrencyID))
+	base := amount.Mul(value).Round(c.dir.decimals(model.BaseCurrencyID))
 	if amount.IsPositive() && base.IsZero() {
 		return nil, fmt.Errorf("%s: %w: %s %s is worth less than the ledger can hold", what, model.ErrBaseAmountNotPositive, amount, code)
 	}
@@ -223,10 +224,7 @@ func (c *converter) rate(ctx context.Context, code string) (decimal.Decimal, err
 			return u.Value, nil
 		}
 	}
-	day := model.DateOf(c.day)
-	if today := model.DateOf(c.s.d.Clock.Now()); day.After(today) {
-		day = today
-	}
+	day := c.rateDay()
 	r, err := c.s.d.Rates.Rate(ctx, currency, day)
 	if err == nil && day.Sub(r.On) > maxRateAge {
 		err = fmt.Errorf("the last one is of %s", r.On.Format(time.DateOnly))
@@ -236,6 +234,40 @@ func (c *converter) rate(ctx context.Context, code string) (decimal.Decimal, err
 	}
 	c.used = append(c.used, usecase.UsedRate{Currency: currency, Value: r.Value, On: r.On})
 	return r.Value, nil
+}
+
+// price is rate for what is not a currency: what one unit was worth on the market.
+func (c *converter) price(ctx context.Context, code string) (decimal.Decimal, error) {
+	for _, u := range c.used {
+		if u.Currency == code {
+			return u.Value, nil
+		}
+	}
+	day := c.rateDay()
+	i := slices.IndexFunc(c.dir.instrumentList, func(i usecase.Instrument) bool { return i.Code == code })
+	if i < 0 {
+		return decimal.Zero, &usecase.RateUnavailableError{Currency: code, Day: day, Err: rate.ErrNoSource}
+	}
+	prices, err := c.s.d.Prices.Prices(ctx, rate.Instrument{Code: code, Kind: c.dir.instrumentList[i].Kind}, day.Add(-maxRateAge), day)
+	if err == nil && len(prices) == 0 {
+		err = rate.ErrNotFound
+	}
+	if err != nil {
+		return decimal.Zero, &usecase.RateUnavailableError{Currency: code, Day: day, Err: err}
+	}
+	last := prices[len(prices)-1]
+	c.used = append(c.used, usecase.UsedRate{Currency: code, Value: last.Value, On: last.On, Market: true})
+	return last.Value, nil
+}
+
+// rateDay is the day whose rate counts: that of the transaction, or today when it is still to
+// come.
+func (c *converter) rateDay() time.Time {
+	day := model.DateOf(c.day)
+	if today := model.DateOf(c.s.d.Clock.Now()); day.After(today) {
+		return today
+	}
+	return day
 }
 
 // lines looks up the categories of the lines, which are of an expense or an income.

@@ -24,10 +24,11 @@ import (
 
 const defaultMonths = 12
 
-// Service implements usecase.GetNetWorth and GetInvestments.
+// Service implements usecase.GetNetWorth, GetInvestments and SetCostBasis.
 type Service struct {
 	transactions repo.TransactionRepo
 	instruments  repo.InstrumentRepo
+	bases        repo.CostBasisRepo
 	prices       rate.History
 	clock        clock.Clock
 }
@@ -35,16 +36,17 @@ type Service struct {
 var (
 	_ usecase.GetNetWorth    = (*Service)(nil)
 	_ usecase.GetInvestments = (*Service)(nil)
+	_ usecase.SetCostBasis   = (*Service)(nil)
 )
 
 // New returns the use cases.
-func New(transactions repo.TransactionRepo, instruments repo.InstrumentRepo, prices rate.History, clk clock.Clock) *Service {
-	return &Service{transactions: transactions, instruments: instruments, prices: prices, clock: clk}
+func New(transactions repo.TransactionRepo, instruments repo.InstrumentRepo, bases repo.CostBasisRepo, prices rate.History, clk clock.Clock) *Service {
+	return &Service{transactions: transactions, instruments: instruments, bases: bases, prices: prices, clock: clk}
 }
 
 // Module provides the use cases to the Fx graph.
 func Module() fx.Option {
-	return fx.Provide(fx.Annotate(New, fx.As(new(usecase.GetNetWorth)), fx.As(new(usecase.GetInvestments))))
+	return fx.Provide(fx.Annotate(New, fx.As(new(usecase.GetNetWorth)), fx.As(new(usecase.GetInvestments)), fx.As(new(usecase.SetCostBasis))))
 }
 
 // GetNetWorth reads the flows once, which every day is worked out of, and the prices of the

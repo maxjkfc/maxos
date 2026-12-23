@@ -18,7 +18,7 @@
 {{range .Rows}}<tr role="row">
 <th scope="row" role="rowheader">{{.Code}}<span class="line muted small">{{.Name}}</span></th>
 <td role="cell" data-label="數量" class="num">{{template "amount" .Quantity}}</td>
-<td role="cell" data-label="平均成本" class="num"><span>{{with .AverageCost}}{{.}}{{else}}—{{end}}{{if .Estimated}}<span class="line muted small">含估計</span>{{end}}</span></td>
+<td role="cell" data-label="平均成本" class="num"><span>{{with .AverageCost}}{{.}}{{else}}—{{end}}{{if .Estimated}}<span class="line muted small">含估計</span>{{end}}{{with .CostSetOn}}<span class="line muted small">{{.}} 訂正</span>{{end}}</span></td>
 <td role="cell" data-label="價格" class="num">{{if .Price}}<span>{{.Price}}<span class="line muted small">{{.PriceOn}}</span></span>{{else}}查不到{{end}}</td>
 <td role="cell" data-label="成本" class="num">{{template "gain" .Cost}}</td>
 <td role="cell" data-label="現值" class="num">{{template "gain" .Value}}</td>
@@ -28,7 +28,7 @@
 {{end}}</tbody>
 </table>
 </div>
-{{if .Estimated}}<p class="muted small">「含估計」：期初餘額，和原本沒有持有、對帳時才找到的數量，不知道當初付了多少，用記下那天的價格當成本。</p>
+{{if .Estimated}}<p class="muted small">「含估計」：期初餘額，和原本沒有持有、對帳時才找到的數量，不知道當初付了多少，用記下那天的價格當成本。可以請 AI 照交易所顯示的平均成本訂正。</p>
 {{end}}{{else}}<p class="empty">還沒有已確認的投資標的。</p>
 {{end}}
 {{end}}{{end}}

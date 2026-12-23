@@ -27,6 +27,7 @@ type investmentRow struct {
 	AverageCost string
 	Price       string
 	PriceOn     string
+	CostSetOn   string
 	Estimated   bool
 	investmentFigures
 }
@@ -86,6 +87,9 @@ func buildInvestments(r *refs, in usecase.GetInvestmentsOutput) investmentsView 
 		}
 		if i.AverageCost != nil && !i.AverageCost.IsZero() {
 			row.AverageCost = webserver.FormatAmount(*i.AverageCost, pricePlaces(*i.AverageCost))
+		}
+		if i.CostSetOn != nil {
+			row.CostSetOn = webserver.FormatDate(*i.CostSetOn)
 		}
 		if i.Price != nil {
 			row.Price, row.PriceOn = webserver.FormatAmount(*i.Price, pricePlaces(*i.Price)), webserver.FormatDate(*i.PriceOn)

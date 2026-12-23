@@ -121,6 +121,7 @@ type investmentItem struct {
 	AverageCost string `json:"average_cost_twd,omitempty"`
 	Cost        string `json:"cost_twd,omitempty" jsonschema:"Left out when a rate that it needs is missing."`
 	Estimated   bool   `json:"cost_estimated,omitempty" jsonschema:"True when some of it was held before the ledger began: its cost is the price of the day it was first recorded on, and not what was paid."`
+	CostSetOn   string `json:"cost_set_on,omitempty" jsonschema:"The last day that the owner gave the average cost for, with set_average_cost. The cost goes on from it."`
 	Price       string `json:"price_twd,omitempty"`
 	PriceOn     string `json:"price_of,omitempty"`
 	Value       string `json:"value_twd,omitempty"`
@@ -144,17 +145,7 @@ func addInvestmentsTool(s *sdk.Server, uc usecase.GetInvestments) {
 			Unrealised: optionalString(out.Unrealised), Realised: out.Realised.String(), Incomplete: out.Incomplete,
 		}
 		for i, v := range out.Investments {
-			item := investmentItem{
-				Code: v.Code, Quantity: v.Quantity.String(), Cost: optionalString(v.Cost), Estimated: v.Estimated,
-				Price: optionalString(v.Price), Value: optionalString(v.Value), Unrealised: optionalString(v.Unrealised), Realised: optionalString(v.Realised),
-			}
-			if v.AverageCost != nil {
-				item.AverageCost = v.AverageCost.Round(costPlaces).String()
-			}
-			if v.PriceOn != nil {
-				item.PriceOn = v.PriceOn.Format(time.DateOnly)
-			}
-			result.Investments[i] = item
+			result.Investments[i] = toInvestment(v)
 		}
 		return nil, result, nil
 	})
@@ -276,4 +267,58 @@ func toReviewCategories(in []usecase.ReviewedCategory) []reviewCategory {
 		out[i] = reviewCategory{Name: c.Name, Amount: c.Amount.String(), LastMonth: c.LastMonth.String()}
 	}
 	return out
+}
+
+type costInput struct {
+	Instrument  string `json:"instrument" jsonschema:"The code of what is held, such as BTC."`
+	AverageCost string `json:"average_cost,omitempty" jsonschema:"What one unit cost on average, as a plain number: the average price that the exchange or the broker shows. When it shows only what all of it cost, divide that by the quantity it shows."`
+	Currency    string `json:"currency,omitempty" jsonschema:"The currency of average_cost, such as USD or TWD. Another than TWD counts at the rate of the day."`
+	AsOf        string `json:"as_of,omitempty" jsonschema:"The day that it was the average cost at the end of, YYYY-MM-DD. Today when left out. Trades of later days go on from it."`
+	Remove      bool   `json:"remove,omitempty" jsonschema:"True to take away the cost that was set for as_of, so that the transactions say it again."`
+}
+
+type costOutput struct {
+	Investment investmentItem `json:"investment" jsonschema:"What is held now, and what it cost."`
+	Rates      []string       `json:"exchange_rates,omitempty"`
+}
+
+func addSetCostTool(s *sdk.Server, uc usecase.SetNamedCost, today func() time.Time) {
+	sdk.AddTool(s, &sdk.Tool{
+		Name: "set_average_cost",
+		Description: "Say what one unit of an investment cost the owner on average, when their exchange or broker shows another cost than get_investments: the trades of an import lack decimal places, and some are missing. " +
+			"It takes effect at once, for the gain that is not realised yet and for later sales; it changes no transaction, no quantity and no gain realised before. " +
+			"Call it only with a figure that the owner reads off or shows you, never with one from a market price. When the quantity is wrong too, put that right with reconcile_account; the order does not matter.",
+		Annotations: setAnnotations("Set the average cost of an investment"),
+	}, func(ctx context.Context, _ *sdk.CallToolRequest, in costInput) (*sdk.CallToolResult, costOutput, error) {
+		r := &reader{}
+		n := usecase.SetNamedCostInput{Instrument: in.Instrument, UnitCost: r.optionalAmount("average_cost", in.AverageCost), Currency: in.Currency, AsOf: today()}
+		day, err := parseOptionalDate("as_of", in.AsOf)
+		r.check(err)
+		if day != nil {
+			n.AsOf = *day
+		}
+		if in.Remove == (n.UnitCost != nil) {
+			r.check(errors.New("give either average_cost with its currency, or remove"))
+		}
+		if err := errors.Join(r.problems...); err != nil {
+			return nil, costOutput{}, err
+		}
+		out, err := uc.SetNamedCost(ctx, n)
+		if err != nil {
+			return nil, costOutput{}, explainSet(err)
+		}
+		return nil, costOutput{Investment: toInvestment(out.Investment), Rates: rateTexts(out.Rates)}, nil
+	})
+}
+
+func toInvestment(v usecase.Investment) investmentItem {
+	item := investmentItem{
+		Code: v.Code, Quantity: v.Quantity.String(), Cost: optionalString(v.Cost), Estimated: v.Estimated, CostSetOn: optionalDay(v.CostSetOn),
+		Price: optionalString(v.Price), PriceOn: optionalDay(v.PriceOn), Value: optionalString(v.Value),
+		Unrealised: optionalString(v.Unrealised), Realised: optionalString(v.Realised),
+	}
+	if v.AverageCost != nil {
+		item.AverageCost = v.AverageCost.Round(costPlaces).String()
+	}
+	return item
 }

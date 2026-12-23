@@ -57,6 +57,8 @@ type Ports struct {
 	RecordCharge usecase.RecordCharge
 	SettleCharge usecase.SettleNamedCharge
 
+	Cost usecase.SetNamedCost
+
 	// Now is the time in the timezone of the owner.
 	Now func() time.Time
 }
@@ -94,6 +96,7 @@ func NewRegistrar(p Ports) mcpserver.Registrar {
 		addStopChargeTool(s, p.StopCharge)
 		addGetChargesTool(s, p.Charges)
 		addSettleChargesTool(s, caller, p.RecordCharge, p.SettleCharge)
+		addSetCostTool(s, p.Cost, p.Now)
 	}
 }
 
@@ -221,6 +224,7 @@ var refusals = []error{
 	model.ErrInvalidTradeDirection, model.ErrNetWorthMonths, model.ErrCodeEmpty, model.ErrCodeHasSpace, model.ErrNameEmpty,
 	model.ErrNoCardPosting, model.ErrPostedBeforeOccurred, model.ErrTransactionVoid, usecase.ErrStatementUnusable,
 	model.ErrEveryMonthsOutOfRange, usecase.ErrFirstDueTooOld, usecase.ErrChargeNotDue, usecase.ErrNotTheExpense, usecase.ErrUnknownCharge,
+	usecase.ErrNotHeld, usecase.ErrDayToCome, usecase.ErrNoCostBasis,
 }
 
 const (
@@ -252,8 +256,6 @@ func explain(err error, outcome string) error {
 		return fmt.Errorf("refused: %w. %s. If the owner wants it recorded after all, call again with a new idempotency_key", err, outcome)
 	case errors.As(err, &name):
 		return fmt.Errorf("%w. %s. Use a name exactly as bookkeeping_context gives it, or ask the owner, and call again with the same idempotency_key and original_text", err, outcome)
-	case errors.Is(err, usecase.ErrNoRateOfInstrument):
-		return fmt.Errorf("%w. %s. Ask the owner for the amount in TWD and give it in amount_twd; do not guess it", err, outcome)
 	case errors.As(err, &noRate):
 		return fmt.Errorf("%w. %s. Ask the owner for the amount in TWD and give it in amount_twd, or try again later; do not guess it", err, outcome)
 	case errors.Is(err, model.ErrPendingDrafts):

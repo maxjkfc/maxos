@@ -37,6 +37,13 @@ type Holding struct {
 	// Unknown tells that the cost, and so any gain, cannot be told: a price that it needs is
 	// missing.
 	Unknown bool
+	// RealisedUnknown tells that Realised cannot be told though the cost can: something was sold
+	// while the cost was unknown, and the owner said later what the rest had cost.
+	RealisedUnknown bool
+	// CostSetOn is the last day that the owner said the cost of; nil when there is none.
+	CostSetOn *time.Time
+	// sold tells that something was sold or paid with.
+	sold bool
 	// missing is what reconciliations took away beyond what was held, which is negative. It is in
 	// Quantity, and in no cost: another reconciliation finds it again, as when a transfer between
 	// two accounts was not recorded and each is put right by itself.
@@ -44,6 +51,23 @@ type Holding struct {
 	// lost and lostCost are what reconciliations took of what was held, and what it cost: what is
 	// found later comes back at that cost.
 	lost, lostCost decimal.Decimal
+}
+
+// CostBasis is what one unit had cost on average at the end of a day, in the base currency, as
+// the owner says.
+type CostBasis struct {
+	InstrumentID uuid.UUID
+	AsOf         time.Time
+	UnitCost     decimal.Decimal
+}
+
+// set makes the cost what the owner says, of what reconciliations took away too.
+func (h *Holding) set(b CostBasis) {
+	h.Cost = b.UnitCost.Mul(decimal.Max(h.Quantity, decimal.Zero))
+	h.lostCost = b.UnitCost.Mul(h.lost)
+	h.RealisedUnknown = h.RealisedUnknown || h.Unknown && h.sold
+	h.Estimated, h.Unknown = false, false
+	h.CostSetOn = &b.AsOf
 }
 
 // AverageCost is what one unit cost, and zero of nothing.
@@ -94,7 +118,10 @@ func (h *Holding) costOf(quantity decimal.Decimal) decimal.Decimal {
 // found comes in at the price of the day. What one took away, the next
 // one that finds something finds first, at what it cost: so it does not matter in which order
 // two accounts are put right that a transfer was missed between.
-func HoldingsOf(postings []InvestmentPosting, v Valuer) []Holding {
+//
+// A cost basis takes the place of the cost that everything up to the end of its day came to,
+// and what was gained by then stays as it was worked out.
+func HoldingsOf(postings []InvestmentPosting, bases []CostBasis, v Valuer) []Holding {
 	type move struct {
 		InvestmentPosting
 		paid  decimal.Decimal // of a trade, in the base currency
@@ -133,9 +160,21 @@ func HoldingsOf(postings []InvestmentPosting, v Valuer) []Holding {
 		return cmp.Or(a.Day.Compare(b.Day), b.Quantity.Sign()-a.Quantity.Sign())
 	})
 
+	bases = slices.Clone(bases)
+	slices.SortStableFunc(bases, func(a, b CostBasis) int { return a.AsOf.Compare(b.AsOf) })
 	byID := make(map[uuid.UUID]*Holding)
 	var order []uuid.UUID
+	// setBefore applies the bases of the days before the day.
+	setBefore := func(day time.Time) {
+		for len(bases) > 0 && bases[0].AsOf.Before(day) {
+			if h := byID[bases[0].InstrumentID]; h != nil {
+				h.set(bases[0])
+			}
+			bases = bases[1:]
+		}
+	}
 	for _, m := range moves {
+		setBefore(m.Day)
 		h := byID[m.InstrumentID]
 		if h == nil {
 			h = &Holding{InstrumentID: m.InstrumentID}
@@ -183,7 +222,11 @@ func HoldingsOf(postings []InvestmentPosting, v Valuer) []Holding {
 			h.Estimated = h.Estimated || m.Book == BookOpening || m.Book == BookAdjustment
 		} else {
 			h.take(size, m.paid)
+			h.sold = true
 		}
+	}
+	if len(bases) > 0 {
+		setBefore(bases[len(bases)-1].AsOf.AddDate(0, 0, 1))
 	}
 	holdings := make([]Holding, len(order))
 	for i, id := range order {

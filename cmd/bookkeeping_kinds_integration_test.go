@@ -208,7 +208,7 @@ func TestWhatTheOtherKindsRefuse(t *testing.T) {
 	b.t = t
 	b.rates.asked = nil
 	b.refused("record_transfer", asked(map[string]any{"from_account": "海妖", "to_account": "國泰銀行", "currency": "BTC", "amount": "1", "fees": fee("海妖", "BTC", "0.0001")}),
-		"no exchange rate of BTC", "only currencies", "amount_twd")
+		"no exchange rate of BTC", "no source of prices", "amount_twd")
 	if len(b.rates.asked) != 0 {
 		t.Errorf("asked for %q, and there is no rate of what is not a currency", b.rates.asked)
 	}
@@ -433,7 +433,7 @@ func TestTheToolsSayWhichOnesChangeWhatCounts(t *testing.T) {
 			destructive = append(destructive, tool.Name)
 		}
 	}
-	if got, want := strings.Join(destructive, " "), "confirm_drafts discard_draft set_active_project set_area_budget set_posting_dates set_project_budget set_recurring_charge stop_recurring_charge void_transaction"; got != want {
+	if got, want := strings.Join(destructive, " "), "confirm_drafts discard_draft set_active_project set_area_budget set_average_cost set_posting_dates set_project_budget set_recurring_charge stop_recurring_charge void_transaction"; got != want {
 		t.Errorf("destructive: %s, want %s", got, want)
 	}
 	if got, want := strings.Join(readOnly, " "), "bookkeeping_context compare_statement find_transactions get_balances get_budgets get_dealings get_investments get_monthly_review get_net_worth get_recurring_charges inbox_recent list_drafts"; got != want {

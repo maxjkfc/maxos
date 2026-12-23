@@ -378,7 +378,11 @@ func parseMonth(field, s string) (time.Time, error) {
 func rateTexts(rates []usecase.UsedRate) []string {
 	var out []string
 	for _, r := range rates {
-		out = append(out, fmt.Sprintf("1 %s = %s TWD on %s (central bank of Taiwan)", r.Currency, r.Value, r.On.Format(time.DateOnly)))
+		source := "central bank of Taiwan"
+		if r.Market {
+			source = "the market, in dollars at the rate of the central bank"
+		}
+		out = append(out, fmt.Sprintf("1 %s = %s TWD on %s (%s)", r.Currency, r.Value, r.On.Format(time.DateOnly), source))
 	}
 	return out
 }

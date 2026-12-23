@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/google/uuid"
@@ -31,12 +32,61 @@ type Investment struct {
 	Realised    *decimal.Decimal
 	// Estimated tells that some of the cost is the price of the day it was first recorded on.
 	Estimated bool
+	// CostSetOn is the last day that the cost was set for with SetCostBasis; nil when it is
+	// worked out from the transactions alone.
+	CostSetOn *time.Time
 	// Price, PriceOn and Value are nil when there is no price.
 	Price   *decimal.Decimal
 	PriceOn *time.Time
 	Value   *decimal.Decimal
 	// Unrealised is Value less Cost: nil when either is.
 	Unrealised *decimal.Decimal
+}
+
+var (
+	// ErrNotHeld is returned for setting the cost of what was not held on the day.
+	ErrNotHeld = errors.New("none of it was held at the end of that day")
+	// ErrDayToCome is returned for setting a cost of a day that has not come.
+	ErrDayToCome = errors.New("the day has not come yet")
+	// ErrNoCostBasis is returned for taking away a cost that was not set.
+	ErrNoCostBasis = errors.New("no cost was set for that day")
+)
+
+// SetCostBasis says what one unit of an instrument that is not a currency had cost on average
+// at the end of a day, for when the owner knows it better than the transactions tell: they
+// lack trades, or decimal places. It takes the place of the cost that they come to until then;
+// later ones go on from it. It changes no transaction, no quantity and no gain that was
+// realised by then. Set again for the same day, it is replaced.
+type SetCostBasis interface {
+	SetCostBasis(ctx context.Context, in SetCostBasisInput) (Investment, error)
+}
+
+// SetCostBasisInput is a cost in the base currency, which may be zero. A nil UnitCost takes
+// away what was set for the day.
+type SetCostBasisInput struct {
+	InstrumentID uuid.UUID
+	AsOf         time.Time
+	UnitCost     *decimal.Decimal
+}
+
+// SetNamedCost is SetCostBasis with the code of the instrument, and the cost in any currency,
+// which counts at the rate of the day.
+type SetNamedCost interface {
+	SetNamedCost(ctx context.Context, in SetNamedCostInput) (SetNamedCostOutput, error)
+}
+
+// SetNamedCostInput is SetCostBasisInput with names. Currency is not read without a UnitCost.
+type SetNamedCostInput struct {
+	Instrument string
+	AsOf       time.Time
+	UnitCost   *decimal.Decimal
+	Currency   string
+}
+
+// SetNamedCostOutput is the investment as it is now, and the rate that was needed.
+type SetNamedCostOutput struct {
+	Investment Investment
+	Rates      []UsedRate
 }
 
 // GetInvestmentsOutput holds the instruments, by the size of their value, the largest first,
