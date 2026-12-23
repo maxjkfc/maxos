@@ -94,7 +94,9 @@ type NamedPosting struct {
 
 // NoteExpense keeps the words of the owner in the inbox and records the expense they
 // tell of as a draft linked to them. The words are kept even when the expense is
-// refused; the same key then records it once it is put right.
+// refused; the same key, with the same words, then records it once it is put right.
+// With other words the key is refused (ErrWordsDiffer), and so is one whose draft was
+// discarded (ErrDiscarded).
 type NoteExpense interface {
 	NoteExpense(ctx context.Context, in NoteExpenseInput) (NoteExpenseOutput, error)
 }
@@ -103,10 +105,14 @@ type NoteExpense interface {
 type NoteExpenseInput struct {
 	// Source and Actor say where the words came from and who sent them.
 	Source, Actor string
-	// IdempotencyKey is the key of both the inbox item and the transaction.
+	// IdempotencyKey is the key of the inbox item, which the key of the transaction is
+	// made from.
 	IdempotencyKey string
 	// Words are what the owner said, or what was read off a picture, verbatim.
 	Words string
+	// Unreadable, when set, is what the caller could not read of the rest of the
+	// request, such as a date. The words are kept, and it is returned.
+	Unreadable error
 
 	OccurredOn time.Time
 	// Account and PaidBy name what paid: exactly one of them is set.

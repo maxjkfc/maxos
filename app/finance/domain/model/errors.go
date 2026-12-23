@@ -263,6 +263,13 @@ var (
 	ErrIdempotencyKeyHasNUL = errors.New("the idempotency key contains a NUL character")
 	ErrTextHasNUL           = errors.New("the text contains a NUL character")
 
+	// ErrDiscarded is returned for recording again, from the same inbox item, what was
+	// recorded and then discarded.
+	ErrDiscarded = errors.New("it was recorded before and then discarded")
+
+	// ErrWordsDiffer is returned for an idempotency key that was used with other words.
+	ErrWordsDiffer = errors.New("the idempotency key was used before with another original text")
+
 	// ErrWordsEmpty and ErrWordsTooLong are returned for the words of the owner that a
 	// transaction is recorded from.
 	ErrWordsEmpty   = errors.New("the original text is empty")

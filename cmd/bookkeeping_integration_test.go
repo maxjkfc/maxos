@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -275,6 +276,10 @@ func TestAnExpenseInAnotherCurrencyGetsTheRateOfItsDay(t *testing.T) {
 		t.Errorf("recorded %+v, want a new draft of 415", got)
 	}
 
+	// Too little to be an amount in TWD.
+	b.rates.rate = financerate.Rate{Value: dec("0.0018"), On: day}
+	b.refused("record_expense", usd(map[string]any{"lines": []map[string]any{{"category": "午餐", "amount": "2"}}}), "worth less than the ledger can hold")
+
 	// A repeated call needs no rate.
 	b.rates.err = errors.New("connection refused")
 	b.ok("record_expense", args, &got)
@@ -321,6 +326,71 @@ func TestAnExpenseThatCannotBeRecordedSaysWhy(t *testing.T) {
 	if n := b.count(`SELECT count(*) FROM fin_transaction`); n != 0 {
 		t.Errorf("%d transactions were stored by refused calls", n)
 	}
+	// Every call but the five whose words or key are no good left the words.
+	if n := b.count(`SELECT count(*) FROM inbox_item`); n != len(tests)-5 {
+		t.Errorf("%d inbox items, want %d", n, len(tests)-5)
+	}
+}
+
+func TestAKeyStandsForOneExpense(t *testing.T) {
+	b := newBooks(t)
+
+	// Put right with the same key and words, an expense that could not be read is recorded.
+	args := expense(map[string]any{"date": "昨天"})
+	b.refused("record_expense", args, "No draft was made", "same idempotency_key")
+	args["date"] = "2026-11-13"
+	var got recorded
+	b.ok("record_expense", args, &got)
+	if got.Duplicate || got.Draft.Date != "2026-11-13" {
+		t.Errorf("recorded %+v, want a new draft", got)
+	}
+
+	// With other words it is another expense, whichever tool used the key first.
+	args["original_text"] = "晚餐 500"
+	b.refused("record_expense", args, "another original text", "new idempotency_key")
+	var note captured
+	b.ok("capture", map[string]any{"text": "早餐 50", "idempotency_key": "shared-key-1"}, &note)
+	b.refused("record_expense", expense(map[string]any{"idempotency_key": "shared-key-1"}), "another original text")
+
+	// The key of an import is not the key of an expense of the tools.
+	made(b.ledger.RecordExpense.RecordExpense(context.Background(), usecase.RecordExpenseInput{
+		RecordDetails: usecase.RecordDetails{IdempotencyKey: "moze:00000001", OccurredOn: day},
+		AccountID:     &b.cash.ID,
+		InstrumentID:  uuid.MustParse("00000000-0000-7000-8000-000000000001"),
+		Lines:         []usecase.CategoryLine{{CategoryID: b.lunch.ID, Amount: dec("99")}},
+	}))
+	b.ok("record_expense", expense(map[string]any{"idempotency_key": "moze:00000001"}), &got)
+	if got.Duplicate || got.Draft.Postings[0].Amount != "-120" {
+		t.Errorf("recorded %+v, want a new draft of 120", got)
+	}
+}
+
+func TestCallsAtTheSameTimeWithOneKeyRecordOneExpense(t *testing.T) {
+	b := newBooks(t)
+	args := expense(nil)
+	var wg sync.WaitGroup
+	results := make([]*mcp.CallToolResult, 8)
+	for i := range results {
+		wg.Go(func() {
+			results[i], _ = b.session.CallTool(context.Background(), &mcp.CallToolParams{Name: "record_expense", Arguments: args})
+		})
+	}
+	wg.Wait()
+
+	created := 0
+	for _, res := range results {
+		if res == nil || res.IsError {
+			t.Fatalf("a call failed: %+v", res)
+		}
+		var got recorded
+		remarshal(t, "record_expense", res.StructuredContent, &got)
+		if !got.Duplicate {
+			created++
+		}
+	}
+	if n := b.count(`SELECT count(*) FROM fin_transaction`); n != 1 || created != 1 {
+		t.Errorf("%d transactions, %d calls that say they made one; want 1 and 1", n, created)
+	}
 }
 
 func TestAnExpenseForOthersPaidByOthersAndOutsideTheProject(t *testing.T) {
@@ -366,7 +436,8 @@ func TestTheToolsLeaveTheDraftsOfAnImportAlone(t *testing.T) {
 func TestDiscardingKeepsTheWordsAndCanBeRepeated(t *testing.T) {
 	b := newBooks(t)
 	var got recorded
-	b.ok("record_expense", expense(nil), &got)
+	args := expense(nil)
+	b.ok("record_expense", args, &got)
 
 	for i, want := range []bool{true, false} {
 		var out struct{ Discarded bool }
@@ -380,6 +451,13 @@ func TestDiscardingKeepsTheWordsAndCanBeRepeated(t *testing.T) {
 	}
 	b.refused("confirm_drafts", map[string]any{"ids": []string{got.Draft.ID}}, "refused", got.Draft.ID)
 	b.refused("confirm_drafts", map[string]any{"ids": []string{}}, "refused")
+	b.refused("confirm_drafts", map[string]any{"ids": []string{"x", "y"}}, "ids[0]", "ids[1]")
+
+	// A late repeat of the first call does not bring it back.
+	b.refused("record_expense", args, "then discarded", "new idempotency_key")
+	if d := b.drafts(); len(d) != 0 {
+		t.Errorf("the discarded draft is back: %+v", d)
+	}
 }
 
 func TestTheContextNamesWhatAnExpenseCanUse(t *testing.T) {

@@ -34,7 +34,7 @@ type contextAccount struct {
 
 type contextProject struct {
 	Name        string `json:"name"`
-	ActiveToday bool   `json:"active_today" jsonschema:"True when an expense of today goes to this project by itself."`
+	ActiveToday bool   `json:"active_today" jsonschema:"True when today is in its active period. An expense of today goes to it by itself when it is the only such project; when there are several, none is applied: ask the owner which one and give it in project."`
 }
 
 func addContextTool(s *sdk.Server, get usecase.GetBookkeepingContext) {
@@ -46,7 +46,7 @@ func addContextTool(s *sdk.Server, get usecase.GetBookkeepingContext) {
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, _ contextInput) (*sdk.CallToolResult, contextOutput, error) {
 		c, err := get.GetBookkeepingContext(ctx)
 		if err != nil {
-			return nil, contextOutput{}, explain(err)
+			return nil, contextOutput{}, explain(err, "Nothing was changed")
 		}
 		out := contextOutput{
 			Today:             c.Today.Format(time.DateOnly),
@@ -70,7 +70,7 @@ func addContextTool(s *sdk.Server, get usecase.GetBookkeepingContext) {
 
 type expenseInput struct {
 	OriginalText   string         `json:"original_text" jsonschema:"The owner's words about this expense, verbatim, or the text you read off the picture. Kept as the evidence of the record. 1 to 4000 characters."`
-	IdempotencyKey string         `json:"idempotency_key" jsonschema:"A fresh random string (8 to 128 characters, for example a UUID) for each distinct expense. Reuse it only to retry or put right that same expense."`
+	IdempotencyKey string         `json:"idempotency_key" jsonschema:"A fresh random string (8 to 128 characters, for example a UUID) for each distinct expense. Reuse it, with the same original_text, only to retry a call that failed."`
 	Date           string         `json:"date" jsonschema:"The day it happened, YYYY-MM-DD. Work it out from today of bookkeeping_context."`
 	Account        string         `json:"account,omitempty" jsonschema:"The account that paid. Give either this or paid_by. Ask the owner when you do not know which one."`
 	PaidBy         string         `json:"paid_by,omitempty" jsonschema:"The party that paid for the owner, who then owes them. Lines are only the owner's part."`
@@ -109,20 +109,22 @@ func addRecordExpenseTool(s *sdk.Server, caller mcpserver.Caller, note usecase.N
 	sdk.AddTool(s, &sdk.Tool{
 		Name: "record_expense",
 		Description: "Record one expense of the owner as a draft. A draft counts for nothing until the owner confirms it. " +
-			"Afterwards show the owner the date, account, category, area and amount that were recorded and ask whether they are right. " +
+			"Afterwards show the owner what was recorded, from the draft in the result, and ask whether it is right: the date, what each account is charged in all, " +
+			"what is spent on each category, what each party owes or is owed, the project and area, and the exchange rate when there is one. " +
 			"Do not guess the account or the amount: ask. To change a draft, discard it and record it again with a new idempotency_key.",
 		Annotations: &sdk.ToolAnnotations{
 			Title: "Record expense draft", IdempotentHint: true, DestructiveHint: new(false), OpenWorldHint: new(false),
 		},
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, in expenseInput) (*sdk.CallToolResult, expenseOutput, error) {
-		expense, err := toExpense(in)
-		if err != nil {
-			return nil, expenseOutput{}, err
-		}
+		expense := toExpense(in)
 		expense.Source, expense.Actor = caller.Source, caller.Actor
 		out, err := note.NoteExpense(ctx, expense)
+		var unreadable *unreadableError
+		if errors.As(err, &unreadable) {
+			return nil, expenseOutput{}, fmt.Errorf("%w. %s: put it right and call again with the same idempotency_key and original_text", err, noDraft)
+		}
 		if err != nil {
-			return nil, expenseOutput{}, explain(err)
+			return nil, expenseOutput{}, explain(err, noDraft)
 		}
 		result := expenseOutput{Draft: toTransaction(out.Transaction), Duplicate: out.Duplicate}
 		if r := out.Rate; r != nil {
@@ -132,8 +134,9 @@ func addRecordExpenseTool(s *sdk.Server, caller mcpserver.Caller, note usecase.N
 	})
 }
 
-// toExpense reads the numbers and the date, and reports all that cannot be read.
-func toExpense(in expenseInput) (usecase.NoteExpenseInput, error) {
+// toExpense reads the numbers and the date. What cannot be read of them goes along, so
+// that the owner's words are kept all the same.
+func toExpense(in expenseInput) usecase.NoteExpenseInput {
 	var problems []error
 	check := func(err error) {
 		if err != nil {
@@ -166,7 +169,10 @@ func toExpense(in expenseInput) (usecase.NoteExpenseInput, error) {
 		check(err)
 		out.Shares = append(out.Shares, share)
 	}
-	return out, errors.Join(problems...)
+	if len(problems) > 0 {
+		out.Unreadable = &unreadableError{problems: problems}
+	}
+	return out
 }
 
 type listInput struct {
@@ -188,7 +194,7 @@ func addListDraftsTool(s *sdk.Server, list usecase.ListNotedDrafts) {
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, in listInput) (*sdk.CallToolResult, listOutput, error) {
 		out, err := list.ListNotedDrafts(ctx, usecase.ListNotedDraftsInput{Limit: in.Limit, Offset: in.Offset})
 		if err != nil {
-			return nil, listOutput{}, explain(err)
+			return nil, listOutput{}, explain(err, "Nothing was changed")
 		}
 		return nil, listOutput{Drafts: toTransactions(out.Drafts), HasMore: out.HasMore}, nil
 	})
@@ -215,15 +221,19 @@ func addConfirmDraftsTool(s *sdk.Server, confirm usecase.ConfirmNotedDrafts) {
 		},
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, in confirmInput) (*sdk.CallToolResult, confirmOutput, error) {
 		ids := make([]uuid.UUID, len(in.IDs))
+		var problems []error
 		for i, s := range in.IDs {
 			var err error
 			if ids[i], err = parseID(fmt.Sprintf("ids[%d]", i), s); err != nil {
-				return nil, confirmOutput{}, err
+				problems = append(problems, err)
 			}
+		}
+		if len(problems) > 0 {
+			return nil, confirmOutput{}, errors.Join(problems...)
 		}
 		out, err := confirm.ConfirmNotedDrafts(ctx, ids)
 		if err != nil {
-			return nil, confirmOutput{}, explain(err)
+			return nil, confirmOutput{}, explain(err, "Nothing was changed")
 		}
 		return nil, confirmOutput{Transactions: toTransactions(out.Transactions), AlreadyConfirmed: out.AlreadyConfirmed}, nil
 	})
@@ -252,7 +262,7 @@ func addDiscardDraftTool(s *sdk.Server, discard usecase.DiscardNotedDraft) {
 		}
 		discarded, err := discard.DiscardNotedDraft(ctx, id)
 		if err != nil {
-			return nil, discardOutput{}, explain(err)
+			return nil, discardOutput{}, explain(err, "Nothing was changed")
 		}
 		return nil, discardOutput{Discarded: discarded}, nil
 	})

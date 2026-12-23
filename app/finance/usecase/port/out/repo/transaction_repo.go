@@ -144,8 +144,12 @@ type TransactionRepo interface {
 	// Delete deletes the transaction with its postings and tags, or returns
 	// model.ErrNotFound. It does not check the status; the model does. The origin
 	// of an instalment plan cannot be deleted while a period of the plan is stored:
-	// delete the periods first.
+	// delete the periods first. The inbox item of the transaction, when it has one, is
+	// remembered for InboxItemDiscarded.
 	Delete(ctx context.Context, id uuid.UUID) error
+	// InboxItemDiscarded reports whether a transaction that was recorded from the inbox
+	// item has been deleted.
+	InboxItemDiscarded(ctx context.Context, itemID uuid.UUID) (bool, error)
 	// List returns the transactions that match the filter, newest first (by the
 	// day they happened on, then the latest made first), with their postings and
 	// tags: at most Limit of them, from Offset. It reads all of it in one

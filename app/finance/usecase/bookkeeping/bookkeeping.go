@@ -53,6 +53,15 @@ func (s *Service) NoteExpense(ctx context.Context, in usecase.NoteExpenseInput) 
 	if err != nil {
 		return usecase.NoteExpenseOutput{}, fmt.Errorf("keep the words in the inbox: %w", err)
 	}
+	if item.Text != strings.TrimSpace(in.Words) {
+		return usecase.NoteExpenseOutput{}, model.ErrWordsDiffer
+	}
+	if in.Unreadable != nil {
+		return usecase.NoteExpenseOutput{}, in.Unreadable
+	}
+	// Made from the item, so that it is the key of no other transaction, such as one of
+	// an import, whatever key the caller chose.
+	key = "inbox:" + item.ID.String()
 
 	dir, err := s.directory(ctx)
 	if err != nil {
@@ -188,9 +197,14 @@ func (s *Service) fillBaseAmounts(ctx context.Context, dir *directory, in *useca
 
 	decimals := dir.decimals(model.BaseCurrencyID)
 	for i, l := range in.Lines {
-		if lacks(l) {
-			in.Lines[i].BaseAmount = new(l.Amount.Mul(r.Value).Round(decimals))
+		if !lacks(l) {
+			continue
 		}
+		base := l.Amount.Mul(r.Value).Round(decimals)
+		if l.Amount.IsPositive() && base.IsZero() {
+			return nil, fmt.Errorf("line %d: %w: %s %s is worth less than the ledger can hold", i+1, model.ErrBaseAmountNotPositive, l.Amount, currency)
+		}
+		in.Lines[i].BaseAmount = &base
 	}
 	return &usecase.UsedRate{Currency: currency, Value: r.Value, On: r.On}, nil
 }

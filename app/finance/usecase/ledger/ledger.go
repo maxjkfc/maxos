@@ -142,6 +142,17 @@ func (s *Service) recordAll(
 			out = usecase.RecordOutput{Transaction: toTransaction(existing), Duplicate: true}
 			return nil
 		}
+		// After the look-up of the key: a transaction that is discarded in between is
+		// then seen here.
+		if d.InboxItemID != nil {
+			discarded, err := s.transactions.InboxItemDiscarded(ctx, *d.InboxItemID)
+			if err != nil {
+				return fmt.Errorf("look up the inbox item: %w", err)
+			}
+			if discarded {
+				return model.ErrDiscarded
+			}
+		}
 
 		h, err := s.header(ctx, id, key, d)
 		if err != nil {

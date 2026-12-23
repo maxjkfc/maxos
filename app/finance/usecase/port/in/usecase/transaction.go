@@ -121,7 +121,8 @@ type RecordDetails struct {
 	// (ErrProjectConflict).
 	NoProject bool
 	// InboxItemID is the inbox item it is recorded from, when there is one. It is
-	// stored as it is given: whoever gives it has just stored the item.
+	// stored as it is given: whoever gives it has just stored the item. One whose
+	// transaction was discarded cannot be recorded from again (ErrDiscarded).
 	InboxItemID *uuid.UUID
 	// AreaID, when set, must be an area that exists and is not archived. It always
 	// wins over the default area of a project.

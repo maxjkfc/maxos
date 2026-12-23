@@ -97,6 +97,11 @@ func optionalString(d *decimal.Decimal) string {
 	return d.String()
 }
 
+// unreadableError is what could not be read of a request.
+type unreadableError struct{ problems []error }
+
+func (e *unreadableError) Error() string { return errors.Join(e.problems...).Error() }
+
 // parseAmount reads a decimal number. An exponent is refused: nobody writes an amount
 // with one, and a short text with one can stand for a number of a million digits.
 func parseAmount(field, s string) (decimal.Decimal, error) {
@@ -145,9 +150,13 @@ var refusals = []error{
 	model.ErrNotDraft, model.ErrPartOfPlan, model.ErrNoTransactions, model.ErrInvalidPage,
 }
 
+// noDraft is what a refused expense left behind. The words may have been kept, so it
+// does not say that nothing was stored.
+const noDraft = "No draft was made"
+
 // explain turns a failure into the message the model sees: what to put right when the
-// request was refused, and otherwise that asking again is safe.
-func explain(err error) error {
+// request was refused, with the outcome it left, and otherwise that asking again is safe.
+func explain(err error, outcome string) error {
 	var (
 		name      *usecase.UnknownNameError
 		noRate    *usecase.RateUnavailableError
@@ -156,18 +165,20 @@ func explain(err error) error {
 		reference *catalogusecase.ReferenceError
 	)
 	switch {
+	case errors.Is(err, model.ErrDiscarded), errors.Is(err, model.ErrWordsDiffer):
+		return fmt.Errorf("refused: %w. %s. If the owner wants this expense recorded, call again with a new idempotency_key", err, outcome)
 	case errors.As(err, &name):
-		return fmt.Errorf("%w. Use a name exactly as bookkeeping_context gives it, or ask the owner; nothing was recorded, so call again with the same idempotency_key", err)
+		return fmt.Errorf("%w. %s. Use a name exactly as bookkeeping_context gives it, or ask the owner, and call again with the same idempotency_key and original_text", err, outcome)
 	case errors.As(err, &noRate):
-		return fmt.Errorf("%w. Ask the owner for the amount in TWD and give it in amount_twd of every line, or try again later; do not guess it", err)
+		return fmt.Errorf("%w. %s. Ask the owner for the amount in TWD and give it in amount_twd of every line, or try again later; do not guess it", err, outcome)
 	case errors.As(err, &notNoted):
 		return fmt.Errorf("%w, so they cannot change it. Leave it to the owner", err)
 	case errors.As(err, &keyLength), errors.As(err, &reference):
-		return fmt.Errorf("refused: %w. Nothing was changed: put it right and call again", err)
+		return fmt.Errorf("refused: %w. %s: put it right and call again", err, outcome)
 	}
 	for _, refusal := range refusals {
 		if errors.Is(err, refusal) {
-			return fmt.Errorf("refused: %w. Nothing was changed: put it right and call again", err)
+			return fmt.Errorf("refused: %w. %s: put it right and call again", err, outcome)
 		}
 	}
 	return fmt.Errorf("it failed, and calling again with the same arguments is safe: %w", err)

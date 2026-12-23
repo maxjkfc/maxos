@@ -192,6 +192,11 @@ func (r *TransactionRepo) SetPostedOn(ctx context.Context, id uuid.UUID, postedO
 	return r.loadOne(ctx, row)
 }
 
+// InboxItemDiscarded reports whether a transaction recorded from the item was deleted.
+func (r *TransactionRepo) InboxItemDiscarded(ctx context.Context, itemID uuid.UUID) (bool, error) {
+	return r.q.IsInboxItemDiscarded(ctx, itemID)
+}
+
 // Delete deletes the transaction; its postings and tags go with it.
 func (r *TransactionRepo) Delete(ctx context.Context, id uuid.UUID) error {
 	deleted, err := r.q.DeleteTransaction(ctx, id)

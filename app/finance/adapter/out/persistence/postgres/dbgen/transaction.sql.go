@@ -84,17 +84,24 @@ func (q *Queries) CountStatementDrafts(ctx context.Context, arg CountStatementDr
 	return count, err
 }
 
-const deleteTransaction = `-- name: DeleteTransaction :execrows
-DELETE FROM fin_transaction WHERE id = $1
+const deleteTransaction = `-- name: DeleteTransaction :one
+WITH gone AS (
+    DELETE FROM fin_transaction WHERE id = $1 RETURNING inbox_item_id
+), remembered AS (
+    INSERT INTO fin_discarded_inbox_item (inbox_item_id)
+    SELECT inbox_item_id FROM gone WHERE inbox_item_id IS NOT NULL
+    ON CONFLICT DO NOTHING
+)
+SELECT count(*) FROM gone
 `
 
-// Its postings and tags go with it.
+// Its postings and tags go with it. The inbox item it was recorded from, when it has
+// one, is remembered as discarded. Returns how many were deleted, none or one.
 func (q *Queries) DeleteTransaction(ctx context.Context, id uuid.UUID) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteTransaction, id)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
+	row := q.db.QueryRow(ctx, deleteTransaction, id)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
 }
 
 const getTransaction = `-- name: GetTransaction :one
@@ -359,6 +366,17 @@ type InsertTransactionTagParams struct {
 func (q *Queries) InsertTransactionTag(ctx context.Context, arg InsertTransactionTagParams) error {
 	_, err := q.db.Exec(ctx, insertTransactionTag, arg.TransactionID, arg.TagID)
 	return err
+}
+
+const isInboxItemDiscarded = `-- name: IsInboxItemDiscarded :one
+SELECT EXISTS (SELECT 1 FROM fin_discarded_inbox_item WHERE inbox_item_id = $1)
+`
+
+func (q *Queries) IsInboxItemDiscarded(ctx context.Context, inboxItemID uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, isInboxItemDiscarded, inboxItemID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const listBalances = `-- name: ListBalances :many
