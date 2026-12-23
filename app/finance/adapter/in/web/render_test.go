@@ -1132,3 +1132,26 @@ func TestTheReviewOfAMonth(t *testing.T) {
 		}
 	}
 }
+
+func TestTheRecurringCharges(t *testing.T) {
+	f := newFake()
+	s := f.site(t)
+	wantIn(t, s.page("/app/recurring"), "還沒有設定固定扣款")
+	next, last := date(2026, time.December, 20), date(2026, time.October, 31)
+	f.recurring = usecase.GetRecurringChargesOutput{
+		Charges: []usecase.RecurringCharge{
+			{ID: seqID(1), Name: "Apple One", AccountID: card, InstrumentID: twd, Amount: new(dec("490")), EveryMonths: 1, NextDue: &next},
+			{ID: seqID(2), Name: "網路費", AccountID: cash, InstrumentID: twd, EveryMonths: 2, NextDue: &next},
+			{ID: seqID(3), Name: "舊的", AccountID: cash, InstrumentID: usd, Amount: new(dec("5")), EveryMonths: 12, EndsOn: &last},
+		},
+		Due:      []usecase.DueCharge{{ChargeID: seqID(1), DueOn: date(2026, time.November, 20), Maybe: []usecase.Transaction{{}}}},
+		PerMonth: []usecase.InstrumentAmount{{InstrumentID: twd, Amount: dec("490")}},
+	}
+	page := s.page("/app/recurring")
+	wantIn(t, between(page, `id="hero-title"`, "</section>"), "490.00")
+	wantIn(t, between(page, "到期還沒記的固定扣款", "</table>"), "2026-11-20", "Apple One", "有 1 筆支出可能就是它", "490.00")
+	going := between(page, "<h2>還在扣的</h2>", "</table>")
+	wantIn(t, going, "下次 2026-12-20", "每月", "網路費", "每 2 個月", "每次不同")
+	wantNotIn(t, going, "舊的")
+	wantIn(t, between(page, "<h2>已經結束的</h2>", "</table>"), "舊的", "每年", "到 2026-10-31 為止")
+}

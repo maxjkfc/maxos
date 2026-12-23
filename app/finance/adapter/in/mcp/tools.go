@@ -25,6 +25,12 @@ type contextOutput struct {
 	Projects          []contextProject `json:"projects"`
 	Parties           []string         `json:"parties" jsonschema:"People and organisations the owner settles money with."`
 	Tags              []string         `json:"tags"`
+	ChargesDue        []contextDue     `json:"recurring_charges_due,omitempty" jsonschema:"Subscriptions and the like that have been charged and are not recorded. Tell the owner once, after what they asked for, and offer to record them with settle_recurring_charges; get_recurring_charges has the details."`
+}
+
+type contextDue struct {
+	Name  string `json:"name"`
+	DueOn string `json:"due_on"`
 }
 
 type contextAccount struct {
@@ -62,6 +68,9 @@ func addContextTool(s *sdk.Server, get usecase.GetBookkeepingContext) {
 			Projects:          make([]contextProject, len(c.Projects)),
 			Parties:           c.Parties,
 			Tags:              c.Tags,
+		}
+		for _, d := range c.ChargesDue {
+			out.ChargesDue = append(out.ChargesDue, contextDue{Name: d.Name, DueOn: d.DueOn.Format(time.DateOnly)})
 		}
 		for i, a := range c.Accounts {
 			out.Accounts[i] = contextAccount(a)

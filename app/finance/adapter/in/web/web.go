@@ -51,6 +51,7 @@ type Ports struct {
 	GetMonthlyReview      usecase.GetMonthlyReview
 	GetSpendingComparison usecase.GetSpendingComparison
 	GetDraftSummary       usecase.GetDraftSummary
+	GetRecurringCharges   usecase.GetRecurringCharges
 
 	ListAccounts     usecase.ListAccounts
 	ListInstitutions usecase.ListInstitutions
@@ -70,8 +71,7 @@ type handlers struct {
 
 // NewRegistrar returns the registrar that adds the pages of the finance context to
 // the site: the overview, the transactions, the drafts, the statements of cards, the
-// budgets, the spending, the rewards, the net worth,
-// the investments and the review of a month.
+// budgets, the spending, the recurring charges, the rewards, the net worth, the investments and the review of a month.
 func NewRegistrar(p Ports) webserver.Registrar {
 	h := &handlers{p: p}
 	return func(site *webserver.Site) {
@@ -86,6 +86,7 @@ func NewRegistrar(p Ports) webserver.Registrar {
 		site.Nav(webserver.NavItem{Order: 40, Key: navCards, Label: "信用卡帳單", Href: "/app/cards"})
 		site.Nav(webserver.NavItem{Order: 50, Key: navBudgets, Label: "預算", Href: "/app/budgets"})
 		site.Nav(webserver.NavItem{Order: 60, Key: navSpending, Label: "支出", Href: "/app/spending"})
+		site.Nav(webserver.NavItem{Order: 65, Key: navRecurring, Label: "固定扣款", Href: "/app/recurring"})
 		site.Nav(webserver.NavItem{Order: 70, Key: navRewards, Label: "回饋", Href: "/app/rewards"})
 
 		site.Get("/app/{$}", h.overview)
@@ -96,6 +97,7 @@ func NewRegistrar(p Ports) webserver.Registrar {
 		site.Get("/app/cards/{account}", h.card)
 		site.Get("/app/budgets", h.budgets)
 		site.Get("/app/spending", h.spending)
+		site.Get("/app/recurring", h.recurring)
 		site.Get("/app/rewards", h.rewards)
 		site.Get("/app/networth", h.netWorth)
 		site.Get("/app/review", h.review)
@@ -115,6 +117,7 @@ const (
 	navReview       = "review"
 	navNetWorth     = "networth"
 	navRewards      = "rewards"
+	navRecurring    = "recurring"
 )
 
 // today is the day it is for the user, as a date at midnight UTC.

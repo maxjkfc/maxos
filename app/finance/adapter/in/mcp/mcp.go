@@ -51,6 +51,12 @@ type Ports struct {
 	Compare      usecase.CompareStatement
 	PostingDates usecase.SetPostingDates
 
+	SetCharge    usecase.SetNamedCharge
+	StopCharge   usecase.StopNamedCharge
+	Charges      usecase.GetNamedCharges
+	RecordCharge usecase.RecordCharge
+	SettleCharge usecase.SettleNamedCharge
+
 	// Now is the time in the timezone of the owner.
 	Now func() time.Time
 }
@@ -84,6 +90,10 @@ func NewRegistrar(p Ports) mcpserver.Registrar {
 		addReviewTool(s, p.Review, p.Now)
 		addCompareStatementTool(s, p.Compare)
 		addPostingDatesTool(s, p.PostingDates)
+		addSetChargeTool(s, p.SetCharge)
+		addStopChargeTool(s, p.StopCharge)
+		addGetChargesTool(s, p.Charges)
+		addSettleChargesTool(s, caller, p.RecordCharge, p.SettleCharge)
 	}
 }
 
@@ -210,6 +220,7 @@ var refusals = []error{
 	usecase.ErrPeriodReversed, usecase.ErrOutsidePeriod, usecase.ErrNotAnInvestment, model.ErrIsCurrency,
 	model.ErrInvalidTradeDirection, model.ErrNetWorthMonths, model.ErrCodeEmpty, model.ErrCodeHasSpace, model.ErrNameEmpty,
 	model.ErrNoCardPosting, model.ErrPostedBeforeOccurred, model.ErrTransactionVoid, usecase.ErrStatementUnusable,
+	model.ErrEveryMonthsOutOfRange, usecase.ErrFirstDueTooOld, usecase.ErrChargeNotDue, usecase.ErrNotTheExpense, usecase.ErrUnknownCharge,
 }
 
 const (
@@ -249,6 +260,12 @@ func explain(err error, outcome string) error {
 		return fmt.Errorf("refused: %w. %s. What the ledger says the account holds is not known until they are: show them to the owner with find_transactions (status draft, this account). Those of an import are for the owner to confirm, not for these tools", err, outcome)
 	case errors.As(err, &notNoted):
 		return fmt.Errorf("%w, so they cannot change it. Leave it to the owner", err)
+	case errors.Is(err, usecase.ErrChargeMaybeRecorded):
+		return fmt.Errorf("refused: %w. %s. Show the owner what is in maybe_recorded_as of get_recurring_charges: link it when it is this charge, and record with not_recorded_yet when it is not", err, outcome)
+	case errors.Is(err, usecase.ErrChargeSettled):
+		return fmt.Errorf("refused: %w. %s. If the owner wants it recorded after all, use record_expense, and link it", err, outcome)
+	case errors.Is(err, usecase.ErrChargeAmountNeeded):
+		return fmt.Errorf("refused: %w. %s. Ask the owner what was charged and give it in amount", err, outcome)
 	case errors.As(err, &keyLength), errors.As(err, &reference):
 		return fmt.Errorf("refused: %w. %s: put it right and call again", err, outcome)
 	}

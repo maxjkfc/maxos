@@ -85,6 +85,20 @@ type FinPosting struct {
 	Discount      decimal.NullDecimal
 }
 
+type FinRecurringCharge struct {
+	ID           uuid.UUID
+	Name         string
+	AccountID    uuid.UUID
+	InstrumentID uuid.UUID
+	CategoryID   uuid.UUID
+	AreaID       uuid.NullUUID
+	Amount       decimal.NullDecimal
+	EveryMonths  int16
+	StartsOn     time.Time
+	EndsOn       *time.Time
+	CreatedAt    time.Time
+}
+
 type FinTransaction struct {
 	ID             uuid.UUID
 	Kind           string
