@@ -100,8 +100,9 @@ func (t *keyTransport) fetch(req *http.Request) {
 }
 
 // hasKey tells whether go-oidc gets a key from the body that can verify a token here,
-// which is an RSA key for RS256. As go-oidc does, it passes over a key for another
-// algorithm or of an unknown type, and takes no key at all from a set with a broken one.
+// which is an RSA key for RS256. It passes over a key of an unknown type and takes no key
+// at all from a set with a broken one, as go-oidc does. It is stricter about the
+// algorithm: go-oidc would try a key marked for another one that it knows, such as RS512.
 func hasKey(body []byte) bool {
 	var set struct {
 		Keys []json.RawMessage `json:"keys"`
