@@ -48,6 +48,7 @@ type books struct {
 	pool    *pgxpool.Pool
 	session *mcp.ClientSession
 	rates   *fakeRates
+	prices  fakeHistory
 	ledger  ledgerApp
 	cash    usecase.Account
 	lunch   usecase.Category
@@ -57,7 +58,7 @@ type books struct {
 func newBooks(t *testing.T) *books {
 	t.Helper()
 	ctx := context.Background()
-	b := &books{t: t, pool: testpg.New(t), rates: &fakeRates{rate: financerate.Rate{Value: dec("33.105"), On: day}}}
+	b := &books{t: t, pool: testpg.New(t), rates: &fakeRates{rate: financerate.Rate{Value: dec("33.105"), On: day}}, prices: fakeHistory{}}
 	var registry *mcpserver.Registry
 	app := fx.New(
 		fx.NopLogger,
@@ -65,6 +66,7 @@ func newBooks(t *testing.T) *books {
 		fx.Provide(
 			func() financeclock.Clock { return newTestClock(day) },
 			func() financerate.Source { return b.rates },
+			func() financerate.History { return b.prices },
 		),
 		cmd.InboxModule(), cmd.CatalogModule(), cmd.FinanceModule(), cmd.BookkeepingModule(), cmd.MCPModule(),
 		fx.Populate(&registry, &b.ledger),

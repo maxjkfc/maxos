@@ -1,0 +1,160 @@
+package cmd_test
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"testing"
+
+	"github.com/maxjkfc/maxos/app/finance/usecase/port/in/usecase"
+)
+
+func TestATradeIsNotedOfWhatWasAdded(t *testing.T) {
+	b := newBooksOfAllKinds(t)
+	trade := func(fields map[string]any) map[string]any {
+		args := asked(map[string]any{
+			"direction": "buy", "instrument": "eth", "quantity": "0.5", "account": "海妖", "currency": "USDT", "amount": "1000",
+			"fees": fee("海妖", "ETH", "0.001"),
+		})
+		for k, v := range fields {
+			args[k] = v
+		}
+		return args
+	}
+	b.refused("record_trade", trade(nil), `no instrument is called "eth"`)
+	type instrument struct {
+		Code, Name, Kind string
+		Added            bool
+	}
+	for n := range 2 {
+		var got instrument
+		b.ok("add_instrument", map[string]any{"code": " eth", "name": "Ether", "kind": "crypto"}, &got)
+		if want := (instrument{"ETH", "Ether", "crypto", n == 0}); got != want {
+			t.Errorf("added %+v, want %+v", got, want)
+		}
+	}
+	b.refused("add_instrument", map[string]any{"code": "EUR", "name": "Euro", "kind": "fiat"}, "refused", "want crypto, stock or fund")
+	b.refused("add_instrument", map[string]any{"code": " ", "name": "x", "kind": "stock"}, "refused", "code is empty")
+
+	b.refused("record_trade", trade(nil), "no exchange rate of ETH", "amount_twd") // of the fee, which only the owner can tell
+	withFee := trade(nil)
+	withFee["fees"] = []map[string]any{{"account": "海妖", "currency": "ETH", "amount": "0.001", "category": "手續費", "amount_twd": "66"}}
+	var got recorded
+	b.ok("record_trade", withFee, &got)
+	want := []string{
+		"account(海妖) -0.001 ETH", "account(海妖) -1000 USDT", "account(海妖) 0.5 ETH",
+		"conversion() -0.5 ETH", "conversion() 1000 USDT", "expense(手續費) 0.001 ETH =66",
+	}
+	if m := moves(got.Draft); got.Draft.Kind != "trade" || !slices.Equal(slices.Sorted(slices.Values(m)), want) {
+		t.Errorf("a %s of %q, want %q", got.Draft.Kind, m, want)
+	}
+	b.ok("record_trade", trade(map[string]any{"direction": "sell", "cash_account": "國泰銀行", "currency": "TWD", "fees": nil}), &got)
+	if m := moves(got.Draft); !slices.Contains(m, "account(海妖) -0.5 ETH") || !slices.Contains(m, "account(國泰銀行) 1000 TWD") {
+		t.Errorf("a sale is %q", m)
+	}
+	b.refused("record_trade", trade(map[string]any{"instrument": "USDT", "fees": nil}), "refused", "is a currency")
+	b.refused("record_trade", trade(map[string]any{"direction": "short", "fees": nil}), "refused", "want buy or sell")
+}
+
+func TestTheReportsSayWhatIsKnownAndWhatIsNot(t *testing.T) {
+	b := newBooksOfAllKinds(t)
+	ctx := context.Background()
+	b.prices["BTC"] = map[string]string{"2026-10-31": "2000000", "2026-11-14": "3000000"}
+	income := func(date, amount string) {
+		t.Helper()
+		var got recorded
+		b.ok("record_income", asked(map[string]any{
+			"date": date, "account": "國泰銀行", "currency": "TWD", "lines": []map[string]any{{"category": "薪水", "amount": amount}},
+		}), &got)
+		b.confirm(got.Draft.ID)
+	}
+	income("2026-10-01", "100000")
+	var got recorded
+	b.ok("record_trade", asked(map[string]any{
+		"date": "2026-10-05", "direction": "buy", "instrument": "BTC", "quantity": "0.01", "account": "海妖", "cash_account": "國泰銀行", "currency": "TWD", "amount": "15000",
+	}), &got)
+	b.confirm(got.Draft.ID)
+	b.spend("300", map[string]any{"date": "2026-10-20", "account": "國泰銀行"})
+	b.spend("500", map[string]any{"date": "2026-11-10", "account": "國泰銀行"})
+	b.ok("record_expense", expense(map[string]any{"date": "2026-11-12"}), &struct{}{}) // waits
+	made(b.ledger.SetAreaBudget.SetAreaBudget(ctx, usecase.SetAreaBudgetInput{AreaID: *b.trip.DefaultAreaID, Month: day, Amount: dec("100")}))
+	var matched reconciled
+	b.ok("reconcile_account", asked(map[string]any{"account": "國泰銀行", "currency": "TWD", "actual_balance": "84200", "date": "2026-11-14"}), &matched)
+	if matched.Draft != nil {
+		t.Fatalf("the bank differs by %s", matched.Difference)
+	}
+
+	var worth struct {
+		Total    string   `json:"total_twd"`
+		Missing  []string `json:"without_price"`
+		Holdings []struct{ Code, Quantity string }
+	}
+	b.ok("get_net_worth", map[string]any{}, &worth)
+	if worth.Total != "114200" || worth.Missing != nil || len(worth.Holdings) != 2 || worth.Holdings[1].Code != "BTC" {
+		t.Errorf("net worth %+v, want 84,200 and 30,000 of BTC", worth)
+	}
+	var held struct {
+		Realised    string `json:"realised_gain_twd"`
+		Unrealised  string `json:"unrealised_gain_twd"`
+		Incomplete  bool
+		Investments []struct {
+			Code    string
+			Average string `json:"average_cost_twd"`
+		}
+	}
+	b.ok("get_investments", map[string]any{}, &held)
+	if held.Unrealised != "15000" || held.Realised != "0" || held.Incomplete || len(held.Investments) != 1 || held.Investments[0].Average != "1500000" {
+		t.Errorf("investments %+v", held)
+	}
+
+	type review struct {
+		From, To     string
+		Over         bool                    `json:"month_over"`
+		Income       string                  `json:"income_twd"`
+		Expense      string                  `json:"expense_twd"`
+		Saved        string                  `json:"saved_twd"`
+		Before       string                  `json:"expense_month_before_twd"`
+		Top          []struct{ Name string } `json:"top_categories"`
+		Grew         []struct{ Name string } `json:"grew_most"`
+		Drafts       int                     `json:"drafts_waiting"`
+		Unreconciled []string                `json:"accounts_not_reconciled"`
+		Budgets      []struct {
+			Area string
+			Over bool
+		} `json:"area_budgets"`
+		NetWorth struct {
+			Total      string `json:"total_twd"`
+			Change     string `json:"change_twd"`
+			Investment string `json:"of_investments_twd"`
+		} `json:"net_worth"`
+	}
+	read := func(args map[string]any) (review, string) {
+		t.Helper()
+		var r review
+		b.ok("get_monthly_review", args, &r)
+		return r, fmt.Sprint(r.From, r.To, r.Over, r.Income, r.Expense, r.Saved, r.Before, r.Drafts, r.Unreconciled, r.NetWorth.Total, r.NetWorth.Change, r.NetWorth.Investment)
+	}
+	// Last month, when none is named: whole, before the spending of this one.
+	r, s := read(map[string]any{})
+	if want := fmt.Sprint("2026-10-01", "2026-10-31", true, "100000", "300", "99700", "0", 0, []string{"海妖"}, "104700", "104700", "5000"); s != want {
+		t.Errorf("October:\n%s\nwant\n%s", s, want)
+	}
+	// This month, up to today, beside the first 14 days of the last.
+	r, s = read(map[string]any{"month": "2026-11"})
+	if want := fmt.Sprint("2026-11-01", "2026-11-14", false, "0", "500", "-500", "0", 1, []string{"海妖"}, "114200", "9500", "10000"); s != want {
+		t.Errorf("November:\n%s\nwant\n%s", s, want)
+	}
+	if len(r.Top) != 1 || len(r.Grew) != 1 || len(r.Budgets) != 1 || r.Budgets[0].Over {
+		t.Errorf("November: %+v, want one category that grew, and a budget that only a project spent of", r)
+	}
+	b.refused("get_monthly_review", map[string]any{"month": "2026-12"}, "has not begun")
+	b.refused("get_monthly_review", map[string]any{"month": "11"}, "YYYY-MM")
+	b.refused("get_monthly_review", map[string]any{"month": "1999-01"}, "refused", "out of range")
+
+	delete(b.prices, "BTC")
+	r, _ = read(map[string]any{"month": "2026-11"})
+	b.ok("get_net_worth", map[string]any{}, &worth)
+	if r.NetWorth.Change != "" || r.Expense != "500" || !slices.Equal(worth.Missing, []string{"BTC"}) || worth.Total != "84200" {
+		t.Errorf("without a price: %+v and %+v", r, worth)
+	}
+}

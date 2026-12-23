@@ -6,7 +6,6 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 
 	"github.com/maxjkfc/maxos/app/finance/domain/model"
@@ -99,25 +98,12 @@ func buildNetWorth(r *refs, in usecase.GetNetWorthOutput) netWorthView {
 		v.Lines = append(v.Lines, line)
 	}
 
-	codes := func(ids []uuid.UUID) []string {
-		out := make([]string, len(ids))
-		for i, id := range ids {
-			out[i] = r.code(id)
-		}
-		return out
-	}
 	bars := make([]svgchart.Bar, 0, len(in.Months))
 	for i, m := range in.Months {
 		month := netWorthMonth{
-			Month: webserver.FormatMonth(m.Month), Current: i == len(in.Months)-1, Total: r.base(m.Total), Missing: codes(m.Missing),
+			Month: webserver.FormatMonth(m.Month), Current: i == len(in.Months)-1, Total: r.base(m.Total), Missing: m.Missing,
 		}
-		if c := m.Change; c != nil {
-			signed := func(d decimal.Decimal) amountView { return r.changed(model.BaseCurrencyID, d) }
-			month.Change = &netWorthChange{
-				Total: signed(c.Total), Income: signed(c.Income), Rewards: signed(c.Rewards), Expense: signed(c.Expense.Neg()),
-				Investment: signed(c.Investment), FX: signed(c.FX), Other: signed(c.Other),
-			}
-		}
+		month.Change = changeView(r, m.Change)
 		// The latest month is the first row: it is what is looked for.
 		v.Months = append([]netWorthMonth{month}, v.Months...)
 		bars = append(bars, svgchart.Bar{
@@ -129,6 +115,18 @@ func buildNetWorth(r *refs, in usecase.GetNetWorthOutput) netWorthView {
 		v.Chart = svgchart.Columns(svgchart.Chart{ID: "net-worth", Title: "每個月底的淨資產"}, bars)
 	}
 	return v
+}
+
+// changeView writes why the net worth changed, and is nil when that is not known.
+func changeView(r *refs, c *usecase.NetWorthChange) *netWorthChange {
+	if c == nil {
+		return nil
+	}
+	signed := func(d decimal.Decimal) amountView { return r.changed(model.BaseCurrencyID, d) }
+	return &netWorthChange{
+		Total: signed(c.Total), Income: signed(c.Income), Rewards: signed(c.Rewards), Expense: signed(c.Expense.Neg()),
+		Investment: signed(c.Investment), FX: signed(c.FX), Other: signed(c.Other),
+	}
 }
 
 // pricePlaces is how many places a price is written with: at least four figures of one that is

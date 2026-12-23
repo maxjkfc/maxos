@@ -22,6 +22,7 @@ type GetInvestments interface {
 // Investment is an instrument that is or was held.
 type Investment struct {
 	InstrumentID uuid.UUID
+	Code         string
 	Quantity     decimal.Decimal
 	// Cost, AverageCost and Realised are nil when the cost cannot be told, because a price or
 	// a rate that it needs is missing.

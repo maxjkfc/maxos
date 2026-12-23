@@ -35,7 +35,7 @@ func (s *Service) GetInvestments(ctx context.Context) (usecase.GetInvestmentsOut
 	var cost, value decimal.Decimal
 	known := false
 	for _, h := range model.HoldingsOf(postings, book) {
-		i := usecase.Investment{InstrumentID: h.InstrumentID, Quantity: h.Quantity, Estimated: h.Estimated}
+		i := usecase.Investment{InstrumentID: h.InstrumentID, Code: book.codes[h.InstrumentID], Quantity: h.Quantity, Estimated: h.Estimated}
 		if !h.Unknown {
 			i.Cost, i.Realised = new(h.Cost.Round(book.places)), new(h.Realised.Round(book.places))
 			i.AverageCost = new(h.AverageCost())

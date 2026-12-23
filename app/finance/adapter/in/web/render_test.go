@@ -1036,7 +1036,7 @@ func TestTheNetWorth(t *testing.T) {
 			{Month: date(2026, time.October, 1), Total: dec("-1500"), Change: &usecase.NetWorthChange{
 				Total: dec("-1500"), Income: dec("100"), Rewards: dec("5"), Expense: dec("700"), Investment: dec("-10"), FX: dec("7"), Opening: dec("-900"), Other: dec("-900"),
 			}},
-			{Month: date(2026, time.November, 1), Total: dec("-1000"), Missing: []uuid.UUID{btc}},
+			{Month: date(2026, time.November, 1), Total: dec("-1000"), Missing: []string{"BTC"}},
 		},
 	}
 	page := s.page("/app/networth")
@@ -1090,4 +1090,38 @@ func TestTheInvestments(t *testing.T) {
 	wantNotIn(t, unknown, "現值 ")
 	table := between(page, "各標的的成本、現值與損益", "</table>")
 	wantIn(t, table, "200.00", "含估計", "160.00", "2026-11-20", `amt neg">−20.00`, "算不出來", "查不到")
+}
+
+func TestTheReviewOfAMonth(t *testing.T) {
+	f := newFake() // the 21st of November
+	s := f.site(t)
+	f.reviewed = usecase.MonthlyReview{
+		Days:      usecase.DayRange{From: date(2026, time.October, 1), To: date(2026, time.October, 31)},
+		LastMonth: usecase.DayRange{From: date(2026, time.September, 1), To: date(2026, time.September, 30)}, Over: true,
+		Income: dec("100"), Rewards: dec("5"), Expense: dec("305"), Saved: dec("-200"),
+		Spent:    usecase.ComparedSpending{Amount: dec("305"), LastMonth: dec("280"), SinceLastMonth: dec("25")},
+		Top:      []usecase.ReviewedCategory{{Name: "飲食", ComparedSpending: usecase.ComparedSpending{Amount: dec("300"), SinceLastMonth: dec("-7")}}},
+		NetWorth: &usecase.NetWorthMonth{Total: dec("9000"), Change: &usecase.NetWorthChange{Total: dec("-190"), Investment: dec("4"), FX: dec("6"), Other: dec("8")}},
+		Budgets:  []usecase.ReviewedBudget{{Area: "家庭", Budget: dec("200"), Spent: dec("210"), Over: true, Ahead: true}, {Area: "工作", Budget: dec("50"), Spent: dec("40"), Ahead: true}},
+		Drafts:   3, Unreconciled: []string{"現金"},
+	}
+	page := s.page("/app/review")
+	if !f.reviewedIn.Month.Equal(date(2026, time.October, 1)) {
+		t.Errorf("reviewed %v, want last month when none is named", f.reviewedIn.Month)
+	}
+	wantIn(t, between(page, `id="hero-title"`, "</section>"), `amt neg">−200.00`, "收入", "100.00", "回饋", "305.00")
+	wantIn(t, page, "還有 3 筆草稿", "&#43;25.00", "280.00", "飲食", "−7.00", "9,000.00", "−190.00", "&#43;4.00", "&#43;6.00", "&#43;8.00", "<li>現金</li>")
+	wantNotIn(t, page, "還沒過完")
+	if strings.Count(page, "badge-over") != 1 || strings.Count(page, "花得比時間快") != 1 {
+		t.Error("one budget is over, and the other is only ahead of time")
+	}
+
+	f.reviewed = usecase.MonthlyReview{NetWorth: &usecase.NetWorthMonth{Missing: []string{"BTC"}}}
+	wantIn(t, s.page("/app/review?month=2026-11"), "還沒過完", "不含 BTC", "缺少價格，算不出", "都對過帳了")
+	for err, want := range map[error]string{usecase.ErrMonthNotBegun: "還沒開始", model.ErrNetWorthMonths: "太久以前"} {
+		f.failures["GetMonthlyReview"] = err
+		if res := s.get("/app/review?month=2026-12"); res.Code != http.StatusBadRequest || !strings.Contains(res.Body, want) {
+			t.Errorf("%v: %d, want 400 that says %q", err, res.Code, want)
+		}
+	}
 }

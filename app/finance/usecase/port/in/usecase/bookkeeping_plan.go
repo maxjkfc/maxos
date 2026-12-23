@@ -20,6 +20,10 @@ var (
 	// ErrProjectHasArea is returned for a default area given for a project that is there
 	// already and has another one, or none.
 	ErrProjectHasArea = errors.New("a default area can only be given for a new project, and this one is there already without it")
+	// ErrNotAnInvestment is returned for an instrument to add that is of another kind.
+	ErrNotAnInvestment = errors.New("invalid kind of instrument to add")
+	// ErrMonthNotBegun is returned for a review of a month to come.
+	ErrMonthNotBegun = errors.New("the month has not begun")
 )
 
 // NoteReconciliation notes what an account really holds, and drafts the difference from

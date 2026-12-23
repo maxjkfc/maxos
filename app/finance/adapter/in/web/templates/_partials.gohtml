@@ -15,3 +15,6 @@
 {{/* The rows of the table that has the numbers of the months of a trend: each month a link to its spending page, the selected one marked. */}}
 {{define "trend-rows"}}{{range .}}<tr{{if .Selected}} class="current" aria-current="true"{{end}}><th scope="row"><a href="{{.Href}}">{{.Month}}</a></th><td class="num">{{template "amount" .Total}}</td></tr>
 {{end}}{{end}}
+
+{{/* The codes of what has no price, in a row. */}}
+{{define "missing"}}{{range $i, $code := .}}{{if $i}}、{{end}}{{$code}}{{end}}{{end}}

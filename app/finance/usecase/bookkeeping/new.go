@@ -23,6 +23,7 @@ type Deps struct {
 	RecordIncome      usecase.RecordIncome
 	RecordTransfer    usecase.RecordTransfer
 	RecordExchange    usecase.RecordExchange
+	RecordTrade       usecase.RecordTrade
 	RecordDealing     usecase.RecordDealing
 	RecordReward      usecase.RecordReward
 	GetTransaction    usecase.GetTransaction
@@ -44,13 +45,14 @@ type Deps struct {
 	CreateProject          catalogusecase.CreateProject
 	SetProjectActivePeriod catalogusecase.SetProjectActivePeriod
 
-	ListAccounts    usecase.ListAccounts
-	ListCategories  usecase.ListCategories
-	ListInstruments usecase.ListInstruments
-	ListAreas       catalogusecase.ListAreas
-	ListProjects    catalogusecase.ListProjects
-	ListParties     catalogusecase.ListParties
-	ListTags        catalogusecase.ListTags
+	ListAccounts     usecase.ListAccounts
+	ListCategories   usecase.ListCategories
+	ListInstruments  usecase.ListInstruments
+	CreateInstrument usecase.CreateInstrument
+	ListAreas        catalogusecase.ListAreas
+	ListProjects     catalogusecase.ListProjects
+	ListParties      catalogusecase.ListParties
+	ListTags         catalogusecase.ListTags
 
 	Rates rate.Source
 	Clock clock.Clock
@@ -66,6 +68,8 @@ func Module() fx.Option {
 		fx.As(new(usecase.NoteIncome)),
 		fx.As(new(usecase.NoteTransfer)),
 		fx.As(new(usecase.NoteExchange)),
+		fx.As(new(usecase.NoteTrade)),
+		fx.As(new(usecase.AddInstrument)),
 		fx.As(new(usecase.NoteDealing)),
 		fx.As(new(usecase.NoteReward)),
 		fx.As(new(usecase.VoidNotedTransaction)),

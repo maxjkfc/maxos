@@ -9,7 +9,7 @@ import (
 )
 
 // MaxNetWorthMonths is the most months GetNetWorth goes back.
-const MaxNetWorthMonths = 24
+const MaxNetWorthMonths = 120
 
 // GetNetWorth returns what everything I have and owe is worth today in the base currency,
 // and at the end of each of the last months, with why it changed. Only confirmed
@@ -30,6 +30,7 @@ type GetNetWorthInput struct {
 // NetWorthLine is what I have of an instrument.
 type NetWorthLine struct {
 	InstrumentID uuid.UUID
+	Code         string
 	// Held is what the accounts hold, Unbilled what is still to be charged of instalments,
 	// which is zero or less, and Dealings what parties owe me less what I owe them.
 	Held, Unbilled, Dealings decimal.Decimal
@@ -64,8 +65,11 @@ type NetWorthMonth struct {
 	Month time.Time
 	Day   time.Time
 	Total decimal.Decimal
-	// Missing are the instruments that had no price, which are not in Total.
-	Missing []uuid.UUID
+	// Missing are the codes of the instruments that had no price, which are not in Total.
+	Missing []string
+	// Income, Rewards and Expense, which is positive, are what was earned and spent in the month,
+	// and Saved what is left: they need no price.
+	Income, Rewards, Expense, Saved decimal.Decimal
 	// Change is since the end of the month before. It is nil when it cannot be worked out,
 	// because a price is missing.
 	Change *NetWorthChange

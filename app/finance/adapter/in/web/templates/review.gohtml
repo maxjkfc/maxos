@@ -1,0 +1,62 @@
+{{define "content"}}{{with .Data}}
+{{template "monthnav" .}}
+{{if not .Over}}<p class="muted small">這個月還沒過完：數字算到今天，支出只和上個月同樣的天數比。</p>
+{{end}}{{if .Drafts}}<p>這個月還有 {{.Drafts}} 筆草稿沒有確認，不在下面的數字裡。<a class="nowrap" href="{{.DraftsHref}}">查看草稿</a></p>
+{{end}}
+<section class="card hero" aria-labelledby="hero-title">
+<h2 class="card-title" id="hero-title">存下來的錢</h2>
+<p class="hero-figure">{{template "amount" .Saved}}</p>
+<p class="hero-sub muted"><span class="nowrap">收入 {{template "amount" .Income}}</span>　<span class="nowrap">回饋 {{template "amount" .Rewards}}</span>　<span class="nowrap">支出 {{template "amount" .Expense}}</span></p>
+<p class="hero-note muted small">收入加回饋，減去支出。{{.Days}}。</p>
+</section>
+
+<h2>支出</h2>
+<p>比上個月（{{.LastMonth}}，{{template "amount" .Before}}）<strong>{{template "amount" .Since}}</strong></p>
+<div class="split">
+{{template "review-categories" .Top}}
+{{template "review-categories" .Rose}}
+</div>
+
+{{with .Worth}}<h2>淨資產</h2>
+<p><strong>{{template "amount" .Total}}</strong>{{if .Missing}}<span class="muted small">（不含 {{template "missing" .Missing}}：查不到價格）</span>{{end}}</p>
+{{with .Change}}<dl class="stats">
+<div><dt>這個月的變化</dt><dd>{{template "amount" .Total}}</dd></div>
+<div><dt>其中投資</dt><dd>{{template "amount" .Investment}}</dd></div>
+<div><dt>其中匯率</dt><dd>{{template "amount" .FX}}</dd></div>
+<div><dt>其中期初餘額與數量修正</dt><dd>{{template "amount" .Other}}</dd></div>
+</dl>
+{{else}}<p class="muted small">缺少價格，算不出這個月的變化。</p>
+{{end}}{{end}}
+
+{{if .Budgets}}<h2>領域的預算</h2>
+<div class="table-wrap">
+<table>
+<caption class="sr-only">各領域的預算與已花</caption>
+<thead><tr><th scope="col">領域</th><th scope="col" class="num">預算</th><th scope="col" class="num">已花</th></tr></thead>
+<tbody>
+{{range .Budgets}}<tr><th scope="row" class="nowrap">{{.Area}}</th><td class="num">{{template "amount" .Budget}}</td><td class="num">{{template "amount" .Spent}}{{if .Over}}<span class="line"><span class="badge badge-over">超支</span></span>{{else if .Ahead}}<span class="line muted small">花得比時間快</span>{{end}}</td></tr>
+{{end}}</tbody>
+</table>
+</div>
+{{end}}
+
+<h2>還沒對帳的帳戶</h2>
+{{if .Unreconciled}}<p class="muted small">這個月開始之後還沒對過帳，上面的數字可能漏記。</p>
+<details>
+<summary>{{len .Unreconciled}} 個帳戶</summary>
+<ul>{{range .Unreconciled}}<li>{{.}}</li>{{end}}</ul>
+</details>
+{{else}}<p class="empty">有餘額的帳戶都對過帳了。</p>
+{{end}}
+{{end}}{{end}}
+
+{{define "review-categories"}}<div class="table-wrap">
+<table>
+<caption>{{.Caption}}</caption>
+<thead><tr><th scope="col">類別</th><th scope="col" class="num">這個月</th><th scope="col" class="num">比上個月</th></tr></thead>
+<tbody>
+{{range .Rows}}<tr><th scope="row" class="nowrap">{{.Name}}</th><td class="num">{{template "amount" .Amount}}</td><td class="num">{{template "amount" .Since}}</td></tr>
+{{else}}<tr><td colspan="3" class="muted">沒有</td></tr>
+{{end}}</tbody>
+</table>
+</div>{{end}}

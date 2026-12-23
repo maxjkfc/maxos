@@ -1,0 +1,266 @@
+package mcp
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/maxjkfc/maxos/app/finance/usecase/port/in/usecase"
+	"github.com/maxjkfc/maxos/pkg/mcpserver"
+)
+
+type tradeInput struct {
+	detailsInput
+	Direction   string     `json:"direction" jsonschema:"buy or sell."`
+	Instrument  string     `json:"instrument" jsonschema:"The code of what was bought or sold, such as BTC: one of other_instruments of bookkeeping_context. A new one is added with add_instrument first."`
+	Quantity    string     `json:"quantity" jsonschema:"How much of it, as a plain number, before any fee that was taken in it. Ask the owner for it: do not work it out from a price."`
+	Account     string     `json:"account" jsonschema:"The account that holds it."`
+	CashAccount string     `json:"cash_account,omitempty" jsonschema:"The account that paid, or got the money. Leave it out when it is the same account, as on an exchange."`
+	Currency    string     `json:"currency" jsonschema:"The currency it was traded for."`
+	Amount      string     `json:"amount" jsonschema:"What was really paid or received, as a plain number. A fee is not in it."`
+	Fees        []feeInput `json:"fees,omitempty" jsonschema:"Fees that were charged, besides the amount and the quantity."`
+}
+
+func addRecordTradeTool(s *sdk.Server, caller mcpserver.Caller, uc usecase.NoteTrade) {
+	addRecordTool(s, "record_trade", "Record trade draft",
+		"Record that the owner bought or sold something that is not a currency, such as BTC, a stock or a fund, for a currency. Changing one currency into another, USDT included, is record_exchange. "+
+			"One such instrument for another is two trades: a sale and a purchase.",
+		func(ctx context.Context, r *reader, in tradeInput) (usecase.NoteOutput, error) {
+			n := usecase.NoteTradeInput{
+				Direction: in.Direction, Instrument: in.Instrument, Quantity: r.amount("quantity", in.Quantity),
+				Account: in.Account, CashAccount: in.CashAccount, Currency: in.Currency, Amount: r.amount("amount", in.Amount), Fees: r.fees(in.Fees),
+			}
+			n.NoteDetails = r.details(caller, in.detailsInput)
+			return uc.NoteTrade(ctx, n)
+		})
+}
+
+type instrumentInput struct {
+	Code string `json:"code" jsonschema:"The code it is traded by, such as ETH or 2330."`
+	Name string `json:"name"`
+	Kind string `json:"kind" jsonschema:"crypto, stock or fund. Only crypto has prices: the others are left out of the net worth."`
+}
+
+type instrumentOutput struct {
+	Code  string `json:"code"`
+	Name  string `json:"name"`
+	Kind  string `json:"kind"`
+	Added bool   `json:"added" jsonschema:"False when there was one of this code already, which is what is returned."`
+}
+
+func addInstrumentTool(s *sdk.Server, uc usecase.AddInstrument) {
+	sdk.AddTool(s, &sdk.Tool{
+		Name: "add_instrument",
+		Description: "Add something that the owner can hold and that is not a currency, so that record_trade can name it. Use it only for one that bookkeeping_context does not have, " +
+			"and confirm the code and the kind with the owner first: it takes effect at once and cannot be changed or taken back with these tools.",
+		Annotations: &sdk.ToolAnnotations{Title: "Add instrument", IdempotentHint: true, DestructiveHint: new(false), OpenWorldHint: new(false)},
+	}, func(ctx context.Context, _ *sdk.CallToolRequest, in instrumentInput) (*sdk.CallToolResult, instrumentOutput, error) {
+		out, err := uc.AddInstrument(ctx, usecase.AddInstrumentInput{Code: in.Code, Name: in.Name, Kind: in.Kind})
+		if err != nil {
+			return nil, instrumentOutput{}, explainSet(err)
+		}
+		return nil, instrumentOutput(out), nil
+	})
+}
+
+type noInput struct{}
+
+type worthOutput struct {
+	Date    string      `json:"date"`
+	Total   string      `json:"total_twd"`
+	Missing []string    `json:"without_price,omitempty" jsonschema:"What has no price today, which the total is without. Say so when you give the total."`
+	Lines   []worthLine `json:"holdings"`
+}
+
+type worthLine struct {
+	Code     string `json:"code"`
+	Quantity string `json:"quantity" jsonschema:"Accounts, what parties owe the owner less what the owner owes them, and instalments still to be charged, together."`
+	Price    string `json:"price_twd,omitempty"`
+	PriceOn  string `json:"price_of,omitempty" jsonschema:"The day the price is of."`
+	Value    string `json:"value_twd,omitempty"`
+}
+
+func addNetWorthTool(s *sdk.Server, uc usecase.GetNetWorth) {
+	sdk.AddTool(s, &sdk.Tool{
+		Name: "get_net_worth",
+		Description: "Get what everything the owner has and owes is worth today in TWD: accounts, dealings with parties and instalments still to be charged, at today's rates and prices. Only confirmed transactions count. " +
+			"For how it changed in a month use get_monthly_review.",
+		Annotations: &sdk.ToolAnnotations{Title: "Net worth", ReadOnlyHint: true, OpenWorldHint: new(true)},
+	}, func(ctx context.Context, _ *sdk.CallToolRequest, _ noInput) (*sdk.CallToolResult, worthOutput, error) {
+		out, err := uc.GetNetWorth(ctx, usecase.GetNetWorthInput{Months: 1})
+		if err != nil {
+			return nil, worthOutput{}, explainRead(err)
+		}
+		result := worthOutput{Date: out.Day.Format(time.DateOnly), Total: out.Total.String(), Lines: make([]worthLine, len(out.Lines))}
+		for i, l := range out.Lines {
+			result.Lines[i] = worthLine{Code: l.Code, Quantity: l.Quantity.String(), Price: optionalString(l.Price), Value: optionalString(l.Value)}
+			if l.PriceOn != nil {
+				result.Lines[i].PriceOn = l.PriceOn.Format(time.DateOnly)
+			}
+			if l.Value == nil {
+				result.Missing = append(result.Missing, l.Code)
+			}
+		}
+		return nil, result, nil
+	})
+}
+
+type investmentsOutput struct {
+	Date        string           `json:"date"`
+	Investments []investmentItem `json:"investments"`
+	Unrealised  string           `json:"unrealised_gain_twd,omitempty" jsonschema:"Of those whose cost and price are both known. Left out when there is none."`
+	Realised    string           `json:"realised_gain_twd"`
+	Incomplete  bool             `json:"incomplete" jsonschema:"True when something is not known, and is left out of the sums. Say so when you give them."`
+}
+
+type investmentItem struct {
+	Code        string `json:"code"`
+	Quantity    string `json:"quantity"`
+	AverageCost string `json:"average_cost_twd,omitempty"`
+	Cost        string `json:"cost_twd,omitempty" jsonschema:"Left out when a rate that it needs is missing."`
+	Estimated   bool   `json:"cost_estimated,omitempty" jsonschema:"True when some of it was held before the ledger began: its cost is the price of the day it was first recorded on, and not what was paid."`
+	Price       string `json:"price_twd,omitempty"`
+	PriceOn     string `json:"price_of,omitempty"`
+	Value       string `json:"value_twd,omitempty"`
+	Unrealised  string `json:"unrealised_gain_twd,omitempty"`
+	Realised    string `json:"realised_gain_twd,omitempty"`
+}
+
+func addInvestmentsTool(s *sdk.Server, uc usecase.GetInvestments) {
+	sdk.AddTool(s, &sdk.Tool{
+		Name: "get_investments",
+		Description: "Get what the owner holds that is not a currency, what it cost on average, what it is worth today and what was gained, in TWD. What was paid in another currency counts at the rate of its day, so a gain has the change of the rate in it; fees are expenses and not in the cost. " +
+			"It says what is, and is no advice: do not turn it into one.",
+		Annotations: &sdk.ToolAnnotations{Title: "Investments", ReadOnlyHint: true, OpenWorldHint: new(true)},
+	}, func(ctx context.Context, _ *sdk.CallToolRequest, _ noInput) (*sdk.CallToolResult, investmentsOutput, error) {
+		out, err := uc.GetInvestments(ctx)
+		if err != nil {
+			return nil, investmentsOutput{}, explainRead(err)
+		}
+		result := investmentsOutput{
+			Date: out.Day.Format(time.DateOnly), Investments: make([]investmentItem, len(out.Investments)),
+			Unrealised: optionalString(out.Unrealised), Realised: out.Realised.String(), Incomplete: out.Incomplete,
+		}
+		for i, v := range out.Investments {
+			item := investmentItem{
+				Code: v.Code, Quantity: v.Quantity.String(), Cost: optionalString(v.Cost), Estimated: v.Estimated,
+				Price: optionalString(v.Price), Value: optionalString(v.Value), Unrealised: optionalString(v.Unrealised), Realised: optionalString(v.Realised),
+			}
+			if v.AverageCost != nil {
+				item.AverageCost = v.AverageCost.Round(costPlaces).String()
+			}
+			if v.PriceOn != nil {
+				item.PriceOn = v.PriceOn.Format(time.DateOnly)
+			}
+			result.Investments[i] = item
+		}
+		return nil, result, nil
+	})
+}
+
+// costPlaces is how many places an average cost, which has no end, is given with.
+const costPlaces = 8
+
+type reviewInput struct {
+	Month string `json:"month,omitempty" jsonschema:"YYYY-MM. Last month when left out."`
+}
+
+type reviewOutput struct {
+	From      string `json:"from"`
+	To        string `json:"to"`
+	Over      bool   `json:"month_over" jsonschema:"False for the month under way: everything is up to today, and compared with the same days of the month before."`
+	Income    string `json:"income_twd"`
+	Rewards   string `json:"rewards_twd"`
+	Expense   string `json:"expense_twd"`
+	Saved     string `json:"saved_twd" jsonschema:"Income and rewards less expense."`
+	LastSpent string `json:"expense_month_before_twd"`
+
+	Top  []reviewCategory `json:"top_categories"`
+	Rose []reviewCategory `json:"grew_most" jsonschema:"The categories that grew the most since the month before."`
+
+	NetWorth *reviewWorth   `json:"net_worth,omitempty"`
+	Budgets  []reviewBudget `json:"area_budgets,omitempty"`
+
+	Drafts       int      `json:"drafts_waiting" jsonschema:"Transactions of the month that wait to be confirmed, and are in no figure here. When there are any, say so first: the figures will change."`
+	Unreconciled []string `json:"accounts_not_reconciled,omitempty" jsonschema:"Accounts whose balance was not compared with what is really there since the month began."`
+}
+
+type reviewCategory struct {
+	Name      string `json:"name"`
+	Amount    string `json:"amount_twd"`
+	LastMonth string `json:"month_before_twd"`
+}
+
+type reviewWorth struct {
+	Total   string   `json:"total_twd" jsonschema:"At the end of the month, or today."`
+	Missing []string `json:"without_price,omitempty" jsonschema:"What had no price, which the total is without."`
+	Change  string   `json:"change_twd,omitempty" jsonschema:"Since the end of the month before. This and what it is made of are left out when a price is missing. It is income, rewards and other, less expense, and with what follows."`
+	// The rest of the change that is not in the figures above.
+	Investment string `json:"of_investments_twd,omitempty" jsonschema:"What the investments gained or lost."`
+	FX         string `json:"of_exchange_rates_twd,omitempty" jsonschema:"What currencies gained or lost against TWD."`
+	Other      string `json:"of_other_twd,omitempty" jsonschema:"Balances that were first recorded in the month, and quantities that were put right: nothing that was earned."`
+}
+
+type reviewBudget struct {
+	Area   string `json:"area"`
+	Budget string `json:"budget_twd"`
+	Spent  string `json:"spent_twd"`
+	Over   bool   `json:"over"`
+	Ahead  bool   `json:"ahead_of_time,omitempty" jsonschema:"True when more of the budget is spent than of the month is gone."`
+}
+
+func addReviewTool(s *sdk.Server, uc usecase.GetMonthlyReview, today func() time.Time) {
+	sdk.AddTool(s, &sdk.Tool{
+		Name: "get_monthly_review",
+		Description: "Get how a month went: income, expense and what was saved, the categories, the budgets, the net worth and why it changed, and what is still to be confirmed or reconciled. " +
+			"Use it when the owner asks how a month was, or for a summary. Give the figures as they are, and say what is still open before drawing anything from them.",
+		Annotations: &sdk.ToolAnnotations{Title: "Monthly review", ReadOnlyHint: true, OpenWorldHint: new(true)},
+	}, func(ctx context.Context, _ *sdk.CallToolRequest, in reviewInput) (*sdk.CallToolResult, reviewOutput, error) {
+		now := today()
+		month := time.Date(now.Year(), now.Month()-1, 1, 0, 0, 0, 0, time.UTC)
+		if in.Month != "" {
+			var err error
+			if month, err = parseMonth("month", in.Month); err != nil {
+				return nil, reviewOutput{}, err
+			}
+		}
+		out, err := uc.GetMonthlyReview(ctx, usecase.GetMonthlyReviewInput{Month: month})
+		if errors.Is(err, usecase.ErrMonthNotBegun) {
+			return nil, reviewOutput{}, err
+		}
+		if err != nil {
+			return nil, reviewOutput{}, explainRead(err)
+		}
+		return nil, toReview(out), nil
+	})
+}
+
+func toReview(out usecase.MonthlyReview) reviewOutput {
+	result := reviewOutput{
+		From: out.Days.From.Format(time.DateOnly), To: out.Days.To.Format(time.DateOnly), Over: out.Over,
+		Income: out.Income.String(), Rewards: out.Rewards.String(), Expense: out.Expense.String(), Saved: out.Saved.String(),
+		LastSpent: out.Spent.LastMonth.String(), Top: toReviewCategories(out.Top), Rose: toReviewCategories(out.Rose),
+		Drafts: out.Drafts, Unreconciled: out.Unreconciled,
+	}
+	if w := out.NetWorth; w != nil {
+		result.NetWorth = &reviewWorth{Total: w.Total.String(), Missing: w.Missing}
+		if c := w.Change; c != nil {
+			result.NetWorth.Change, result.NetWorth.Investment = c.Total.String(), c.Investment.String()
+			result.NetWorth.FX, result.NetWorth.Other = c.FX.String(), c.Other.String()
+		}
+	}
+	for _, b := range out.Budgets {
+		result.Budgets = append(result.Budgets, reviewBudget{Area: b.Area, Budget: b.Budget.String(), Spent: b.Spent.String(), Over: b.Over, Ahead: b.Ahead && !b.Over})
+	}
+	return result
+}
+
+func toReviewCategories(in []usecase.ReviewedCategory) []reviewCategory {
+	out := make([]reviewCategory, len(in))
+	for i, c := range in {
+		out[i] = reviewCategory{Name: c.Name, Amount: c.Amount.String(), LastMonth: c.LastMonth.String()}
+	}
+	return out
+}

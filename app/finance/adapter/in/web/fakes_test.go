@@ -75,10 +75,12 @@ type fake struct {
 	trend   usecase.GetSpendingTrendOutput
 	trendIn usecase.GetSpendingTrendInput
 
-	compared usecase.GetSpendingComparisonOutput
-	rewards  usecase.GetRewardsOutput
-	worth    usecase.GetNetWorthOutput
-	invested usecase.GetInvestmentsOutput
+	compared   usecase.GetSpendingComparisonOutput
+	rewards    usecase.GetRewardsOutput
+	worth      usecase.GetNetWorthOutput
+	invested   usecase.GetInvestmentsOutput
+	reviewed   usecase.MonthlyReview
+	reviewedIn usecase.GetMonthlyReviewInput
 
 	comparedIn usecase.GetSpendingComparisonInput
 }
@@ -254,6 +256,11 @@ func (f *fake) GetLastReconciled(context.Context) ([]usecase.ReconciledOn, error
 	return f.reconciled, f.call("GetLastReconciled")
 }
 
+func (f *fake) GetMonthlyReview(_ context.Context, in usecase.GetMonthlyReviewInput) (usecase.MonthlyReview, error) {
+	f.reviewedIn = in
+	return f.reviewed, f.call("GetMonthlyReview")
+}
+
 func (f *fake) GetRewards(context.Context) (usecase.GetRewardsOutput, error) {
 	return f.rewards, f.call("GetRewards")
 }
@@ -310,6 +317,7 @@ func (f *fake) ports() Ports {
 		GetRewards:            f,
 		GetNetWorth:           f,
 		GetInvestments:        f,
+		GetMonthlyReview:      f,
 		GetSpendingComparison: f,
 		GetDraftSummary:       f,
 		ListAccounts:          f,
