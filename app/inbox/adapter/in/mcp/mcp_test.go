@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -208,40 +209,17 @@ func TestInboxRecentToolListsItemsInUseCaseOrder(t *testing.T) {
 
 	out := decode[recentOutput](t, call(t, cs, "inbox_recent", map[string]any{}))
 
-	want := []recentEntry{
+	want := []recentItem{
 		{ID: newest.ID.String(), ReceivedAt: "2026-01-02T03:04:05Z", Source: "mcp-http", Actor: "max@example.com", Kind: "note", Text: "newest"},
 		{ID: older.ID.String(), ReceivedAt: "2026-01-01T00:00:00Z", Source: "mcp-http", Actor: "max@example.com", Kind: "note", Text: "older"},
 	}
-	if len(out.Entries) != len(want) {
-		t.Fatalf("got %d entries, want %d", len(out.Entries), len(want))
+	if len(out.Items) != len(want) {
+		t.Fatalf("got %d items, want %d", len(out.Items), len(want))
 	}
 	for i := range want {
-		if out.Entries[i] != want[i] {
-			t.Errorf("entries[%d] = %+v, want %+v", i, out.Entries[i], want[i])
+		if out.Items[i] != want[i] {
+			t.Errorf("items[%d] = %+v, want %+v", i, out.Items[i], want[i])
 		}
-	}
-}
-
-func TestInboxRecentToolLeavesTheDefaultLimitToTheUseCase(t *testing.T) {
-	tests := []struct {
-		name string
-		args map[string]any
-		want int
-	}{
-		{name: "limit omitted", args: map[string]any{}, want: 0},
-		{name: "limit given", args: map[string]any{"limit": 5}, want: 5},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			uc := &fakeRecent{}
-			cs := connect(t, &fakeCapture{}, uc)
-
-			decode[recentOutput](t, call(t, cs, "inbox_recent", tt.args))
-
-			if uc.got.Limit != tt.want {
-				t.Errorf("use case got limit %d, want %d", uc.got.Limit, tt.want)
-			}
-		})
 	}
 }
 
@@ -257,7 +235,7 @@ func TestInboxRecentToolReturnsAnEmptyListNotNull(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := string(raw), `{"entries":[]}`; got != want {
+	if got, want := string(raw), `{"items":[]}`; got != want {
 		t.Errorf("structured content = %s, want %s", got, want)
 	}
 }
@@ -269,5 +247,29 @@ func TestInboxRecentToolReportsFailure(t *testing.T) {
 
 	if got := errorText(t, res); got != "could not read the inbox: connection reset" {
 		t.Errorf("message = %q", got)
+	}
+}
+
+// The tags of the inputs are fixed text, so this is what keeps the limits in them true.
+func TestTheToolsSayTheLimitsThatHold(t *testing.T) {
+	cs := connect(t, &fakeCapture{}, &fakeRecent{})
+	res, err := cs.ListTools(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string][]string{
+		"capture":      {fmt.Sprintf("1 to %d characters", model.MaxTextRunes), fmt.Sprintf("%d to %d characters", model.MinKeyRunes, model.MaxKeyRunes)},
+		"inbox_recent": {fmt.Sprintf("1 to %d. Defaults to %d.", usecase.MaxRecent, usecase.DefaultRecent)},
+	}
+	for _, tool := range res.Tools {
+		schema, err := json.Marshal(tool.InputSchema)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, limit := range want[tool.Name] {
+			if !strings.Contains(string(schema), limit) {
+				t.Errorf("%s does not say %q", tool.Name, limit)
+			}
+		}
 	}
 }

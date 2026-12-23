@@ -251,6 +251,23 @@ p {
   margin-top: 0.8rem;
 }
 
+/* Panels side by side where there is room for two of them. */
+.panels {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(30rem, 100%), 1fr));
+  gap: 1rem;
+  align-items: start;
+}
+
+.panels > .panel {
+  margin: 0;
+}
+
+/* What a card owes is no loss, so it is not in the colour of one. */
+.statements .neg {
+  color: inherit;
+}
+
 .stats {
   display: flex;
   flex-wrap: wrap;

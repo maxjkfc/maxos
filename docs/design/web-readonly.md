@@ -110,7 +110,7 @@ internal/webtest                  測試用的 Access 替身（自簽金鑰）
 
 ## 8. 視覺規則
 
-交易頁（`/app/transactions`）與總覽（`/app/`）已經照這些規則排好，之後各頁（草稿、帳單、預算、支出）統一時照它們做。樣式表只有一份（`pkg/webserver/assets/app.css`），沒有 inline style，不從網路載入字型或圖片。
+各頁都照這些規則排：有一個最重要的數字的頁（總覽、月回顧、淨資產、投資、支出、回饋）用 `.card.hero` 把它放在最上面；預算的每個領域與專案是一塊 `.panel`，寬螢幕並排（`.panels`）；信用卡帳單只展開進行中與最近結帳的三期，更早的收在 `<details>`，欠款不是損失，所以那些表（`.statements`）的負數不用紅色。樣式表只有一份（`pkg/webserver/assets/app.css`），沒有 inline style，不從網路載入字型或圖片。
 
 - **風格**：券商 App 的樣子：深色為主，亮色是同一組 token 的亮色版，兩個主題都要看過；表面克制，數字大、靠右、用等寬數字（系統字型加 `font-variant-numeric: tabular-nums`）；金額以正負號與顏色兩個線索表示增減，顏色只是第二個線索。
 - **Token**（`:root` 與深色的 `:root` 各一份；新的顏色先加成 token，兩個主題都要有）：`--bg`、`--surface`、`--surface-2` 是頁面、卡片與再上一層；`--text`、`--muted`（日期、次要文字、金額的幣別）；`--border`（分隔線）與 `--control-border`（下拉與按鈕的邊：它們是控制項，邊對它旁邊的底至少 3:1，實測亮色最低 3.1、深色最低 3.2）；`--pos`（增加）與 `--neg`（紅，見下）；`--accent` 與它上面的字 `--on-accent`；`--draft-bg`、`--draft-edge`（草稿的底與虛線邊）、`--void-text`（作廢）、`--ok-bg`；`--hover`（列的滑過與聚焦，疊在原本的底色上，草稿的列也看得出）；`--focus`。文字與它的底（含滑過）至少 4.5:1，兩個主題實際最低約 5.0:1。

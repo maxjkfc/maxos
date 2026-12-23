@@ -2,10 +2,13 @@
 
 {{define "content"}}{{with .Data}}
 {{template "monthnav" .}}
-<p class="muted small">統計已確認的支出，以本位幣金額計，算到今天為止，和預算的「已花」是同一個算法。</p>
+{{if .Top}}<section class="card hero" aria-labelledby="hero-title">
+<h2 class="card-title" id="hero-title">{{.Month}} 的支出</h2>
+<p class="hero-figure">{{template "amount" .Total}}</p>
+<p class="hero-note muted small">統計已確認的支出，以本位幣金額計，算到今天為止，和預算的「已花」是同一個算法。</p>
+</section>
 
-<h2>{{.Month}} 的支出（依類別）</h2>
-{{if .Top}}<p>合計 <strong>{{template "amount" .Total}}</strong></p>
+<h2>依類別</h2>
 <div class="split">
 <div>{{.ByCategoryChart}}</div>
 <div class="table-wrap">

@@ -20,6 +20,9 @@ import (
 // How many closed statements the list of a card has, besides the open one.
 const closedStatements = 12
 
+// recentStatements is how many of them are seen without unfolding the rest.
+const recentStatements = 3
+
 // cardsView is the cards and their statements.
 type cardsView struct {
 	Cards []cardView
@@ -38,7 +41,15 @@ type cardView struct {
 	Archived bool
 	Closing  string
 	Due      string
-	Rows     []statementRow
+	// Recent are the open statement and the last three closed, and Older the rest, which are
+	// folded away.
+	Recent, Older statementsTable
+}
+
+// statementsTable is a table of statements, newest first.
+type statementsTable struct {
+	Caption string
+	Rows    []statementRow
 }
 
 // statementRow is one statement of a card: the days it covers and its figures.
@@ -95,12 +106,22 @@ func (h *handlers) cards(r *http.Request) (webserver.Page, error) {
 
 // buildCard lays out the statements of a card that are shown.
 func buildCard(r *refs, a usecase.Account, today time.Time, statements []usecase.CardStatementSummary) cardView {
-	v := cardView{Name: a.Name, Archived: a.ArchivedAt != nil, Closing: "每月 " + strconv.Itoa(*a.ClosingDay) + " 日"}
+	v := cardView{
+		Name: a.Name, Archived: a.ArchivedAt != nil, Closing: "每月 " + strconv.Itoa(*a.ClosingDay) + " 日",
+		Recent: statementsTable{Caption: a.Name + " 的帳單：進行中的一期和最近結帳的三期"}, Older: statementsTable{Caption: a.Name + " 更早的帳單"},
+	}
 	if a.PaymentDueDay != nil {
 		v.Due = "每月 " + strconv.Itoa(*a.PaymentDueDay) + " 日"
 	}
+	closed := 0
 	for _, s := range shownStatements(statements, today) {
-		v.Rows = append(v.Rows, statementRowOf(r, a.ID, s))
+		table := &v.Recent
+		if s.Closed {
+			if closed++; closed > recentStatements {
+				table = &v.Older
+			}
+		}
+		table.Rows = append(table.Rows, statementRowOf(r, a.ID, s))
 	}
 	return v
 }

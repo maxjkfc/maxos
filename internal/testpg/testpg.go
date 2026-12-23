@@ -13,10 +13,14 @@ package testpg
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
+	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -97,9 +101,8 @@ func Run(m *testing.M) int {
 // it.
 func buildTemplate(ctx context.Context, adminURL string) error {
 	name := fmt.Sprintf("maxos_test_template_%d", os.Getpid())
-	// A crashed earlier run may have left a template with this name behind.
-	if err := execAdmin(ctx, adminURL, dropSQL(name)); err != nil {
-		return err
+	if err := dropLeftovers(ctx, adminURL); err != nil {
+		return fmt.Errorf("drop the databases of tests that were interrupted: %w", err)
 	}
 	if err := execAdmin(ctx, adminURL, "CREATE DATABASE "+quote(name)); err != nil {
 		return err
@@ -115,6 +118,39 @@ func buildTemplate(ctx context.Context, adminURL string) error {
 	defer pool.Close()
 	if err := postgres.Migrate(ctx, pool, migrations.FS); err != nil {
 		return fmt.Errorf("migrate template database: %w", err)
+	}
+	return nil
+}
+
+// dropLeftovers drops the databases of runs that ended without dropping them: those named
+// after a process that is no more, and after this one, which has made none yet. Those of
+// the other packages being tested now are left alone.
+func dropLeftovers(ctx context.Context, adminURL string) error {
+	conn, err := pgx.Connect(ctx, adminURL)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = conn.Close(ctx) }()
+	rows, err := conn.Query(ctx, `SELECT datname FROM pg_database WHERE datname ~ '^maxos_test_(template_[0-9]+|[0-9]+_[0-9]+)$'`)
+	if err != nil {
+		return err
+	}
+	names, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	for _, name := range names {
+		id, _, _ := strings.Cut(strings.TrimPrefix(strings.TrimPrefix(name, "maxos_test_"), "template_"), "_")
+		pid, err := strconv.Atoi(id)
+		if err != nil {
+			return fmt.Errorf("database %s: %w", name, err)
+		}
+		if pid != os.Getpid() && !errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) {
+			continue
+		}
+		if _, err := conn.Exec(ctx, dropSQL(name)); err != nil {
+			return err
+		}
 	}
 	return nil
 }

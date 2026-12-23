@@ -12,12 +12,17 @@ The net worth page (`/app/networth`) values what is held at the prices of the da
 
 ## Run
 
+You need Go, Docker (PostgreSQL, sqlc and the service run in it) and golangci-lint v2.
+
 ```sh
 cp .env.example .env     # set POSTGRES_PASSWORD (and the Access values for `serve`)
 make up                  # start PostgreSQL (127.0.0.1:55432)
 make migrate             # apply migrations to the dev database
 make check               # go vet + golangci-lint + go test against a real Postgres (maxos_test) + sqlc drift check
 make sqlc                # regenerate app/*/adapter/out/persistence/postgres/dbgen (Docker)
+make backup              # write the real ledger to ~/maxos-backups and check that the file restores
+make backup-check FILE=… # check a backup again
+make restore FILE=… DB=… # restore a backup into a new database
 ```
 
 Commands (`maxos <command>`), configured through environment variables:
@@ -34,6 +39,10 @@ The database URL carries no password: it is read from `PGPASSWORD` (`make` sets 
 `MAXOS_HTTP_ADDR` defaults to `:8080`. `make tunnel-up` additionally starts `cloudflared` and needs `TUNNEL_TOKEN`.
 
 `MAXOS_TIMEZONE` is optional: an IANA zone name (default `Asia/Taipei`) for where you live. It decides what day it is, so a confirmed transaction dated in the future counts in balances only from its day, and each period of an instalment plan counts from the day it falls due. A budget is compared with what has been spent by that day in the same way: an expense counts toward it from its day on. A name that is not a zone stops the command at start.
+
+## Data
+
+The raw notes are in `inbox_item`; what transactions are described with (areas, parties, projects, tags) is in the `catalog_*` tables, and the ledger in the `fin_*` tables. Backing up and restoring: [docs/design/m6-review.md](docs/design/m6-review.md).
 
 ## Web pages
 
