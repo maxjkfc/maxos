@@ -37,6 +37,10 @@ type Holding struct {
 	// Unknown tells that the cost, and so any gain, cannot be told: a price that it needs is
 	// missing.
 	Unknown bool
+	// missing is what reconciliations took away beyond what was held, which is negative. It is in
+	// Quantity, and in no cost: another reconciliation finds it again, as when a transfer between
+	// two accounts was not recorded and each is put right by itself.
+	missing decimal.Decimal
 }
 
 // AverageCost is what one unit cost, and zero of nothing.
@@ -84,7 +88,8 @@ func (h *Holding) costOf(quantity decimal.Decimal) decimal.Decimal {
 // An opening balance comes in at the price of its day, since what was paid for it is not
 // known. A quantity that a reconciliation found or missed is an error of the record and not a
 // purchase or a sale: the average cost stays as it is, unless nothing was held, when what was
-// found comes in at the price of the day.
+// found comes in at the price of the day. What one missed that was not held, the next one that
+// finds something finds first.
 func HoldingsOf(postings []InvestmentPosting, v Valuer) []Holding {
 	type move struct {
 		InvestmentPosting
@@ -115,7 +120,7 @@ func HoldingsOf(postings []InvestmentPosting, v Valuer) []Holding {
 			m.paid, m.known = v.Value(side.InstrumentID, side.Quantity.Abs(), p.Day)
 		case BookExpense, BookIncome, BookReward:
 			m.paid = p.Base.Abs()
-		case BookOpening, BookAdjustment:
+		case BookOpening:
 			m.paid, m.known = v.Value(p.InstrumentID, m.Quantity.Abs(), p.Day)
 		}
 		moves = append(moves, m)
@@ -135,13 +140,24 @@ func HoldingsOf(postings []InvestmentPosting, v Valuer) []Holding {
 		}
 		size := m.Quantity.Abs()
 		switch {
-		case m.Book == BookAdjustment && h.Quantity.IsPositive() && m.Quantity.IsPositive():
-			h.Cost = h.Cost.Add(h.Cost.Mul(size).Div(h.Quantity))
-			h.Quantity = h.Quantity.Add(size)
+		case m.Book != BookAdjustment:
+		case m.Quantity.IsNegative():
+			taken := decimal.Min(size, decimal.Max(h.Quantity, decimal.Zero))
+			h.take(taken, h.costOf(taken))
+			h.missing = h.missing.Sub(size.Sub(taken))
 			continue
-		case m.Book == BookAdjustment && m.Quantity.IsNegative():
-			h.take(size, h.costOf(size))
-			continue
+		default:
+			found := decimal.Min(size, h.missing.Neg())
+			h.missing = h.missing.Add(found)
+			if size = size.Sub(found); size.IsZero() {
+				continue
+			}
+			if h.Quantity.IsPositive() {
+				h.Cost = h.Cost.Add(h.Cost.Mul(size).Div(h.Quantity))
+				h.Quantity = h.Quantity.Add(size)
+				continue
+			}
+			m.paid, m.known = v.Value(m.InstrumentID, size, m.Day)
 		}
 		if !m.known {
 			h.Unknown = true
@@ -156,6 +172,7 @@ func HoldingsOf(postings []InvestmentPosting, v Valuer) []Holding {
 	holdings := make([]Holding, len(order))
 	for i, id := range order {
 		holdings[i] = *byID[id]
+		holdings[i].Quantity = holdings[i].Quantity.Add(holdings[i].missing)
 	}
 	return holdings
 }

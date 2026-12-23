@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/shopspring/decimal"
+
 	"github.com/maxjkfc/maxos/app/finance/domain/model"
 	"github.com/maxjkfc/maxos/app/finance/usecase/port/in/usecase"
 )
@@ -30,6 +32,8 @@ func (s *Service) GetInvestments(ctx context.Context) (usecase.GetInvestmentsOut
 		return usecase.GetInvestmentsOutput{}, err
 	}
 
+	var cost, value decimal.Decimal
+	known := false
 	for _, h := range model.HoldingsOf(postings, book) {
 		i := usecase.Investment{InstrumentID: h.InstrumentID, Quantity: h.Quantity, Estimated: h.Estimated}
 		if !h.Unknown {
@@ -42,14 +46,19 @@ func (s *Service) GetInvestments(ctx context.Context) (usecase.GetInvestmentsOut
 		if value, ok := book.Value(h.InstrumentID, h.Quantity, today); ok {
 			i.Value = &value
 		}
+		if i.Realised != nil {
+			out.Realised = out.Realised.Add(*i.Realised)
+		}
 		if i.Value != nil && i.Cost != nil {
 			i.Unrealised = new(i.Value.Sub(*i.Cost))
-			out.Cost, out.Value = out.Cost.Add(*i.Cost), out.Value.Add(*i.Value)
-			out.Unrealised, out.Realised = out.Unrealised.Add(*i.Unrealised), out.Realised.Add(*i.Realised)
+			cost, value, known = cost.Add(*i.Cost), value.Add(*i.Value), true
 		} else {
 			out.Incomplete = true
 		}
 		out.Investments = append(out.Investments, i)
+	}
+	if known {
+		out.Cost, out.Value, out.Unrealised = &cost, &value, new(value.Sub(cost))
 	}
 	slices.SortStableFunc(out.Investments, func(a, b usecase.Investment) int {
 		switch {

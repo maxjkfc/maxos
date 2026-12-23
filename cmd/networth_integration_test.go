@@ -127,7 +127,11 @@ func TestNetWorthIsExplainedByWhereItCameFromThroughTheRealUseCases(t *testing.T
 		t.Errorf("the dollar has the rate of %s, want the last one", on)
 	}
 
+	if fmt.Sprint(held.Cost, held.Value, held.Unrealised, held.Realised) != "1395 1800 405 670" {
+		t.Errorf("in all: %+v", held)
+	}
 	// Without its price the BTC is named and left out, and nothing is explained by guessing.
+	bitcoin := prices["BTC"]
 	delete(prices, "BTC")
 	out, err = w.GetNetWorth.GetNetWorth(ctx, usecase.GetNetWorthInput{Months: 1})
 	if err != nil {
@@ -144,5 +148,52 @@ func TestNetWorthIsExplainedByWhereItCameFromThroughTheRealUseCases(t *testing.T
 	prices["BTC"] = map[string]string{"2026-10-30": "1000"}
 	if out, _ = w.GetNetWorth.GetNetWorth(ctx, usecase.GetNetWorthInput{Months: 1}); out.Lines[2].Value != nil {
 		t.Error("a price of 15 days ago is used")
+	}
+
+	prices["BTC"] = bitcoin
+	// One that has no price keeps what is known of it, and one whose cost needs a rate that is
+	// missing has none. A purchase that is a draft is no purchase.
+	other := func(code string) uuid.UUID {
+		t.Helper()
+		i, err := w.CreateInstrument.CreateInstrument(ctx, usecase.CreateInstrumentInput{Code: code, Name: code, Kind: "stock", Decimals: 2})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return i.ID
+	}
+	buy := func(on time.Time, instrument, currency uuid.UUID) usecase.Transaction {
+		t.Helper()
+		out, err := w.RecordTrade.RecordTrade(ctx, usecase.RecordTradeInput{
+			RecordDetails: at(on), Direction: "buy", AccountID: w.wallet, InstrumentID: instrument, Quantity: dec("1"),
+			CashAccountID: w.bank, CurrencyID: currency, Amount: dec("10"),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out.Transaction
+	}
+	stock, foreign := other("STOCK"), other("FOREIGN")
+	w.confirm(t, buy(nov, stock, twd))
+	w.confirm(t, buy(dateOn(2026, time.September, 1), foreign, w.usd))
+	buy(nov, btc.ID, twd)
+	held, err = w.GetInvestments.GetInvestments(ctx)
+	if err != nil || !held.Incomplete || fmt.Sprint(held.Cost, held.Value, held.Unrealised, held.Realised) != "1395 1800 405 670" {
+		t.Fatalf("with two that are not known: %+v, %v", held, err)
+	}
+	for _, i := range held.Investments {
+		switch i.InstrumentID {
+		case btc.ID:
+			if !i.Quantity.Equal(dec("1.5")) {
+				t.Errorf("%s BTC, and a draft is none", i.Quantity)
+			}
+		case stock:
+			if i.Cost == nil || !i.Cost.Equal(dec("10")) || i.Realised == nil || i.Value != nil || i.Unrealised != nil {
+				t.Errorf("the one without a price: %+v", i)
+			}
+		case foreign:
+			if i.Cost != nil || i.Realised != nil || i.AverageCost != nil || i.Unrealised != nil {
+				t.Errorf("the one without a rate: %+v", i)
+			}
+		}
 	}
 }

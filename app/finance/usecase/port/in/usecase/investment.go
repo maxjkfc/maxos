@@ -43,8 +43,10 @@ type Investment struct {
 type GetInvestmentsOutput struct {
 	Day         time.Time
 	Investments []Investment
-	// Cost, Value, Unrealised and Realised add up those of which every one is known.
-	// Incomplete tells that some are not, and are left out.
-	Cost, Value, Unrealised, Realised decimal.Decimal
-	Incomplete                        bool
+	// Cost, Value and Unrealised add up those of which all three are known, and are nil when
+	// there is none. Realised adds up those of which it is known, which needs no price of today.
+	Cost, Value, Unrealised *decimal.Decimal
+	Realised                decimal.Decimal
+	// Incomplete tells that something is not known, and is in none of the sums it belongs to.
+	Incomplete bool
 }

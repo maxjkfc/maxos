@@ -76,7 +76,7 @@ func buildInvestments(r *refs, in usecase.GetInvestmentsOutput) investmentsView 
 	}
 	v := investmentsView{
 		Day: webserver.FormatDate(in.Day), Incomplete: in.Incomplete,
-		Total: figures(&in.Cost, &in.Value, &in.Unrealised, &in.Realised),
+		Total: figures(in.Cost, in.Value, in.Unrealised, &in.Realised),
 	}
 	for _, i := range in.Investments {
 		instrument, _ := r.instrument(i.InstrumentID)

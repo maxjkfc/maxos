@@ -3,10 +3,10 @@
 {{define "content"}}{{with .Data}}
 {{if .Rows}}<section class="card hero" aria-labelledby="hero-title">
 <h2 class="card-title" id="hero-title">未實現損益</h2>
-<p class="hero-figure">{{template "amount" .Total.Unrealised}}</p>
-<p class="hero-sub muted"><span class="nowrap">現值 {{template "amount" .Total.Value}}</span>　<span class="nowrap">成本 {{template "amount" .Total.Cost}}</span>{{with .Total.Rate}}　{{.}}{{end}}</p>
-<p class="hero-sub muted">已實現損益 {{template "amount" .Total.Realised}}</p>
-{{if .Incomplete}}<p class="hero-sub">缺少價格或匯率的標的沒有算進這些合計。</p>
+<p class="hero-figure">{{template "gain" .Total.Unrealised}}</p>
+{{if .Total.Unrealised}}<p class="hero-sub muted"><span class="nowrap">現值 {{template "amount" .Total.Value}}</span>　<span class="nowrap">成本 {{template "amount" .Total.Cost}}</span>{{with .Total.Rate}}　{{.}}{{end}}</p>
+{{end}}<p class="hero-sub muted">已實現損益 {{template "amount" .Total.Realised}}</p>
+{{if .Incomplete}}<p class="hero-sub">有標的缺少價格或匯率，沒有算進它缺的合計。</p>
 {{end}}<p class="hero-note muted small">到今天（{{.Day}}）為止已確認的非幣別標的。成本是平均成本，不分帳戶；用外幣付的以付款當天的匯率換算，所以損益包含匯率的漲跌。手續費是支出，不算進成本。</p>
 </section>
 
@@ -28,7 +28,7 @@
 {{end}}</tbody>
 </table>
 </div>
-{{if .Estimated}}<p class="muted small">「含估計」：期初餘額和對帳時才找到的數量，不知道當初付了多少，用記下那天的價格當成本。</p>
+{{if .Estimated}}<p class="muted small">「含估計」：期初餘額，和原本沒有持有、對帳時才找到的數量，不知道當初付了多少，用記下那天的價格當成本。</p>
 {{end}}{{else}}<p class="empty">還沒有已確認的投資標的。</p>
 {{end}}
 {{end}}{{end}}

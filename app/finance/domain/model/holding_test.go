@@ -47,6 +47,15 @@ func TestTheCostOfAHoldingIsTheAverageOne(t *testing.T) {
 		{"an opening balance costs the price of its day", [][]p{one(posting(1, model.BookOpening, coinID, "-2", "0"))}, "2 200 0", "true false"},
 		{"what is found keeps the average", [][]p{trade(1, "-1", twd, "80"), one(posting(10, model.BookAdjustment, coinID, "-1", "0"))}, "2 160 0", "false false"},
 		{"what is missing too", [][]p{trade(1, "-2", twd, "80"), one(posting(10, model.BookAdjustment, coinID, "1", "0"))}, "1 40 0", "false false"},
+		{"a transfer that was missed, put right where it left first", [][]p{
+			trade(1, "-1", twd, "80"), trade(1, "1", twd, "-90"), one(posting(1, model.BookAdjustment, coinID, "1", "0")), one(posting(10, model.BookAdjustment, coinID, "-1", "0")),
+		}, "0 0 10", "false false"},
+		{"and where it arrived first", [][]p{
+			trade(1, "-1", twd, "80"), trade(1, "1", twd, "-90"), one(posting(10, model.BookAdjustment, coinID, "-1", "0")), one(posting(10, model.BookAdjustment, coinID, "1", "0")),
+		}, "0 0 10", "true false"},
+		{"more is missing than there is", [][]p{
+			trade(1, "-1", twd, "80"), one(posting(1, model.BookAdjustment, coinID, "3", "0")), trade(10, "-1", twd, "90"), one(posting(10, model.BookAdjustment, coinID, "-3", "0")),
+		}, "2 180 0", "false false"},
 		{"what is found of nothing costs the price", [][]p{one(posting(10, model.BookAdjustment, coinID, "-1", "0"))}, "1 110 0", "true false"},
 		{"a rate is missing", [][]p{trade(5, "-1", dollarID, "2")}, "1 0 0", "false true"},
 	} {
