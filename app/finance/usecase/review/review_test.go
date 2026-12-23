@@ -24,6 +24,7 @@ type books struct {
 	reconciled []usecase.ReconciledOn
 	accounts   []usecase.Account
 	asOf       time.Time
+	today      time.Time // the 14th of November when it is zero
 }
 
 func (b *books) GetNetWorth(_ context.Context, in usecase.GetNetWorthInput) (usecase.GetNetWorthOutput, error) {
@@ -65,7 +66,12 @@ func (b *books) ListAreas(context.Context, catalogusecase.ListAreasInput) (catal
 	return catalogusecase.ListAreasOutput{}, nil
 }
 
-func (b *books) Now() time.Time { return date(time.November, 14) }
+func (b *books) Now() time.Time {
+	if b.today.IsZero() {
+		return date(time.November, 14)
+	}
+	return b.today
+}
 
 func (b *books) october(t *testing.T) usecase.MonthlyReview {
 	t.Helper()
@@ -155,5 +161,13 @@ func TestTheAccountsThatAReviewCannotTrust(t *testing.T) {
 	}
 	if !b.asOf.Equal(date(time.October, 31)) {
 		t.Errorf("read the balances of %v, want those of the end of the month", b.asOf)
+	}
+}
+
+func TestAMonthIsNotOverOnItsLastDay(t *testing.T) {
+	for today, over := range map[time.Time]bool{date(time.October, 31): false, date(time.November, 1): true} {
+		if got := (&books{today: today}).october(t); got.Over != over {
+			t.Errorf("on %s October is over: %v", today.Format(time.DateOnly), got.Over)
+		}
 	}
 }

@@ -76,7 +76,9 @@ func TestTheReportsSayWhatIsKnownAndWhatIsNot(t *testing.T) {
 	b.confirm(got.Draft.ID)
 	b.spend("300", map[string]any{"date": "2026-10-20", "account": "國泰銀行"})
 	b.spend("500", map[string]any{"date": "2026-11-10", "account": "國泰銀行"})
-	b.ok("record_expense", expense(map[string]any{"date": "2026-11-12"}), &struct{}{}) // waits
+	b.ok("record_expense", expense(map[string]any{"date": "2026-11-12"}), &struct{}{}) // waits, as does this one
+	b.ok("record_expense", expense(map[string]any{"date": "2026-10-21"}), &struct{}{})
+	b.ok("reconcile_account", asked(map[string]any{"account": "海妖", "currency": "BTC", "actual_balance": "0.01", "date": "2026-11-01"}), &struct{}{})
 	made(b.ledger.SetAreaBudget.SetAreaBudget(ctx, usecase.SetAreaBudgetInput{AreaID: *b.trip.DefaultAreaID, Month: day, Amount: dec("100")}))
 	var matched reconciled
 	b.ok("reconcile_account", asked(map[string]any{"account": "國泰銀行", "currency": "TWD", "actual_balance": "84200", "date": "2026-11-14"}), &matched)
@@ -109,17 +111,20 @@ func TestTheReportsSayWhatIsKnownAndWhatIsNot(t *testing.T) {
 
 	type review struct {
 		From, To     string
-		Over         bool                             `json:"month_over"`
-		Income       string                           `json:"income_twd"`
-		Expense      string                           `json:"expense_twd"`
-		Saved        string                           `json:"saved_twd"`
-		Before       string                           `json:"expense_month_before_twd"`
-		Top          []struct{ Name string }          `json:"top_categories"`
-		Grew         []struct{ Name string }          `json:"grew_most"`
-		Drafts       int                              `json:"drafts_waiting"`
-		Earlier      int                              `json:"earlier_drafts_waiting"`
-		Unreconciled []struct{ Account, Last string } `json:"accounts_not_reconciled"`
-		Budgets      []struct {
+		Over         bool                    `json:"month_over"`
+		Income       string                  `json:"income_twd"`
+		Expense      string                  `json:"expense_twd"`
+		Saved        string                  `json:"saved_twd"`
+		Before       string                  `json:"expense_month_before_twd"`
+		Top          []struct{ Name string } `json:"top_categories"`
+		Grew         []struct{ Name string } `json:"grew_most"`
+		Drafts       int                     `json:"drafts_waiting"`
+		Earlier      int                     `json:"earlier_drafts_waiting"`
+		Unreconciled []struct {
+			Account string
+			Last    string `json:"last_reconciled"`
+		} `json:"accounts_not_reconciled"`
+		Budgets []struct {
 			Area string
 			Over bool
 		} `json:"area_budgets"`
@@ -137,12 +142,12 @@ func TestTheReportsSayWhatIsKnownAndWhatIsNot(t *testing.T) {
 	}
 	// Last month, when none is named: whole, before the spending of this one.
 	r, s := read(map[string]any{})
-	if want := fmt.Sprint("2026-10-01", "2026-10-31", true, "100000", "300", "99700", "0", 0, 0, "[{海妖 }]", "104700", "104700", "5000"); s != want {
+	if want := fmt.Sprint("2026-10-01", "2026-10-31", true, "100000", "300", "99700", "0", 1, 0, "[]", "104700", "104700", "5000"); s != want {
 		t.Errorf("October:\n%s\nwant\n%s", s, want)
 	}
 	// This month, up to today, beside the first 14 days of the last.
 	r, s = read(map[string]any{"month": "2026-11"})
-	if want := fmt.Sprint("2026-11-01", "2026-11-14", false, "0", "500", "-500", "0", 1, 0, "[{海妖 }]", "114200", "9500", "10000"); s != want {
+	if want := fmt.Sprint("2026-11-01", "2026-11-14", false, "0", "500", "-500", "0", 1, 1, "[{海妖 2026-11-01}]", "114200", "9500", "10000"); s != want {
 		t.Errorf("November:\n%s\nwant\n%s", s, want)
 	}
 	if len(r.Top) != 1 || len(r.Grew) != 1 || len(r.Budgets) != 1 || r.Budgets[0].Over {

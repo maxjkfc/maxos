@@ -65,7 +65,7 @@ func (s *Service) GetMonthlyReview(ctx context.Context, in usecase.GetMonthlyRev
 		return usecase.MonthlyReview{}, err
 	}
 	out := usecase.MonthlyReview{
-		Days: compared.Days, LastMonth: compared.LastMonth, Over: compared.Days.To.Equal(model.LastDayOf(month)), Spent: compared.Total,
+		Days: compared.Days, LastMonth: compared.LastMonth, Over: today.After(model.LastDayOf(month)), Spent: compared.Total,
 	}
 	if out.Top, out.Rose, err = s.categories(ctx, compared.Categories); err != nil {
 		return usecase.MonthlyReview{}, err
