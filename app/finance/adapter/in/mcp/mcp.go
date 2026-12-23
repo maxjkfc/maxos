@@ -33,6 +33,14 @@ type Ports struct {
 	Discard  usecase.DiscardNotedDraft
 	Find     usecase.FindTransactions
 	Void     usecase.VoidNotedTransaction
+
+	Reconcile     usecase.NoteReconciliation
+	Balances      usecase.GetNamedBalances
+	Dealings      usecase.GetNamedDealings
+	Budgets       usecase.GetNamedBudgets
+	AreaBudget    usecase.SetNamedAreaBudget
+	ProjectBudget usecase.SetNamedProjectBudget
+	Project       usecase.StartProject
 }
 
 // NewRegistrar returns the registrar that adds the bookkeeping tools to an MCP server.
@@ -50,6 +58,13 @@ func NewRegistrar(p Ports) mcpserver.Registrar {
 		addDiscardDraftTool(s, p.Discard)
 		addFindTransactionsTool(s, p.Find)
 		addVoidTransactionTool(s, p.Void)
+		addReconcileTool(s, caller, p.Reconcile)
+		addBalancesTool(s, p.Balances)
+		addDealingsTool(s, p.Dealings)
+		addBudgetsTool(s, p.Budgets)
+		addAreaBudgetTool(s, p.AreaBudget)
+		addProjectBudgetTool(s, p.ProjectBudget)
+		addProjectTool(s, p.Project)
 	}
 }
 
@@ -169,6 +184,9 @@ var refusals = []error{
 	model.ErrNotDraft, model.ErrPartOfPlan, model.ErrNoTransactions, model.ErrInvalidPage,
 	model.ErrSameAccount, model.ErrSameInstrument, model.ErrNotCurrency, model.ErrInvalidDealingDirection,
 	model.ErrNotConfirmed, model.ErrInvalidKind, model.ErrInvalidStatus, model.ErrDateRangeReversed,
+	model.ErrBaseAmountNotAllowed, model.ErrBudgetAmountNegative, model.ErrDuplicateAllocation,
+	model.ErrParentAndChildAllocated, model.ErrAllocationsExceedBudget, model.ErrDateRangeRequired,
+	usecase.ErrPeriodReversed, usecase.ErrOutsidePeriod,
 }
 
 const (
@@ -202,6 +220,8 @@ func explain(err error, outcome string) error {
 		return fmt.Errorf("%w. %s. Ask the owner for the amount in TWD and give it in amount_twd; do not guess it", err, outcome)
 	case errors.As(err, &noRate):
 		return fmt.Errorf("%w. %s. Ask the owner for the amount in TWD and give it in amount_twd, or try again later; do not guess it", err, outcome)
+	case errors.Is(err, model.ErrPendingDrafts):
+		return fmt.Errorf("refused: %w. %s. What the ledger says the account holds is not known until they are: show them to the owner with find_transactions (status draft, this account). Those of an import are for the owner to confirm, not for these tools", err, outcome)
 	case errors.As(err, &notNoted):
 		return fmt.Errorf("%w, so they cannot change it. Leave it to the owner", err)
 	case errors.As(err, &keyLength), errors.As(err, &reference):

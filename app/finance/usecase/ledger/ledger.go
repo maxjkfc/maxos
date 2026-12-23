@@ -134,12 +134,8 @@ func (s *Service) recordAll(
 
 	var out usecase.RecordOutput
 	err = s.tx.WithinTx(ctx, func(ctx context.Context) error {
-		// Held to the end, so that no other call records from the item, and has that
-		// discarded, between the look-ups below and the insert.
-		if d.InboxItemID != nil {
-			if err := s.transactions.LockInboxItem(ctx, *d.InboxItemID); err != nil {
-				return fmt.Errorf("lock the inbox item: %w", err)
-			}
+		if err := s.lockItem(ctx, d); err != nil {
+			return err
 		}
 		existing, found, err := s.recordedUnder(ctx, key)
 		if err != nil {
@@ -149,16 +145,8 @@ func (s *Service) recordAll(
 			out = usecase.RecordOutput{Transaction: toTransaction(existing), Duplicate: true}
 			return nil
 		}
-		// After the look-up of the key: a transaction that is discarded in between is
-		// then seen here.
-		if d.InboxItemID != nil {
-			discarded, err := s.transactions.InboxItemDiscarded(ctx, *d.InboxItemID)
-			if err != nil {
-				return fmt.Errorf("look up the inbox item: %w", err)
-			}
-			if discarded {
-				return model.ErrDiscarded
-			}
+		if err := s.checkItem(ctx, d); err != nil {
+			return err
 		}
 
 		h, err := s.header(ctx, id, key, d)
@@ -176,6 +164,36 @@ func (s *Service) recordAll(
 		return usecase.RecordOutput{}, err
 	}
 	return out, nil
+}
+
+// lockItem locks the inbox item a request records from, when it has one. The lock is
+// held to the end of the database transaction, so that no other call records from the
+// item, and has that discarded, between the look-ups of this one and its insert.
+func (s *Service) lockItem(ctx context.Context, d usecase.RecordDetails) error {
+	if d.InboxItemID == nil {
+		return nil
+	}
+	if err := s.transactions.LockInboxItem(ctx, *d.InboxItemID); err != nil {
+		return fmt.Errorf("lock the inbox item: %w", err)
+	}
+	return nil
+}
+
+// checkItem refuses a request that records from an inbox item whose transaction was
+// discarded. It is called after the look-up of the key: a transaction that is discarded
+// in between is then seen here.
+func (s *Service) checkItem(ctx context.Context, d usecase.RecordDetails) error {
+	if d.InboxItemID == nil {
+		return nil
+	}
+	discarded, err := s.transactions.InboxItemDiscarded(ctx, *d.InboxItemID)
+	if err != nil {
+		return fmt.Errorf("look up the inbox item: %w", err)
+	}
+	if discarded {
+		return model.ErrDiscarded
+	}
+	return nil
 }
 
 // identify checks the idempotency key of a request, returning it as the

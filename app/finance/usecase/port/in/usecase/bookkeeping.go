@@ -376,8 +376,9 @@ type BookkeepingAccount struct {
 }
 
 // BookkeepingProject is a project; ActiveToday says that a transaction of today goes to it
-// by itself.
+// by itself. ActiveFrom and ActiveTo are its active period, when it has one.
 type BookkeepingProject struct {
-	Name        string
-	ActiveToday bool
+	Name                 string
+	ActiveToday          bool
+	ActiveFrom, ActiveTo *time.Time
 }

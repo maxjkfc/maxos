@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -63,6 +64,7 @@ func (s *Service) SetAreaBudget(ctx context.Context, in usecase.SetAreaBudgetInp
 	}
 
 	var stored model.AreaBudget
+	var later []time.Time
 	err = s.tx.WithinTx(ctx, func(ctx context.Context) error {
 		if err := s.verifyArea(ctx, in); err != nil {
 			return err
@@ -85,6 +87,16 @@ func (s *Service) SetAreaBudget(ctx context.Context, in usecase.SetAreaBudgetInp
 		if stored, err = s.budgets.SaveAreaBudget(ctx, budget); err != nil {
 			return fmt.Errorf("set the budget of area %s from %s: %w", in.AreaID, budget.EffectiveFrom.Format(time.DateOnly), err)
 		}
+		all, err := s.budgets.AreaBudgets(ctx)
+		if err != nil {
+			return fmt.Errorf("get the budgets of the areas: %w", err)
+		}
+		for _, b := range all {
+			if b.AreaID == in.AreaID && b.EffectiveFrom.After(stored.EffectiveFrom) {
+				later = append(later, b.EffectiveFrom)
+			}
+		}
+		slices.SortFunc(later, time.Time.Compare)
 		return nil
 	})
 	if err != nil {
@@ -92,6 +104,7 @@ func (s *Service) SetAreaBudget(ctx context.Context, in usecase.SetAreaBudgetInp
 	}
 	return usecase.AreaBudget{
 		AreaID:      stored.AreaID,
+		LaterMonths: later,
 		From:        stored.EffectiveFrom,
 		Amount:      stored.Amount,
 		Allocations: toAllocations(stored.Allocations),

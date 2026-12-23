@@ -36,6 +36,8 @@ type contextAccount struct {
 type contextProject struct {
 	Name        string `json:"name"`
 	ActiveToday bool   `json:"active_today" jsonschema:"True when today is in its active period. A transaction of today goes to it by itself when it is the only such project; when there are several, none is applied: ask the owner which one and give it in project."`
+	ActiveFrom  string `json:"active_from,omitempty"`
+	ActiveTo    string `json:"active_to,omitempty"`
 }
 
 func addContextTool(s *sdk.Server, get usecase.GetBookkeepingContext) {
@@ -65,7 +67,10 @@ func addContextTool(s *sdk.Server, get usecase.GetBookkeepingContext) {
 			out.Accounts[i] = contextAccount(a)
 		}
 		for i, p := range c.Projects {
-			out.Projects[i] = contextProject(p)
+			out.Projects[i] = contextProject{Name: p.Name, ActiveToday: p.ActiveToday}
+			if p.ActiveFrom != nil && p.ActiveTo != nil {
+				out.Projects[i].ActiveFrom, out.Projects[i].ActiveTo = p.ActiveFrom.Format(time.DateOnly), p.ActiveTo.Format(time.DateOnly)
+			}
 		}
 		return nil, out, nil
 	})

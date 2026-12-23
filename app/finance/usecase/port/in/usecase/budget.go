@@ -96,6 +96,9 @@ type SetAreaBudgetInput struct {
 // they were given; GetAreaBudgets lists them by the name of the category.
 type AreaBudget struct {
 	AreaID uuid.UUID
+	// LaterMonths are the first days of the later months that a budget is set for, in
+	// order: from the first of them on this one is not in force.
+	LaterMonths []time.Time
 	// From is the first day of the month the budget takes effect in, as a date at
 	// midnight UTC.
 	From        time.Time

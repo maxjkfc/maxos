@@ -229,7 +229,11 @@ func (s *Service) GetBookkeepingContext(ctx context.Context) (usecase.Bookkeepin
 	}
 	for _, p := range dir.projectList {
 		if p.ArchivedAt == nil {
-			out.Projects = append(out.Projects, usecase.BookkeepingProject{Name: p.Name, ActiveToday: activeOn(p.ActivePeriod, out.Today)})
+			project := usecase.BookkeepingProject{Name: p.Name, ActiveToday: activeOn(p.ActivePeriod, out.Today)}
+			if p.ActivePeriod != nil {
+				project.ActiveFrom, project.ActiveTo = &p.ActivePeriod.From, &p.ActivePeriod.To
+			}
+			out.Projects = append(out.Projects, project)
 		}
 	}
 	return out, nil

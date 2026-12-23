@@ -47,13 +47,8 @@ func addFindTransactionsTool(s *sdk.Server, find usecase.FindTransactions) {
 			Account: in.Account, Party: in.Party, Project: in.Project, Area: in.Area,
 			Limit: in.Limit, Offset: in.Offset,
 		})
-		// Without the advice of explain, which is for recording.
-		var name *usecase.UnknownNameError
-		if errors.As(err, &name) {
-			return nil, findOutput{}, err
-		}
 		if err != nil {
-			return nil, findOutput{}, explain(err, noChange)
+			return nil, findOutput{}, explainRead(err)
 		}
 		return nil, findOutput{Transactions: toTransactions(out.Transactions), HasMore: out.HasMore}, nil
 	})

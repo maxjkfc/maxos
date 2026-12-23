@@ -189,13 +189,22 @@ type bookkeepingPorts struct {
 	Discard  financeusecase.DiscardNotedDraft
 	Find     financeusecase.FindTransactions
 	Void     financeusecase.VoidNotedTransaction
+
+	Reconcile     financeusecase.NoteReconciliation
+	Balances      financeusecase.GetNamedBalances
+	Dealings      financeusecase.GetNamedDealings
+	Budgets       financeusecase.GetNamedBudgets
+	AreaBudget    financeusecase.SetNamedAreaBudget
+	ProjectBudget financeusecase.SetNamedProjectBudget
+	Project       financeusecase.StartProject
 }
 
 func newBookkeepingRegistrar(p bookkeepingPorts) mcpserver.Registrar {
 	return financemcp.NewRegistrar(financemcp.Ports{
 		Context: p.Context, Expense: p.Expense, Income: p.Income, Transfer: p.Transfer, Exchange: p.Exchange,
 		Dealing: p.Dealing, Reward: p.Reward, Drafts: p.Drafts, Confirm: p.Confirm, Discard: p.Discard,
-		Find: p.Find, Void: p.Void,
+		Find: p.Find, Void: p.Void, Reconcile: p.Reconcile, Balances: p.Balances, Dealings: p.Dealings,
+		Budgets: p.Budgets, AreaBudget: p.AreaBudget, ProjectBudget: p.ProjectBudget, Project: p.Project,
 	})
 }
 

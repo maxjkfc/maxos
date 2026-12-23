@@ -2,9 +2,7 @@ package mcp
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/shopspring/decimal"
@@ -27,8 +25,8 @@ type detailsInput struct {
 	Description    string   `json:"description,omitempty" jsonschema:"What it was, in a few words, in the owner's language."`
 	Merchant       string   `json:"merchant,omitempty" jsonschema:"The shop or the payer, when known."`
 	Area           string   `json:"area,omitempty" jsonschema:"The area it belongs to. Choose the one that fits; leave it out when a project decides it."`
-	Project        string   `json:"project,omitempty" jsonschema:"Only when the owner names a project. One that is active on the day is applied by itself."`
-	NoProject      bool     `json:"no_project,omitempty" jsonschema:"True for a fixed charge, such as rent or a subscription, that has nothing to do with the project active on the day. Every other transaction of the day goes to that project, a transfer too."`
+	Project        string   `json:"project,omitempty" jsonschema:"Only when the owner names a project. One that is active on the day is applied by itself, except by reconcile_account."`
+	NoProject      bool     `json:"no_project,omitempty" jsonschema:"True for a fixed charge, such as rent or a subscription, that has nothing to do with the project active on the day. Every other transaction of the day goes to that project, a transfer too; only the difference of reconcile_account does not."`
 	Tags           []string `json:"tags,omitempty" jsonschema:"Only tags the owner asks for."`
 }
 
@@ -58,18 +56,10 @@ func addRecordTool[In any](s *sdk.Server, name, title, description string, note 
 		},
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, in In) (*sdk.CallToolResult, recordOutput, error) {
 		out, err := note(ctx, &reader{}, in)
-		var unreadable *unreadableError
-		if errors.As(err, &unreadable) {
-			return nil, recordOutput{}, fmt.Errorf("%w. %s: put it right and call again with the same idempotency_key and original_text", err, noDraft)
-		}
 		if err != nil {
-			return nil, recordOutput{}, explain(err, noDraft)
+			return nil, recordOutput{}, explainRecord(err)
 		}
-		result := recordOutput{Draft: toTransaction(out.Transaction), Duplicate: out.Duplicate}
-		for _, r := range out.Rates {
-			result.Rates = append(result.Rates, fmt.Sprintf("1 %s = %s TWD on %s (central bank of Taiwan)", r.Currency, r.Value, r.On.Format(time.DateOnly)))
-		}
-		return nil, result, nil
+		return nil, recordOutput{Draft: toTransaction(out.Transaction), Duplicate: out.Duplicate, Rates: rateTexts(out.Rates)}, nil
 	})
 }
 
