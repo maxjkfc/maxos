@@ -183,8 +183,14 @@ type reviewOutput struct {
 	NetWorth *reviewWorth   `json:"net_worth,omitempty"`
 	Budgets  []reviewBudget `json:"area_budgets,omitempty"`
 
-	Drafts       int      `json:"drafts_waiting" jsonschema:"Transactions of the month that wait to be confirmed, and are in no figure here. When there are any, say so first: the figures will change."`
-	Unreconciled []string `json:"accounts_not_reconciled,omitempty" jsonschema:"Accounts whose balance was not compared with what is really there since the month began."`
+	Drafts        int                  `json:"drafts_waiting" jsonschema:"Transactions of the month that wait to be confirmed, and are in no figure here. When there are any, say so first: the figures will change."`
+	EarlierDrafts int                  `json:"earlier_drafts_waiting" jsonschema:"Transactions of the months before that wait to be confirmed. They would change the month before that this one is compared with, and the net worth: say so when there are any."`
+	Unreconciled  []reviewUnreconciled `json:"accounts_not_reconciled,omitempty" jsonschema:"Accounts whose balance has not been compared with what is really there on the last of these days or since, so that something may be missing."`
+}
+
+type reviewUnreconciled struct {
+	Account string `json:"account"`
+	Last    string `json:"last_reconciled,omitempty" jsonschema:"The last day it was compared. Left out when it never was."`
 }
 
 type reviewCategory struct {
@@ -196,7 +202,7 @@ type reviewCategory struct {
 type reviewWorth struct {
 	Total   string   `json:"total_twd" jsonschema:"At the end of the month, or today."`
 	Missing []string `json:"without_price,omitempty" jsonschema:"What had no price, which the total is without."`
-	Change  string   `json:"change_twd,omitempty" jsonschema:"Since the end of the month before. This and what it is made of are left out when a price is missing. It is income, rewards and other, less expense, and with what follows."`
+	Change  string   `json:"change_twd,omitempty" jsonschema:"Since the end of the month before. This and what it is made of are left out when a price is missing. It is income_twd plus rewards_twd less expense_twd, plus the three figures below."`
 	// The rest of the change that is not in the figures above.
 	Investment string `json:"of_investments_twd,omitempty" jsonschema:"What the investments gained or lost."`
 	FX         string `json:"of_exchange_rates_twd,omitempty" jsonschema:"What currencies gained or lost against TWD."`
@@ -242,7 +248,14 @@ func toReview(out usecase.MonthlyReview) reviewOutput {
 		From: out.Days.From.Format(time.DateOnly), To: out.Days.To.Format(time.DateOnly), Over: out.Over,
 		Income: out.Income.String(), Rewards: out.Rewards.String(), Expense: out.Expense.String(), Saved: out.Saved.String(),
 		LastSpent: out.Spent.LastMonth.String(), Top: toReviewCategories(out.Top), Rose: toReviewCategories(out.Rose),
-		Drafts: out.Drafts, Unreconciled: out.Unreconciled,
+		Drafts: out.Drafts, EarlierDrafts: out.EarlierDrafts,
+	}
+	for _, a := range out.Unreconciled {
+		u := reviewUnreconciled{Account: a.Account}
+		if a.Last != nil {
+			u.Last = a.Last.Format(time.DateOnly)
+		}
+		result.Unreconciled = append(result.Unreconciled, u)
 	}
 	if w := out.NetWorth; w != nil {
 		result.NetWorth = &reviewWorth{Total: w.Total.String(), Missing: w.Missing}

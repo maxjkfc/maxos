@@ -22,9 +22,9 @@ type reviewView struct {
 	Worth                    *reviewWorth
 	Budgets                  []reviewBudgetRow
 
-	Drafts       int
-	DraftsHref   string
-	Unreconciled []string
+	Drafts, EarlierDrafts int
+	DraftsHref            string
+	Unreconciled          []reviewAccount
 }
 
 type reviewCategories struct {
@@ -36,6 +36,8 @@ type reviewCategoryRow struct {
 	Name          string
 	Amount, Since amountView
 }
+
+type reviewAccount struct{ Name, Last string }
 
 type reviewWorth struct {
 	Total   amountView
@@ -76,7 +78,10 @@ func (h *handlers) review(r *http.Request) (webserver.Page, error) {
 	}
 	v := buildReview(names, in)
 	v.Month, v.Current = webserver.FormatMonth(month), monthLink("/app/review", h.today())
-	v.Prev, v.Next = monthLink("/app/review", month.AddDate(0, -1, 0)), monthLink("/app/review", month.AddDate(0, 1, 0))
+	v.Prev = monthLink("/app/review", month.AddDate(0, -1, 0))
+	if in.Over { // the month after has begun
+		v.Next = monthLink("/app/review", month.AddDate(0, 1, 0))
+	}
 	return webserver.Page{Name: "review", Title: "月回顧", Nav: navReview, Data: v}, nil
 }
 
@@ -96,10 +101,17 @@ func buildReview(r *refs, in usecase.MonthlyReview) reviewView {
 		Saved: r.signed(model.BaseCurrencyID, in.Saved), Income: r.base(in.Income), Rewards: r.base(in.Rewards), Expense: r.base(in.Expense),
 		Before: r.base(in.Spent.LastMonth), Since: r.changed(model.BaseCurrencyID, in.Spent.SinceLastMonth),
 		Top: categories("花最多的類別", in.Top), Rose: categories("比上個月增加最多的類別", in.Rose),
-		Drafts: in.Drafts, DraftsHref: draftsHref, Unreconciled: in.Unreconciled,
+		Drafts: in.Drafts, EarlierDrafts: in.EarlierDrafts, DraftsHref: draftsHref,
 	}
 	if w := in.NetWorth; w != nil {
 		v.Worth = &reviewWorth{Total: r.base(w.Total), Missing: w.Missing, Change: changeView(r, w.Change)}
+	}
+	for _, a := range in.Unreconciled {
+		row := reviewAccount{Name: a.Account}
+		if a.Last != nil {
+			row.Last = webserver.FormatDate(*a.Last)
+		}
+		v.Unreconciled = append(v.Unreconciled, row)
 	}
 	for _, b := range in.Budgets {
 		v.Budgets = append(v.Budgets, reviewBudgetRow{Area: b.Area, Budget: r.base(b.Budget), Spent: r.base(b.Spent), Over: b.Over, Ahead: b.Ahead && !b.Over})

@@ -4,6 +4,7 @@ package review
 import (
 	"context"
 	"slices"
+	"time"
 
 	"github.com/google/uuid"
 	"go.uber.org/fx"
@@ -89,11 +90,14 @@ func (s *Service) GetMonthlyReview(ctx context.Context, in usecase.GetMonthlyRev
 		return usecase.MonthlyReview{}, err
 	}
 	for _, m := range drafts.Months {
-		if m.Month.Equal(month) {
+		switch {
+		case m.Month.Equal(month):
 			out.Drafts = m.Count
+		case m.Month.Before(month):
+			out.EarlierDrafts += m.Count
 		}
 	}
-	if out.Unreconciled, err = s.unreconciled(ctx, out.Days); err != nil {
+	if out.Unreconciled, err = s.unreconciled(ctx, out.Days.To); err != nil {
 		return usecase.MonthlyReview{}, err
 	}
 	return out, nil
@@ -145,9 +149,9 @@ func (s *Service) budgets(ctx context.Context, in usecase.GetMonthlyReviewInput)
 }
 
 // unreconciled names the accounts, in the order of the list, that held something at the end of
-// the days and have an instrument that was not reconciled since they began.
-func (s *Service) unreconciled(ctx context.Context, days usecase.DayRange) ([]string, error) {
-	balances, err := s.d.Balances.GetBalances(ctx, usecase.GetBalancesInput{AsOf: &days.To})
+// the day and have an instrument that was not reconciled on it or since.
+func (s *Service) unreconciled(ctx context.Context, day time.Time) ([]usecase.UnreconciledAccount, error) {
+	balances, err := s.d.Balances.GetBalances(ctx, usecase.GetBalancesInput{AsOf: &day})
 	if err != nil {
 		return nil, err
 	}
@@ -160,21 +164,32 @@ func (s *Service) unreconciled(ctx context.Context, days usecase.DayRange) ([]st
 		return nil, err
 	}
 	type holding struct{ account, instrument uuid.UUID }
-	done := make(map[holding]bool, len(reconciled))
+	last := make(map[holding]time.Time, len(reconciled))
 	for _, r := range reconciled {
-		done[holding{r.AccountID, r.InstrumentID}] = !r.Day.Before(days.From)
+		last[holding{r.AccountID, r.InstrumentID}] = r.Day
 	}
-	open := make(map[uuid.UUID]bool)
+	open := make(map[uuid.UUID]*time.Time)
 	for _, b := range balances.Balances {
-		if !b.Quantity.IsZero() && !done[holding{b.AccountID, b.InstrumentID}] {
-			open[b.AccountID] = true
+		if b.Quantity.IsZero() {
+			continue
+		}
+		on, known := last[holding{b.AccountID, b.InstrumentID}]
+		if known && !on.Before(day) {
+			continue
+		}
+		oldest, listed := open[b.AccountID]
+		switch {
+		case !known:
+			open[b.AccountID] = nil
+		case !listed || oldest != nil && on.Before(*oldest):
+			open[b.AccountID] = &on
 		}
 	}
-	var names []string
+	var out []usecase.UnreconciledAccount
 	for _, a := range accounts.Accounts {
-		if open[a.ID] {
-			names = append(names, a.Name)
+		if on, listed := open[a.ID]; listed {
+			out = append(out, usecase.UnreconciledAccount{Account: a.Name, Last: on})
 		}
 	}
-	return names, nil
+	return out, nil
 }

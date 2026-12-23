@@ -2,6 +2,7 @@
 {{template "monthnav" .}}
 {{if not .Over}}<p class="muted small">這個月還沒過完：數字算到今天，支出只和上個月同樣的天數比。</p>
 {{end}}{{if .Drafts}}<p>這個月還有 {{.Drafts}} 筆草稿沒有確認，不在下面的數字裡。<a class="nowrap" href="{{.DraftsHref}}">查看草稿</a></p>
+{{end}}{{if .EarlierDrafts}}<p>更早的月份還有 {{.EarlierDrafts}} 筆草稿沒有確認，確認之後，和上個月的比較與淨資產會跟著變。<a class="nowrap" href="{{.DraftsHref}}">查看草稿</a></p>
 {{end}}
 <section class="card hero" aria-labelledby="hero-title">
 <h2 class="card-title" id="hero-title">存下來的錢</h2>
@@ -41,12 +42,12 @@
 {{end}}
 
 <h2>還沒對帳的帳戶</h2>
-{{if .Unreconciled}}<p class="muted small">這個月開始之後還沒對過帳，上面的數字可能漏記。</p>
+{{if .Unreconciled}}<p class="muted small">{{if .Over}}月底{{else}}今天{{end}}的餘額還沒對過，上面的數字可能漏記。</p>
 <details>
 <summary>{{len .Unreconciled}} 個帳戶</summary>
-<ul>{{range .Unreconciled}}<li>{{.}}</li>{{end}}</ul>
+<ul>{{range .Unreconciled}}<li>{{.Name}} <span class="muted small">{{if .Last}}上次對帳 {{.Last}}{{else}}沒有對過帳{{end}}</span></li>{{end}}</ul>
 </details>
-{{else}}<p class="empty">有餘額的帳戶都對過帳了。</p>
+{{else}}<p class="empty">有餘額的帳戶，{{if .Over}}月底{{else}}今天{{end}}的餘額都對過了。</p>
 {{end}}
 {{end}}{{end}}
 

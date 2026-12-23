@@ -44,11 +44,19 @@ type MonthlyReview struct {
 	// Budgets are those of the areas that had one in the month.
 	Budgets []ReviewedBudget
 
-	// Drafts is how many transactions of the month wait to be confirmed, and Unreconciled are
-	// the names of the accounts in use that hold something, and were not reconciled in every
-	// instrument that they hold since the month began.
-	Drafts       int
-	Unreconciled []string
+	// Drafts is how many transactions of the month wait to be confirmed, and EarlierDrafts
+	// those of the months before, which would change LastMonth and NetWorth.
+	Drafts, EarlierDrafts int
+	// Unreconciled are the accounts in use that held something at the end of the days, and
+	// were not reconciled on the last of them or since in every instrument that they held.
+	Unreconciled []UnreconciledAccount
+}
+
+// UnreconciledAccount is an account by its name, and the last day that everything it held had
+// been reconciled by, which is nil when something never was.
+type UnreconciledAccount struct {
+	Account string
+	Last    *time.Time
 }
 
 // ReviewCategories is how many categories a review names in each list.

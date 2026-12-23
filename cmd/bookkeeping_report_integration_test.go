@@ -109,15 +109,16 @@ func TestTheReportsSayWhatIsKnownAndWhatIsNot(t *testing.T) {
 
 	type review struct {
 		From, To     string
-		Over         bool                    `json:"month_over"`
-		Income       string                  `json:"income_twd"`
-		Expense      string                  `json:"expense_twd"`
-		Saved        string                  `json:"saved_twd"`
-		Before       string                  `json:"expense_month_before_twd"`
-		Top          []struct{ Name string } `json:"top_categories"`
-		Grew         []struct{ Name string } `json:"grew_most"`
-		Drafts       int                     `json:"drafts_waiting"`
-		Unreconciled []string                `json:"accounts_not_reconciled"`
+		Over         bool                             `json:"month_over"`
+		Income       string                           `json:"income_twd"`
+		Expense      string                           `json:"expense_twd"`
+		Saved        string                           `json:"saved_twd"`
+		Before       string                           `json:"expense_month_before_twd"`
+		Top          []struct{ Name string }          `json:"top_categories"`
+		Grew         []struct{ Name string }          `json:"grew_most"`
+		Drafts       int                              `json:"drafts_waiting"`
+		Earlier      int                              `json:"earlier_drafts_waiting"`
+		Unreconciled []struct{ Account, Last string } `json:"accounts_not_reconciled"`
 		Budgets      []struct {
 			Area string
 			Over bool
@@ -132,16 +133,16 @@ func TestTheReportsSayWhatIsKnownAndWhatIsNot(t *testing.T) {
 		t.Helper()
 		var r review
 		b.ok("get_monthly_review", args, &r)
-		return r, fmt.Sprint(r.From, r.To, r.Over, r.Income, r.Expense, r.Saved, r.Before, r.Drafts, r.Unreconciled, r.NetWorth.Total, r.NetWorth.Change, r.NetWorth.Investment)
+		return r, fmt.Sprint(r.From, r.To, r.Over, r.Income, r.Expense, r.Saved, r.Before, r.Drafts, r.Earlier, fmt.Sprint(r.Unreconciled), r.NetWorth.Total, r.NetWorth.Change, r.NetWorth.Investment)
 	}
 	// Last month, when none is named: whole, before the spending of this one.
 	r, s := read(map[string]any{})
-	if want := fmt.Sprint("2026-10-01", "2026-10-31", true, "100000", "300", "99700", "0", 0, []string{"海妖"}, "104700", "104700", "5000"); s != want {
+	if want := fmt.Sprint("2026-10-01", "2026-10-31", true, "100000", "300", "99700", "0", 0, 0, "[{海妖 }]", "104700", "104700", "5000"); s != want {
 		t.Errorf("October:\n%s\nwant\n%s", s, want)
 	}
 	// This month, up to today, beside the first 14 days of the last.
 	r, s = read(map[string]any{"month": "2026-11"})
-	if want := fmt.Sprint("2026-11-01", "2026-11-14", false, "0", "500", "-500", "0", 1, []string{"海妖"}, "114200", "9500", "10000"); s != want {
+	if want := fmt.Sprint("2026-11-01", "2026-11-14", false, "0", "500", "-500", "0", 1, 0, "[{海妖 }]", "114200", "9500", "10000"); s != want {
 		t.Errorf("November:\n%s\nwant\n%s", s, want)
 	}
 	if len(r.Top) != 1 || len(r.Grew) != 1 || len(r.Budgets) != 1 || r.Budgets[0].Over {
