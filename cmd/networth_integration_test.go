@@ -1,0 +1,139 @@
+package cmd_test
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"go.uber.org/fx"
+
+	"github.com/maxjkfc/maxos/app/finance/domain/model"
+	"github.com/maxjkfc/maxos/app/finance/usecase/port/in/usecase"
+	financerate "github.com/maxjkfc/maxos/app/finance/usecase/port/out/rate"
+)
+
+// fakeHistory has the prices of each code by day.
+type fakeHistory map[string]map[string]string
+
+func (f fakeHistory) Prices(_ context.Context, i financerate.Instrument, from, to time.Time) ([]financerate.Rate, error) {
+	prices, ok := f[i.Code]
+	if !ok {
+		return nil, financerate.ErrNoSource
+	}
+	var out []financerate.Rate
+	for d := from; !d.After(to); d = d.AddDate(0, 0, 1) {
+		if p, ok := prices[d.Format(time.DateOnly)]; ok {
+			out = append(out, financerate.Rate{Value: dec(p), On: d})
+		}
+	}
+	return out, nil
+}
+
+func historyOption(f fakeHistory) fx.Option {
+	return fx.Provide(func() financerate.History { return f })
+}
+
+func TestNetWorthIsExplainedByWhereItCameFromThroughTheRealUseCases(t *testing.T) {
+	prices := fakeHistory{
+		"USD": {"2026-09-30": "30", "2026-10-05": "31", "2026-10-30": "32", "2026-11-13": "33"},
+		"BTC": {"2026-10-05": "1000", "2026-10-31": "1500", "2026-11-02": "1600", "2026-11-14": "1200"},
+	}
+	w := newSpendingWorld(t, prices) // three accounts have 100,000 each from the 1st of October; today is the 14th of November
+	ctx := context.Background()
+	at := func(on time.Time) usecase.RecordDetails {
+		d := w.details(w.key())
+		d.OccurredOn = on
+		return d
+	}
+	done := func(tx usecase.Transaction, err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		w.confirm(t, tx)
+	}
+	recorded := func(out usecase.RecordOutput, err error) { t.Helper(); done(out.Transaction, err) }
+	btc, err := w.CreateInstrument.CreateInstrument(ctx, usecase.CreateInstrumentInput{Code: "BTC", Name: "Bitcoin", Kind: "crypto", Decimals: 8})
+	if err != nil {
+		t.Fatal(err)
+	}
+	twd, oct, nov := model.BaseCurrencyID, dateOn(2026, time.October, 5), dateOn(2026, time.November, 2)
+
+	recorded(w.RecordExchange.RecordExchange(ctx, usecase.RecordExchangeInput{
+		RecordDetails: at(oct), FromAccountID: w.bank, FromInstrumentID: twd, FromAmount: dec("3200"),
+		ToAccountID: w.bank, ToInstrumentID: w.usd, ToAmount: dec("100"),
+	}))
+	trade := func(on time.Time, direction, quantity, amount string) {
+		t.Helper()
+		recorded(w.RecordTrade.RecordTrade(ctx, usecase.RecordTradeInput{
+			RecordDetails: at(on), Direction: direction, AccountID: w.wallet, InstrumentID: btc.ID, Quantity: dec(quantity),
+			CashAccountID: w.bank, CurrencyID: w.usd, Amount: dec(amount),
+		}))
+	}
+	trade(oct, "buy", "2", "60")
+	trade(nov, "sell", "1", "50")
+	w.spend(oct, &w.home, nil, w.cash, w.food, "500")
+	fix, err := w.Reconcile.Reconcile(ctx, usecase.ReconcileInput{RecordDetails: at(nov), AccountID: w.wallet, InstrumentID: btc.ID, ActualBalance: dec("1.5")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	done(*fix.Transaction, nil)
+	recorded(w.RecordReward.RecordReward(ctx, usecase.RecordRewardInput{RecordDetails: at(nov), AccountID: w.card, InstrumentID: twd, Amount: dec("20")}))
+	w.expense(nov, &w.home, nil, w.cash, w.food, "99999") // a draft
+
+	out, err := w.GetNetWorth.GetNetWorth(ctx, usecase.GetNetWorthInput{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lines []string
+	for _, m := range out.Months {
+		c := m.Change
+		if c == nil {
+			t.Fatalf("%s: no change, missing %v", m.Month, m.Missing)
+		}
+		lines = append(lines, fmt.Sprintf("%s %s: total %s income %s rewards %s expense %s investment %s fx %s opening %s correction %s",
+			m.Day.Format("01-02"), m.Total, c.Total, c.Income, c.Rewards, c.Expense, c.Investment, c.FX, c.Opening, c.Correction))
+		if sum := c.Income.Add(c.Rewards).Sub(c.Expense).Add(c.Investment).Add(c.FX).Add(c.Opening).Add(c.Correction); !sum.Equal(c.Total) {
+			t.Errorf("%s: the parts add up to %s, not %s", m.Month, sum, c.Total)
+		}
+	}
+	// October: 3,200 became 100 dollars, worth 3,100 then; 60 of them (1,860) bought 2 BTC, worth
+	// 3,000 at its end; the 40 that are left are worth 1,280, and not 1,240.
+	// November: one BTC went for 50 dollars at 32, the last rate; half a BTC was found, at 1,600;
+	// 1.5 BTC are 1,800 today; the 90 dollars are 2,970, of which 1,600 were put in.
+	if want := []string{
+		"10-31 300580: total 300580 income 0 rewards 0 expense 500 investment 1140 fx -60 opening 300000 correction 0",
+		"11-14 301090: total 510 income 0 rewards 20 expense 0 investment -400 fx 90 opening 0 correction 800",
+	}; !slices.Equal(lines, want) {
+		t.Errorf("months:\n%s\nwant\n%s", strings.Join(lines, "\n"), strings.Join(want, "\n"))
+	}
+	if !out.Total.Equal(dec("301090")) || len(out.Lines) != 3 || out.Lines[2].InstrumentID != btc.ID || !out.Lines[2].Value.Equal(dec("1800")) {
+		t.Errorf("today %s of %+v", out.Total, out.Lines)
+	}
+	if on := out.Lines[1].PriceOn; !on.Equal(dateOn(2026, time.November, 13)) {
+		t.Errorf("the dollar has the rate of %s, want the last one", on)
+	}
+
+	// Without its price the BTC is named and left out, and nothing is explained by guessing.
+	delete(prices, "BTC")
+	out, err = w.GetNetWorth.GetNetWorth(ctx, usecase.GetNetWorthInput{Months: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !out.Total.Equal(dec("299290")) || len(out.Months) != 1 || out.Months[0].Change != nil || !slices.Equal(out.Months[0].Missing, []uuid.UUID{btc.ID}) || out.Lines[2].Value != nil {
+		t.Errorf("without a price: %+v", out)
+	}
+	// A price of two weeks ago is one, and an older one is not.
+	prices["BTC"] = map[string]string{"2026-10-31": "1000"}
+	if out, _ = w.GetNetWorth.GetNetWorth(ctx, usecase.GetNetWorthInput{Months: 1}); out.Lines[2].Value == nil {
+		t.Error("a price of 14 days ago is not used")
+	}
+	prices["BTC"] = map[string]string{"2026-10-30": "1000"}
+	if out, _ = w.GetNetWorth.GetNetWorth(ctx, usecase.GetNetWorthInput{Months: 1}); out.Lines[2].Value != nil {
+		t.Error("a price of 15 days ago is used")
+	}
+}

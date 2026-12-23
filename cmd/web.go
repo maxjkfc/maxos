@@ -20,7 +20,7 @@ const webRegistrarGroup = `group:"web.registrars"`
 // WebModule provides the registry of the pages under /app/, fed by the registrar of
 // every context that has pages. The pages call the use cases of the contexts, so the
 // app must include CatalogModule and FinanceModule too; they tell today by the clock
-// that InfraModule provides.
+// that InfraModule provides, and get prices from the rate.History of RateModule.
 func WebModule() fx.Option {
 	return fx.Provide(
 		fx.Annotate(newFinanceWebRegistrar, fx.ResultTags(webRegistrarGroup)),
@@ -53,6 +53,7 @@ type financeWebPorts struct {
 	GetSpending           usecase.GetSpending
 	GetSpendingTrend      usecase.GetSpendingTrend
 	GetRewards            usecase.GetRewards
+	GetNetWorth           usecase.GetNetWorth
 	GetSpendingComparison usecase.GetSpendingComparison
 	GetDraftSummary       usecase.GetDraftSummary
 
@@ -83,6 +84,7 @@ func newFinanceWebRegistrar(p financeWebPorts) webserver.Registrar {
 		GetSpending:           p.GetSpending,
 		GetSpendingTrend:      p.GetSpendingTrend,
 		GetRewards:            p.GetRewards,
+		GetNetWorth:           p.GetNetWorth,
 		GetSpendingComparison: p.GetSpendingComparison,
 		GetDraftSummary:       p.GetDraftSummary,
 		ListAccounts:          p.ListAccounts,

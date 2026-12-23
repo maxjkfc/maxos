@@ -1,0 +1,213 @@
+// Package networth implements the use cases that value what the ledger holds in the base
+// currency, by the prices of the day.
+package networth
+
+import (
+	"bytes"
+	"cmp"
+	"context"
+	"fmt"
+	"slices"
+	"time"
+
+	"go.uber.org/fx"
+
+	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
+
+	"github.com/maxjkfc/maxos/app/finance/domain/model"
+	"github.com/maxjkfc/maxos/app/finance/usecase/port/in/usecase"
+	"github.com/maxjkfc/maxos/app/finance/usecase/port/out/clock"
+	"github.com/maxjkfc/maxos/app/finance/usecase/port/out/rate"
+	"github.com/maxjkfc/maxos/app/finance/usecase/port/out/repo"
+)
+
+const defaultMonths = 12
+
+// Service implements usecase.GetNetWorth.
+type Service struct {
+	transactions repo.TransactionRepo
+	instruments  repo.InstrumentRepo
+	prices       rate.History
+	clock        clock.Clock
+}
+
+var _ usecase.GetNetWorth = (*Service)(nil)
+
+// New returns the use cases.
+func New(transactions repo.TransactionRepo, instruments repo.InstrumentRepo, prices rate.History, clk clock.Clock) *Service {
+	return &Service{transactions: transactions, instruments: instruments, prices: prices, clock: clk}
+}
+
+// Module provides the use cases to the Fx graph.
+func Module() fx.Option {
+	return fx.Provide(fx.Annotate(New, fx.As(new(usecase.GetNetWorth))))
+}
+
+// GetNetWorth reads the flows once, which every day is worked out of, and the prices of the
+// instruments that they move.
+func (s *Service) GetNetWorth(ctx context.Context, in usecase.GetNetWorthInput) (usecase.GetNetWorthOutput, error) {
+	months := cmp.Or(in.Months, defaultMonths)
+	if months < 1 || months > usecase.MaxNetWorthMonths {
+		return usecase.GetNetWorthOutput{}, fmt.Errorf("%w: %d months, and 1 to %d are read", model.ErrNetWorthMonths, months, usecase.MaxNetWorthMonths)
+	}
+	today := model.DateOf(s.clock.Now())
+	flows, err := s.transactions.Flows(ctx, today)
+	if err != nil {
+		return usecase.GetNetWorthOutput{}, fmt.Errorf("get the flows: %w", err)
+	}
+	out := usecase.GetNetWorthOutput{Day: today}
+	if len(flows) == 0 {
+		return out, nil
+	}
+
+	first := today
+	for _, f := range flows {
+		if f.Day.Before(first) {
+			first = f.Day
+		}
+	}
+	start := model.MonthOf(today).AddDate(0, 1-months, 0)
+	if m := model.MonthOf(first); m.After(start) {
+		start = m
+	}
+	before := start.AddDate(0, 0, -1) // what the first month is compared with
+	book, err := s.priceBook(ctx, flows, before, today)
+	if err != nil {
+		return usecase.GetNetWorthOutput{}, err
+	}
+
+	worth := model.WorthOn(flows, before, book)
+	for _, month := range model.MonthsBetween(start, today) {
+		day := model.LastDayOf(month)
+		if day.After(today) {
+			day = today
+		}
+		now := model.WorthOn(flows, day, book)
+		m := usecase.NetWorthMonth{Month: month, Day: day, Total: now.Total, Missing: now.Missing}
+		if c, ok := model.ChangeBetween(flows, worth, now, book); ok {
+			m.Change = &usecase.NetWorthChange{
+				Total: c.Total, Income: c.Income, Rewards: c.Rewards, Expense: c.Expense, Investment: c.Investment, FX: c.FX,
+				Opening: c.Opening, Correction: c.Correction, Other: c.Other(),
+			}
+		}
+		out.Months = append(out.Months, m)
+		worth = now
+	}
+	out.Total = worth.Total
+	out.Lines = book.lines(model.PositionsOn(flows, today), today)
+	return out, nil
+}
+
+// lines values the positions.
+func (b *priceBook) lines(positions []model.Position, day time.Time) []usecase.NetWorthLine {
+	lines := make([]usecase.NetWorthLine, len(positions))
+	for i, p := range positions {
+		l := usecase.NetWorthLine{
+			InstrumentID: p.InstrumentID, Held: p.Held, Unbilled: p.Unbilled, Dealings: p.Dealings, Quantity: p.Quantity(),
+		}
+		if price, ok := b.priceOn(p.InstrumentID, day); ok {
+			value, _ := b.Value(p.InstrumentID, l.Quantity, day)
+			l.Price, l.PriceOn, l.Value = &price.Value, &price.On, &value
+		}
+		lines[i] = l
+	}
+	slices.SortStableFunc(lines, func(a, b usecase.NetWorthLine) int {
+		switch {
+		case a.Value == nil && b.Value == nil:
+			return bytes.Compare(a.InstrumentID[:], b.InstrumentID[:])
+		case a.Value == nil:
+			return 1
+		case b.Value == nil:
+			return -1
+		}
+		return b.Value.Abs().Cmp(a.Value.Abs())
+	})
+	return lines
+}
+
+// maxPriceAge is how old a price may be: the days that markets are closed together, the new
+// year among them, are fewer.
+const maxPriceAge = 14 * 24 * time.Hour
+
+// priceBook is a model.Valuer with the prices of some days.
+type priceBook struct {
+	currency map[uuid.UUID]bool
+	prices   map[uuid.UUID][]rate.Rate // oldest first
+	places   int32
+}
+
+var _ model.Valuer = (*priceBook)(nil)
+
+// priceBook gets the prices of every instrument that the flows move, all at once: one that
+// has none, or whose source fails, is one without a price, and does not stop the others.
+func (s *Service) priceBook(ctx context.Context, flows []model.Flow, from, to time.Time) (*priceBook, error) {
+	instruments, err := s.instruments.List(ctx, true)
+	if err != nil {
+		return nil, fmt.Errorf("list the instruments: %w", err)
+	}
+	moved := make(map[uuid.UUID]bool)
+	for _, f := range flows {
+		moved[f.InstrumentID] = true
+	}
+	b := &priceBook{currency: make(map[uuid.UUID]bool), prices: make(map[uuid.UUID][]rate.Rate)}
+	type answer struct {
+		id     uuid.UUID
+		prices []rate.Rate
+	}
+	answers := make(chan answer)
+	asked := 0
+	for _, i := range instruments {
+		b.currency[i.ID] = i.IsCurrency
+		switch {
+		case i.ID == model.BaseCurrencyID:
+			b.places = int32(i.Decimals)
+		case moved[i.ID]:
+			asked++
+			go func() {
+				prices, err := s.prices.Prices(ctx, rate.Instrument{Code: i.Code, Kind: string(i.Kind), IsCurrency: i.IsCurrency}, from.Add(-maxPriceAge), to)
+				if err != nil {
+					prices = nil
+				}
+				answers <- answer{i.ID, prices}
+			}()
+		}
+	}
+	for range asked {
+		a := <-answers
+		b.prices[a.id] = a.prices
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return b, nil
+}
+
+func (b *priceBook) IsCurrency(id uuid.UUID) bool { return b.currency[id] }
+
+// priceOn is the last price on or before the day that is not too old.
+func (b *priceBook) priceOn(id uuid.UUID, day time.Time) (rate.Rate, bool) {
+	if id == model.BaseCurrencyID {
+		return rate.Rate{Value: decimal.NewFromInt(1), On: day}, true
+	}
+	prices := b.prices[id]
+	i, found := slices.BinarySearchFunc(prices, day, func(r rate.Rate, day time.Time) int { return r.On.Compare(day) })
+	if !found {
+		i--
+	}
+	if i < 0 || day.Sub(prices[i].On) > maxPriceAge {
+		return rate.Rate{}, false
+	}
+	return prices[i], true
+}
+
+func (b *priceBook) Value(id uuid.UUID, quantity decimal.Decimal, day time.Time) (decimal.Decimal, bool) {
+	if quantity.IsZero() {
+		return decimal.Zero, true
+	}
+	price, ok := b.priceOn(id, day)
+	if !ok {
+		return decimal.Zero, false
+	}
+	return quantity.Mul(price.Value).Round(b.places), true
+}

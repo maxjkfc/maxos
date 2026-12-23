@@ -33,6 +33,8 @@ type spendingApp struct {
 	GetSpendingComparison usecase.GetSpendingComparison
 	GetRewards            usecase.GetRewards
 	VoidTransaction       usecase.VoidTransaction
+	RecordExchange        usecase.RecordExchange
+	GetNetWorth           usecase.GetNetWorth
 }
 
 // spendingWorld is the budget world, with the reads of spending: two areas, a project of
@@ -45,7 +47,7 @@ type spendingWorld struct {
 	usd, move uuid.UUID
 }
 
-func newSpendingWorld(t *testing.T) *spendingWorld {
+func newSpendingWorld(t *testing.T, prices fakeHistory) *spendingWorld {
 	t.Helper()
 	ctx := context.Background()
 	pool := testpg.New(t)
@@ -60,6 +62,7 @@ func newSpendingWorld(t *testing.T) *spendingWorld {
 		fx.Provide(func() financeclock.Clock { return clk }),
 		cmd.CatalogModule(),
 		cmd.FinanceModule(),
+		historyOption(prices),
 		fx.Populate(&l, &reads),
 	)
 	if err := app.Err(); err != nil {
@@ -214,7 +217,7 @@ func (w *spendingWorld) spentByAreas(month time.Time) decimal.Decimal {
 
 func TestWhatWasSpentInAMonthIsWhatTheAreasSpentWithTheirProjectsPlusTheExpensesOfNoAreaThroughTheRealUseCases(t *testing.T) {
 	ctx := context.Background()
-	w := newSpendingWorld(t)
+	w := newSpendingWorld(t, nil)
 	october, november, december := dateOn(2026, time.October, 1), dateOn(2026, time.November, 1), dateOn(2026, time.December, 1)
 	noArea := map[time.Time]decimal.Decimal{} // what was made in no area, and counts, by month
 
@@ -346,7 +349,7 @@ func TestWhatWasSpentInAMonthIsWhatTheAreasSpentWithTheirProjectsPlusTheExpenses
 
 func TestTheCategoriesOfAMonthAreAddedUpUnderTheirTopLevelCategoryThroughTheRealUseCases(t *testing.T) {
 	ctx := context.Background()
-	w := newSpendingWorld(t)
+	w := newSpendingWorld(t, nil)
 	november := dateOn(2026, time.November, 1)
 	category := func(name string, parent *uuid.UUID) uuid.UUID {
 		t.Helper()
@@ -421,7 +424,7 @@ func (w *spendingWorld) overLines(statuses []usecase.AllocationStatus) []string 
 
 func TestAnAllocationIsOverOnlyWhenMoreThanItsAmountWasSpentIntoItThroughTheRealUseCases(t *testing.T) {
 	ctx := context.Background()
-	w := newSpendingWorld(t)
+	w := newSpendingWorld(t, nil)
 	november := dateOn(2026, time.November, 1)
 	w.setArea(w.work, november, "20000", allocation(w.food, "1000"), allocation(w.rent, "2000"), allocation(w.fun, "500"))
 	w.setProject(w.trip, "9000", allocation(w.food, "1000"), allocation(w.rent, "2000"))
@@ -469,7 +472,7 @@ func TestAnAllocationIsOverOnlyWhenMoreThanItsAmountWasSpentIntoItThroughTheReal
 
 func TestTheSpendingReadsRefuseWhatIsNotAMonthOrARangeThroughTheRealUseCases(t *testing.T) {
 	ctx := context.Background()
-	w := newSpendingWorld(t)
+	w := newSpendingWorld(t, nil)
 
 	if _, err := w.GetSpending.GetSpending(ctx, usecase.GetSpendingInput{}); err == nil || !strings.Contains(err.Error(), "month") {
 		t.Errorf("GetSpending of no month: err = %v, want the month required", err)

@@ -1,0 +1,52 @@
+{{define "missing"}}{{range $i, $code := .}}{{if $i}}、{{end}}{{$code}}{{end}}{{end}}
+
+{{define "content"}}{{with .Data}}
+{{if .Months}}<section class="card hero" aria-labelledby="hero-title">
+<h2 class="card-title" id="hero-title">淨資產</h2>
+<p class="hero-figure">{{template "amount" .Total}}</p>
+{{if .Missing}}<p class="hero-sub">不含 {{template "missing" .Missing}}：查不到價格。</p>
+{{end}}<p class="hero-note muted small">到今天（{{.Day}}）為止已確認的帳戶餘額、往來和未到期分期，以今天的價格換算成 TWD。今天還沒有價格時用最近一天的。</p>
+</section>
+
+{{if .Lines}}<h2>組成</h2>
+<div class="table-wrap">
+<table class="stack" role="table">
+<caption class="sr-only">各標的的數量、價格與價值</caption>
+<thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">標的</th><th scope="col" role="columnheader" class="num">數量</th><th scope="col" role="columnheader" class="num">價格（TWD）</th><th scope="col" role="columnheader" class="num">價值</th></tr></thead>
+<tbody role="rowgroup">
+{{range .Lines}}<tr role="row">
+<th scope="row" role="rowheader">{{.Code}}<span class="line muted small">{{.Name}}</span></th>
+<td role="cell" data-label="數量" class="num"><span>{{template "amount" .Quantity}}{{range .Parts}}<span class="line muted small">{{.Label}}　{{.Amount.Text}}</span>{{end}}</span></td>
+<td role="cell" data-label="價格（TWD）" class="num">{{if .Price}}<span>{{.Price}}<span class="line muted small">{{.PriceOn}}</span></span>{{else if .Value}}—{{else}}查不到{{end}}</td>
+<td role="cell" data-label="價值" class="num">{{with .Value}}{{template "amount" .}}{{else}}未計入{{end}}</td>
+</tr>
+{{end}}</tbody>
+</table>
+</div>
+{{end}}
+<h2>每個月的變化</h2>
+<p class="muted small">每個月底的淨資產，和它跟上個月底相差的原因。支出和收入都包含對帳找到的未記錄。投資是持有的標的漲跌和買賣的損益；匯率是外幣漲跌和換匯的匯差。其他是第一次記下的期初餘額，和對帳修正的投資數量，都不是賺來的。</p>
+{{.Chart}}
+<div class="table-wrap">
+<table class="stack" role="table">
+<caption class="sr-only">每個月的淨資產與變化的原因</caption>
+<thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">月份</th><th scope="col" role="columnheader" class="num">淨資產</th><th scope="col" role="columnheader" class="num">變化</th><th scope="col" role="columnheader" class="num">收入</th><th scope="col" role="columnheader" class="num">回饋</th><th scope="col" role="columnheader" class="num">支出</th><th scope="col" role="columnheader" class="num">投資</th><th scope="col" role="columnheader" class="num">匯率</th><th scope="col" role="columnheader" class="num">其他</th></tr></thead>
+<tbody role="rowgroup">
+{{range .Months}}<tr role="row">
+<th scope="row" role="rowheader">{{.Month}}{{if .Current}}<span class="line muted small">到今天</span>{{end}}</th>
+<td role="cell" data-label="淨資產" class="num"><span>{{.Total.Text}}{{if .Missing}}<span class="line muted small">不含 {{template "missing" .Missing}}</span>{{end}}</span></td>
+{{with .Change}}<td role="cell" data-label="變化" class="num">{{.Total.Text}}</td>
+<td role="cell" data-label="收入" class="num">{{.Income.Text}}</td>
+<td role="cell" data-label="回饋" class="num">{{.Rewards.Text}}</td>
+<td role="cell" data-label="支出" class="num">{{.Expense.Text}}</td>
+<td role="cell" data-label="投資" class="num">{{.Investment.Text}}</td>
+<td role="cell" data-label="匯率" class="num">{{.FX.Text}}</td>
+<td role="cell" data-label="其他" class="num">{{.Other.Text}}</td>
+{{else}}<td role="cell" data-label="變化" class="num" colspan="7">缺少價格，算不出來</td>
+{{end}}</tr>
+{{end}}</tbody>
+</table>
+</div>
+{{else}}<p class="empty">還沒有已確認的餘額。草稿確認之後，淨資產會出現在這裡。</p>
+{{end}}
+{{end}}{{end}}

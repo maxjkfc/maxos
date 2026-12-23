@@ -314,6 +314,9 @@ var (
 	// is not limited could be asked to add up as many months as a date can name.
 	ErrSpendingRangeTooWide = errors.New("the range of months is too wide to read the spending of")
 
+	// ErrNetWorthMonths is returned for a number of months of net worth that is not read.
+	ErrNetWorthMonths = errors.New("the number of months is out of range")
+
 	// ErrBudgetAmountNegative is returned for a budget of less than nothing. A
 	// budget of nothing is not refused: for an area it means no budget from that
 	// month on.

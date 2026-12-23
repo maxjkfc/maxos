@@ -173,7 +173,7 @@ func TestTheOverview(t *testing.T) {
 			`<summary>往來金額為零的對象（1）</summary>`, "<li>Bob</li>")
 	})
 	t.Run("no net worth", func(t *testing.T) {
-		wantNotIn(t, page, "淨資產")
+		wantNotIn(t, page[strings.Index(page, "<main"):], "淨資產")
 	})
 }
 

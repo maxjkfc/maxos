@@ -1,0 +1,145 @@
+package web
+
+import (
+	"html/template"
+	"net/http"
+	"slices"
+	"strconv"
+
+	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
+
+	"github.com/maxjkfc/maxos/app/finance/domain/model"
+	"github.com/maxjkfc/maxos/app/finance/usecase/port/in/usecase"
+	"github.com/maxjkfc/maxos/pkg/svgchart"
+	"github.com/maxjkfc/maxos/pkg/webserver"
+)
+
+// netWorthView is what everything is worth today, what it is made of, and how it came to it.
+type netWorthView struct {
+	Day   string
+	Total amountView
+	// Missing are the codes of what has no price today, which the total is without.
+	Missing []string
+	Lines   []netWorthLine
+	Chart   template.HTML
+	Months  []netWorthMonth
+}
+
+type netWorthLine struct {
+	Code string
+	Name string
+	// Parts say what the quantity is made of, when it is of more than accounts.
+	Quantity amountView
+	Parts    []netWorthPart
+	Price    string
+	PriceOn  string
+	Value    *amountView
+}
+
+type netWorthPart struct {
+	Label  string
+	Amount amountView
+}
+
+type netWorthMonth struct {
+	Month   string
+	Current bool
+	Total   amountView
+	Missing []string
+	Change  *netWorthChange
+}
+
+type netWorthChange struct {
+	Total, Income, Rewards, Expense, Investment, FX, Other amountView
+}
+
+// netWorth reads the net worth, and the instruments that name what it is made of.
+func (h *handlers) netWorth(r *http.Request) (webserver.Page, error) {
+	ctx := r.Context()
+	if _, err := queryOf(r); err != nil {
+		return webserver.Page{}, err
+	}
+	worth, err := h.p.GetNetWorth.GetNetWorth(ctx, usecase.GetNetWorthInput{})
+	if err != nil {
+		return webserver.Page{}, fail(err)
+	}
+	names, err := h.loadRefs(ctx, 0)
+	if err != nil {
+		return webserver.Page{}, fail(err)
+	}
+	return webserver.Page{Name: "networth", Title: "淨資產", Nav: navNetWorth, Data: buildNetWorth(names, worth)}, nil
+}
+
+func buildNetWorth(r *refs, in usecase.GetNetWorthOutput) netWorthView {
+	v := netWorthView{Day: webserver.FormatDate(in.Day), Total: r.base(in.Total)}
+	for _, l := range in.Lines {
+		i, _ := r.instrument(l.InstrumentID)
+		line := netWorthLine{Code: i.Code, Name: i.Name, Quantity: r.money(l.InstrumentID, l.Quantity)}
+		for _, part := range []struct {
+			label  string
+			amount decimal.Decimal
+		}{{"帳戶", l.Held}, {dealingLabel, l.Dealings}, {unbilledLabel, l.Unbilled}} {
+			if !part.amount.IsZero() {
+				line.Parts = append(line.Parts, netWorthPart{part.label, r.money(l.InstrumentID, part.amount)})
+			}
+		}
+		if len(line.Parts) == 1 && !l.Held.IsZero() {
+			line.Parts = nil
+		}
+		switch {
+		case l.Value == nil:
+			v.Missing = append(v.Missing, i.Code)
+		case l.InstrumentID != model.BaseCurrencyID:
+			line.Price, line.PriceOn = webserver.FormatAmount(*l.Price, pricePlaces(*l.Price)), webserver.FormatDate(*l.PriceOn)
+		}
+		if l.Value != nil {
+			line.Value = new(r.base(*l.Value))
+		}
+		v.Lines = append(v.Lines, line)
+	}
+
+	codes := func(ids []uuid.UUID) []string {
+		out := make([]string, len(ids))
+		for i, id := range ids {
+			out[i] = r.code(id)
+		}
+		return out
+	}
+	bars := make([]svgchart.Bar, 0, len(in.Months))
+	for i, m := range in.Months {
+		month := netWorthMonth{
+			Month: webserver.FormatMonth(m.Month), Current: i == len(in.Months)-1, Total: r.base(m.Total), Missing: codes(m.Missing),
+		}
+		if c := m.Change; c != nil {
+			signed := func(d decimal.Decimal) amountView { return r.changed(model.BaseCurrencyID, d) }
+			month.Change = &netWorthChange{
+				Total: signed(c.Total), Income: signed(c.Income), Rewards: signed(c.Rewards), Expense: signed(c.Expense.Neg()),
+				Investment: signed(c.Investment), FX: signed(c.FX), Other: signed(c.Other),
+			}
+		}
+		// The latest month is the first row: it is what is looked for.
+		v.Months = append([]netWorthMonth{month}, v.Months...)
+		bars = append(bars, svgchart.Bar{
+			Label: strconv.Itoa(int(m.Month.Month())) + "月", Value: m.Total, Text: month.Total.Text + " " + month.Total.Unit, Highlight: month.Current,
+		})
+	}
+	// The columns stand on nothing: a net worth below it has none, and the table says it.
+	if len(bars) > 0 && !slices.ContainsFunc(in.Months, func(m usecase.NetWorthMonth) bool { return m.Total.IsNegative() }) {
+		v.Chart = svgchart.Columns(svgchart.Chart{ID: "net-worth", Title: "每個月底的淨資產"}, bars)
+	}
+	return v
+}
+
+// pricePlaces is how many places a price is written with: at least four figures of one that is
+// below ten, whose first may come after many zeros.
+func pricePlaces(price decimal.Decimal) int {
+	if price.GreaterThanOrEqual(decimal.NewFromInt(10)) {
+		return 2
+	}
+	places := 4
+	for limit := decimal.New(1, -1); places < 16 && price.LessThan(limit); limit = limit.Shift(-1) {
+		places++
+	}
+	return places
+}

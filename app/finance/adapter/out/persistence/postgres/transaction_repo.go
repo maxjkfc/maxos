@@ -646,3 +646,19 @@ func optionalDay(v any) (*time.Time, error) {
 		return nil, fmt.Errorf("a %T, want a date", v)
 	}
 }
+
+// Flows adds up the postings by day, kind, book and instrument.
+func (r *TransactionRepo) Flows(ctx context.Context, day time.Time) ([]model.Flow, error) {
+	rows, err := r.q.ListFlows(ctx, day)
+	if err != nil {
+		return nil, err
+	}
+	flows := make([]model.Flow, len(rows))
+	for i, row := range rows {
+		flows[i] = model.Flow{
+			Day: row.OccurredOn, Kind: model.Kind(row.Kind), Book: model.Book(row.Book), InstrumentID: row.InstrumentID,
+			Quantity: row.Quantity, Base: row.BaseAmount,
+		}
+	}
+	return flows, nil
+}

@@ -69,6 +69,7 @@ func newWebApp(t *testing.T, clk financeclock.Clock, access *webtest.Access) web
 		cmd.MCPModule(),
 		cmd.WebModule(),
 		cmd.HTTPModule(),
+		historyOption(nil),
 		fx.Populate(&app),
 	)
 	if err := fxApp.Err(); err != nil {
@@ -279,7 +280,7 @@ func TestThePagesShowTheLedgerThroughTheRealWiring(t *testing.T) {
 			money("−3,300.00", "TWD"), `未到期分期　</span><span class="amt neg">−6,000.00`,
 			"2026-12-08", money("6,000.00", "TWD"),
 		)
-		if strings.Contains(body, "淨資產") {
+		if strings.Contains(body[strings.Index(body, "<main"):], "淨資產") {
 			t.Error("the overview shows a net worth")
 		}
 		// The headline is what the accounts would hold if the two drafts were confirmed, in the

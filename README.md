@@ -6,6 +6,8 @@ MCP tools: `capture` and `inbox_recent` for raw notes, and for bookkeeping `book
 
 An expense, an income, a reward or a fee in another currency that comes without its amount in TWD gets it from the central bank's rate of the day, or of the last day before it that has one, read from `api.frankfurter.dev`; the request carries only a currency and a date. The rules for days without a rate and days to come are in the design.
 
+The net worth page (`/app/networth`) values what is held at the prices of the day: the same rates for currencies, and the public daily closes of Binance (`data-api.binance.vision`) for crypto. The requests carry only a code and days. Design: [docs/design/m4-net-worth.md](docs/design/m4-net-worth.md).
+
 `MAXOS_DB_NAME` in `.env` says which database the compose service uses, and has no default, so that the tools never write to the real ledger by oversight. To try them, run `make trial-db` (a copy called `maxos_trial`) and set it to `maxos_trial`; the web pages then show the trial data too. `maxos` is the real ledger.
 
 ## Run

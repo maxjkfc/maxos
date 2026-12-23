@@ -213,6 +213,9 @@ type TransactionRepo interface {
 	// confirmed transactions up to and including the day: a row for each year and account
 	// that has one, in no order that matters.
 	Rewards(ctx context.Context, day time.Time) ([]model.RewardRow, error)
+	// Flows returns what the confirmed transactions up to and including the day added to
+	// each book, for each day, kind and instrument, in no order that matters.
+	Flows(ctx context.Context, day time.Time) ([]model.Flow, error)
 	// InstalmentPlans returns where each confirmed instalment plan stands on the
 	// day, newest first (by the day of the origin, then the latest made first): what
 	// it splits, what of it has been charged by the day, the day it is charged
