@@ -15,7 +15,7 @@
 
 | 路徑 | 頁面 | 參數 | 呼叫的 use case（另外每頁讀一次需要的參考清單） |
 |---|---|---|---|
-| `/app/` | 總覽（首頁）：帳戶餘額（各標的的合計，有草稿等著確認時是預覽）、一排卡片（本月支出、等著確認的草稿、往來）、信用卡的繳款日（自成一張與頁面一樣寬的卡片）、兩張支出的圖、帳戶依種類的餘額、未到期分期 | | `GetPreviewBalances`、`GetDealings`、`ListInstalmentPlans`、`GetDraftSummary`、`GetSpending`、`GetSpendingTrend`、`ListCardStatements`（每張使用中、設了結帳日的卡一次） |
+| `/app/` | 總覽（首頁）：帳戶餘額（各標的的合計，有草稿等著確認時是預覽）、一排卡片（本月支出、等著確認的草稿、往來）、信用卡的繳款日（自成一張與頁面一樣寬的卡片）、兩張支出的圖、帳戶依種類的餘額、未到期分期 | | `GetPreviewBalances`、`GetDealings`、`GetLastReconciled`、`ListInstalmentPlans`、`GetDraftSummary`、`GetSpending`、`GetSpendingTrend`、`ListCardStatements`（每張使用中、設了結帳日的卡一次） |
 | `/app/transactions` | 一個月的交易，可篩帳戶、狀態、種類 | `month=YYYY-MM`、`account`（帳戶 id，或 `none`：沒有帳戶的交易）、`status`、`kind`、`periods`（只能是 `none`：分期計畫只列起點，不列各期）、`page` | `ListTransactions`（一頁 100 筆） |
 | `/app/transactions/{id}` | 一筆交易的所有部分、標籤、所屬的分期計畫 | | `GetTransaction`、`GetInstalmentPlan`（屬於計畫時） |
 | `/app/drafts` | 草稿依月份再依帳戶分組，附筆數與金額 | | `GetDraftSummary` |
@@ -77,7 +77,7 @@ internal/webtest                  測試用的 Access 替身（自簽金鑰）
 - **支出和之前比較**（同一頁）：每個頂層類別這個月、上個月、去年同月的金額與差額，都是 `GetSpendingComparison` 的。這個月還沒過完時只和同樣的天數比（14 日就比各自的前 14 天，較短的月份比到月底），頁面寫明比的是哪幾天；過完的月份比整個月。比較的那幾天沒有支出的那一欄不列（例如帳本開始之前的去年），因為每一項都會是增加；兩欄都沒有時只留一句話。還沒開始的月份沒有這一段。
 - **回饋**：每年一張表，已確認、本位幣、到今天為止，年份看回饋入帳的日期，已封存的帳戶也列。
 - **預算的時間進度**：本月的領域上方寫這個月過了幾天；已花的比例超過時間的比例時寫「花得比時間快」（`Ahead`），超支時不寫。月初的固定扣款也會讓它出現，所以只是一句話，沒有顏色。
-- **上次對帳的日期沒有顯示**：沒有差額的對帳不留紀錄，從交易推出來的日期會比實際的早。
+- **上次對帳**（總覽的帳戶清單）：每個帳戶名稱下面寫上次對帳的日期，持有多種標的時各寫各的；沒有就寫「還沒對過帳」。數字來自 `GetLastReconciled`：有差額的看已確認的對帳交易，沒有差額的看保存下來的紀錄。
 
 ## 5. 之後要加寫入的動作
 

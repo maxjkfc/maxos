@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/maxjkfc/maxos/app/finance/usecase/port/in/usecase"
 )
 
@@ -151,7 +153,7 @@ func TestTheOverview(t *testing.T) {
 		// The institution is under the name of an account that has one, and an account that has
 		// none is not given one.
 		wantIn(t, balanceRow(page, checking), `<span class="line muted small">好銀行</span>`)
-		wantNotIn(t, balanceRow(page, cash), `muted small`)
+		wantIn(t, balanceRow(page, cash), `>現金</a><span class="line muted small">還沒對過帳</span></th>`)
 	})
 	t.Run("the instalments that are not due, per account and as plans", func(t *testing.T) {
 		wantIn(t, page,
@@ -332,4 +334,20 @@ func TestAFigureThatOnlyTheDraftsMakeNegativeIsNotTheColourOfALoss(t *testing.T)
 	}
 	wantNotIn(t, head, `class="amt neg"`)
 	wantNotIn(t, cardOf(t, page, "hero-title"), `class="amt neg"`)
+}
+
+func TestAnAccountSaysWhenItWasLastReconciled(t *testing.T) {
+	f := newFake()
+	for _, b := range []struct{ account, instrument uuid.UUID }{{cash, twd}, {checking, twd}, {checking, usd}, {checking, jpy}, {card, twd}} {
+		f.balances = append(f.balances, usecase.PreviewBalance{AccountID: b.account, InstrumentID: b.instrument, Held: figure("5", "0"), Unbilled: figure("0", "0")})
+	}
+	f.reconciled = []usecase.ReconciledOn{
+		{AccountID: checking, InstrumentID: usd, Day: date(2026, time.September, 1)},
+		{AccountID: cash, InstrumentID: twd, Day: date(2026, time.November, 3)},
+		{AccountID: checking, InstrumentID: twd, Day: date(2026, time.October, 15)},
+	}
+	page := f.site(t).page("/app/")
+	wantIn(t, groupOf(page, "現金"), "上次對帳 2026-11-03")
+	wantIn(t, groupOf(page, "銀行戶頭"), "上次對帳 TWD 2026-10-15、USD 2026-09-01")
+	wantIn(t, groupOf(page, "信用卡"), "還沒對過帳")
 }

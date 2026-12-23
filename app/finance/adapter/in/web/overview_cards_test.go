@@ -979,7 +979,7 @@ func TestTheHeadlineAndTheHeadsOfTheGroupsAreWhatTheRowsAddUpTo(t *testing.T) {
 // many cards there are and not how many transactions: the calls are these, and no others.
 func TestTheOverviewReadsInAFixedNumberOfCallsAndOneMoreForEachCardThatHasAClosingDay(t *testing.T) {
 	fixed := map[string]int{
-		"GetPreviewBalances": 1, "GetDealings": 1, "ListInstalmentPlans": 1, "GetDraftSummary": 1, "GetSpending": 1, "GetSpendingTrend": 1,
+		"GetPreviewBalances": 1, "GetDealings": 1, "GetLastReconciled": 1, "ListInstalmentPlans": 1, "GetDraftSummary": 1, "GetSpending": 1, "GetSpendingTrend": 1,
 		"ListInstruments": 1, "ListAccounts": 1, "ListInstitutions": 1, "ListParties": 1, "ListCategories": 1,
 	}
 	f := newFake() // one card has a closing day

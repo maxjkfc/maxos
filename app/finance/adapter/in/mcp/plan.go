@@ -22,8 +22,8 @@ type reconcileInput struct {
 }
 
 type reconcileOutput struct {
-	Draft           *transaction `json:"draft,omitempty" jsonschema:"The difference, to be confirmed. Left out when there is none: then nothing was recorded, and nothing is to be confirmed."`
-	Duplicate       bool         `json:"duplicate" jsonschema:"True if this idempotency_key was already used: nothing was written, and draft is what was recorded then."`
+	Draft           *transaction `json:"draft,omitempty" jsonschema:"The difference, to be confirmed. Left out when there is none: then the account is reconciled, and nothing is to be confirmed."`
+	Duplicate       bool         `json:"duplicate" jsonschema:"True if this idempotency_key was already used: nothing was written, and this is what came of it then."`
 	RecordedBalance string       `json:"recorded_balance,omitempty" jsonschema:"What the ledger said the account held."`
 	Difference      string       `json:"difference,omitempty" jsonschema:"The actual balance minus the recorded one: negative when money is missing."`
 	Rates           []string     `json:"exchange_rates,omitempty"`
@@ -59,7 +59,7 @@ func addReconcileTool(s *sdk.Server, caller mcpserver.Caller, uc usecase.NoteRec
 		if out.Transaction != nil {
 			result.Draft = new(toTransaction(*out.Transaction))
 		}
-		if !out.Duplicate {
+		if !out.Duplicate || out.Transaction == nil {
 			result.RecordedBalance, result.Difference = out.RecordedBalance.String(), out.Difference.String()
 		}
 		return nil, result, nil
@@ -77,10 +77,11 @@ type balancesOutput struct {
 }
 
 type balance struct {
-	Account  string `json:"account"`
-	Currency string `json:"currency" jsonschema:"A currency or another instrument. Never add amounts of different ones."`
-	Amount   string `json:"amount" jsonschema:"Negative is what the owner owes, as on a credit card."`
-	Unbilled string `json:"unbilled_instalments,omitempty" jsonschema:"What is still to be charged for purchases in instalments. It is not in amount."`
+	Account    string `json:"account"`
+	Currency   string `json:"currency" jsonschema:"A currency or another instrument. Never add amounts of different ones."`
+	Amount     string `json:"amount" jsonschema:"Negative is what the owner owes, as on a credit card."`
+	Unbilled   string `json:"unbilled_instalments,omitempty" jsonschema:"What is still to be charged for purchases in instalments. It is not in amount."`
+	Reconciled string `json:"last_reconciled,omitempty" jsonschema:"The last day the owner compared it with what is really there, YYYY-MM-DD. Left out when that was never done."`
 }
 
 func addBalancesTool(s *sdk.Server, uc usecase.GetNamedBalances) {
@@ -102,6 +103,9 @@ func addBalancesTool(s *sdk.Server, uc usecase.GetNamedBalances) {
 			result.Balances[i] = balance{Account: b.Account, Currency: b.Instrument, Amount: b.Quantity.String()}
 			if !b.UnbilledInstalment.IsZero() {
 				result.Balances[i].Unbilled = b.UnbilledInstalment.String()
+			}
+			if b.LastReconciled != nil {
+				result.Balances[i].Reconciled = b.LastReconciled.Format(time.DateOnly)
 			}
 		}
 		return nil, result, nil

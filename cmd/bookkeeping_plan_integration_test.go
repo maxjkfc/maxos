@@ -47,21 +47,45 @@ func TestReconcilingRecordsWhatIsMissing(t *testing.T) {
 
 	// Nothing is missing, and nothing is recorded, however often it is asked.
 	same := count("-100", "TWD", nil)
-	for range 2 {
+	for n := range 2 {
 		var got reconciled
 		b.ok("reconcile_account", same, &got)
-		if got.Draft != nil || got.Difference != "0" || got.Recorded != "-100" {
+		if got.Draft != nil || got.Difference != "0" || got.Recorded != "-100" || got.Duplicate != (n == 1) {
 			t.Fatalf("reconciled %+v, want no draft and no difference", got)
 		}
+	}
+
+	// It is kept that it was done, and a late repeat is answered with it, whatever happened since.
+	last := func() string {
+		t.Helper()
+		var got struct {
+			Balances []struct {
+				Last string `json:"last_reconciled"`
+			}
+		}
+		b.ok("get_balances", map[string]any{"account": "國泰銀行"}, &got)
+		return got.Balances[0].Last
+	}
+	if day := last(); day != "2026-11-14" {
+		t.Errorf("last reconciled on %q, want today", day)
+	}
+	b.spend("1", map[string]any{"account": "國泰銀行"})
+	var late reconciled
+	b.ok("reconcile_account", same, &late)
+	if late.Draft != nil || !late.Duplicate || late.Recorded != "-100" {
+		t.Errorf("a late repeat gave %+v, want what came of it then", late)
+	}
+	if _, err := b.pool.Exec(t.Context(), `UPDATE fin_matched_balance SET observed_on = '2026-11-01'`); err != nil {
+		t.Fatal(err)
 	}
 
 	args := count("-130.5", "TWD", nil)
 	var got reconciled
 	b.ok("reconcile_account", args, &got)
-	if got.Draft == nil || got.Draft.Kind != "reconciliation" || got.Recorded != "-100" || got.Difference != "-30.5" {
-		t.Fatalf("reconciled %+v, want a draft of the 30.5 that are missing", got)
+	if got.Draft == nil || got.Draft.Kind != "reconciliation" || got.Recorded != "-101" || got.Difference != "-29.5" {
+		t.Fatalf("reconciled %+v, want a draft of the 29.5 that are missing", got)
 	}
-	if m := moves(*got.Draft); !slices.Equal(m, []string{"account(國泰銀行) -30.5 TWD", "expense(未記錄) 30.5 TWD =30.5"}) {
+	if m := moves(*got.Draft); !slices.Equal(m, []string{"account(國泰銀行) -29.5 TWD", "expense(未記錄) 29.5 TWD =29.5"}) {
 		t.Errorf("postings %q", m)
 	}
 	// What was missed since the last time is not of the trip that is under way.
@@ -83,7 +107,13 @@ func TestReconcilingRecordsWhatIsMissing(t *testing.T) {
 
 	var once reconciled
 	b.ok("reconcile_account", count("-130.5", "TWD", nil), &once)
+	if day := last(); day != "2026-11-01" {
+		t.Errorf("last reconciled on %q, want the day before: the difference is a draft", day)
+	}
 	b.confirm(once.Draft.ID)
+	if day := last(); day != "2026-11-14" {
+		t.Errorf("last reconciled on %q, want the day of the one that is confirmed", day)
+	}
 	if held := b.balances(); !slices.Equal(held, []string{"國泰銀行 -130.5 TWD"}) {
 		t.Errorf("balances %q", held)
 	}

@@ -347,3 +347,26 @@ WHERE t.status = 'confirmed' AND t.occurred_on <= @day AND p.book NOT IN ('accou
   AND EXISTS (SELECT 1 FROM fin_posting x JOIN fin_instrument i ON i.id = x.instrument_id
               WHERE x.transaction_id = t.id AND NOT i.is_currency)
 ORDER BY t.occurred_on, t.id, p.id;
+
+-- name: InsertMatchedBalance :exec
+INSERT INTO fin_matched_balance (idempotency_key, account_id, instrument_id, observed_on, quantity)
+VALUES (@idempotency_key, @account_id, @instrument_id, @observed_on, @quantity);
+
+-- name: GetMatchedBalance :one
+SELECT * FROM fin_matched_balance WHERE idempotency_key = $1;
+
+-- name: ListLastReconciled :many
+-- The last day each account was reconciled in each instrument, of the days up to and including
+-- the day: by a confirmed reconciliation, which made up for a difference, or by a balance that
+-- had none.
+SELECT account_id::uuid AS account_id, instrument_id::uuid AS instrument_id, max(observed_on)::date AS observed_on
+FROM (
+    SELECT p.account_id, p.instrument_id, t.occurred_on AS observed_on
+    FROM fin_transaction t
+    JOIN fin_posting p ON p.transaction_id = t.id AND p.book = 'account'
+    WHERE t.status = 'confirmed' AND t.kind = 'reconciliation'
+    UNION ALL
+    SELECT account_id, instrument_id, observed_on FROM fin_matched_balance
+) AS reconciled
+WHERE observed_on <= @day
+GROUP BY account_id, instrument_id;

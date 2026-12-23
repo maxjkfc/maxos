@@ -29,7 +29,7 @@ import (
 // SetOpeningBalance, Reconcile, ConfirmTransactions, DiscardDraft,
 // VoidTransaction, SetPostingDate, GetTransaction, ListTransactions,
 // GetInstalmentPlan, ListInstalmentPlans, GetBalances, GetPreviewBalances,
-// GetDealings, GetRewards, GetDraftSummary, GetCardStatement and ListCardStatements.
+// GetDealings, GetRewards, GetLastReconciled, GetDraftSummary, GetCardStatement and ListCardStatements.
 //
 // Every use case that writes does all of it, the reads that check the request
 // included, in one database transaction. What today is, for the reads that count
@@ -69,6 +69,7 @@ var (
 	_ usecase.GetPreviewBalances   = (*Service)(nil)
 	_ usecase.GetDealings          = (*Service)(nil)
 	_ usecase.GetRewards           = (*Service)(nil)
+	_ usecase.GetLastReconciled    = (*Service)(nil)
 	_ usecase.GetDraftSummary      = (*Service)(nil)
 	_ usecase.SetPostingDate       = (*Service)(nil)
 	_ usecase.GetCardStatement     = (*Service)(nil)

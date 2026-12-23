@@ -81,6 +81,14 @@ func (s *Service) Reconcile(ctx context.Context, in usecase.ReconcileInput) (use
 			out = usecase.ReconcileOutput{Transaction: &txn, Duplicate: true}
 			return nil
 		}
+		matched, err := s.transactions.GetMatchedBalance(ctx, key)
+		if err == nil {
+			out = usecase.ReconcileOutput{RecordedBalance: matched.Quantity, Duplicate: true}
+			return nil
+		}
+		if !errors.Is(err, model.ErrNotFound) {
+			return fmt.Errorf("look up the balance of the idempotency key: %w", err)
+		}
 		if err := s.checkItem(ctx, in.RecordDetails); err != nil {
 			return err
 		}
@@ -137,6 +145,12 @@ func (s *Service) Reconcile(ctx context.Context, in usecase.ReconcileInput) (use
 		}
 		out = usecase.ReconcileOutput{RecordedBalance: recorded, Difference: reconciliation.Difference}
 		if reconciliation.Transaction == nil {
+			err := s.transactions.InsertMatchedBalance(ctx, model.MatchedBalance{
+				IdempotencyKey: key, AccountID: account.ID, InstrumentID: instrument.ID, ObservedOn: day, Quantity: recorded,
+			})
+			if err != nil {
+				return fmt.Errorf("keep that the balance of account %s has no difference: %w", account.ID, err)
+			}
 			return nil
 		}
 
@@ -155,6 +169,19 @@ func (s *Service) Reconcile(ctx context.Context, in usecase.ReconcileInput) (use
 	})
 	if err != nil {
 		return usecase.ReconcileOutput{}, err
+	}
+	return out, nil
+}
+
+// GetLastReconciled reads the days up to today.
+func (s *Service) GetLastReconciled(ctx context.Context) ([]usecase.ReconciledOn, error) {
+	days, err := s.transactions.LastReconciled(ctx, s.day(nil))
+	if err != nil {
+		return nil, fmt.Errorf("get when the accounts were last reconciled: %w", err)
+	}
+	out := make([]usecase.ReconciledOn, len(days))
+	for i, d := range days {
+		out[i] = usecase.ReconciledOn(d)
 	}
 	return out, nil
 }

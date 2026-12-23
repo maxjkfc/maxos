@@ -100,10 +100,11 @@ func (s *Service) note(
 	if err != nil {
 		return usecase.NoteOutput{}, err
 	}
-	if out.Duplicate {
+	// A reconciliation can have come to nothing the first time too.
+	if out.Duplicate && out.Transaction.ID != uuid.Nil {
 		return duplicate(dir, kind, out.Transaction)
 	}
-	return usecase.NoteOutput{Transaction: dir.named(out.Transaction), Rates: conv.used}, nil
+	return usecase.NoteOutput{Transaction: dir.named(out.Transaction), Duplicate: out.Duplicate, Rates: conv.used}, nil
 }
 
 // duplicate answers a key with what it recorded, when that is what is asked for now.

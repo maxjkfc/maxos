@@ -61,6 +61,15 @@ type FinInstrument struct {
 	ArchivedAt *time.Time
 }
 
+type FinMatchedBalance struct {
+	IdempotencyKey string
+	AccountID      uuid.UUID
+	InstrumentID   uuid.UUID
+	ObservedOn     time.Time
+	Quantity       decimal.Decimal
+	CreatedAt      time.Time
+}
+
 type FinPosting struct {
 	ID            uuid.UUID
 	TransactionID uuid.UUID

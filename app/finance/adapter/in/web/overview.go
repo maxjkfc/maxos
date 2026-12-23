@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -101,7 +102,10 @@ type accountGroup struct {
 }
 
 type accountBalances struct {
-	Name string
+	// Reconciled says when it was last reconciled, for each instrument when it has several; it
+	// is empty when it never was.
+	Reconciled string
+	Name       string
 	// Institution is the one that keeps the account, empty for cash and a wallet that I
 	// keep myself.
 	Institution string
@@ -180,11 +184,12 @@ func kindRank(kind string) int {
 
 // overviewAnswers is what the use cases answered, which the overview lays out.
 type overviewAnswers struct {
-	today    time.Time
-	preview  usecase.GetPreviewBalancesOutput
-	dealings []usecase.Dealing
-	plans    []usecase.InstalmentPlanSummary
-	drafts   usecase.GetDraftSummaryOutput
+	today      time.Time
+	preview    usecase.GetPreviewBalancesOutput
+	reconciled []usecase.ReconciledOn
+	dealings   []usecase.Dealing
+	plans      []usecase.InstalmentPlanSummary
+	drafts     usecase.GetDraftSummaryOutput
 	// spent is what was spent this month, and trend the months of the last year.
 	spent usecase.GetSpendingOutput
 	trend []usecase.MonthSpending
@@ -216,6 +221,10 @@ func (h *handlers) overview(r *http.Request) (webserver.Page, error) {
 	if err != nil {
 		return webserver.Page{}, fail(err)
 	}
+	reconciled, err := h.p.GetLastReconciled.GetLastReconciled(ctx)
+	if err != nil {
+		return webserver.Page{}, fail(err)
+	}
 	drafts, err := h.p.GetDraftSummary.GetDraftSummary(ctx, usecase.GetDraftSummaryInput{})
 	if err != nil {
 		return webserver.Page{}, fail(err)
@@ -241,7 +250,7 @@ func (h *handlers) overview(r *http.Request) (webserver.Page, error) {
 		Title: "總覽",
 		Nav:   navOverview,
 		Data: buildOverview(names, overviewAnswers{
-			today: today, preview: preview, dealings: dealings.Dealings, plans: plans.Plans, drafts: drafts,
+			today: today, preview: preview, reconciled: reconciled, dealings: dealings.Dealings, plans: plans.Plans, drafts: drafts,
 			spent: spent, trend: trend.Months, cards: cards,
 		}),
 	}, nil
@@ -268,7 +277,7 @@ func buildOverview(r *refs, a overviewAnswers) overviewView {
 		Href:      draftsHref,
 		AllDrafts: a.preview.DraftCount > 0 && !a.preview.HasConfirmed && v.Hero.Main != nil,
 	}
-	v.Groups, v.ZeroAccounts = accountGroups(r, a.preview)
+	v.Groups, v.ZeroAccounts = accountGroups(r, a.preview, a.reconciled)
 
 	for _, p := range a.plans {
 		next := "—"
@@ -365,7 +374,7 @@ func totalTilesOf(r *refs, totals []usecase.PreviewTotal) []totalTile {
 // accountGroups lists the accounts that hold something under the kind of account they are,
 // in the order of kindOrder and by name in each, as the catalog lists them. The accounts that
 // hold nothing are only named, those of them that are in use.
-func accountGroups(r *refs, preview usecase.GetPreviewBalancesOutput) ([]accountGroup, []linkView) {
+func accountGroups(r *refs, preview usecase.GetPreviewBalancesOutput, reconciled []usecase.ReconciledOn) ([]accountGroup, []linkView) {
 	byAccount := make(map[uuid.UUID][]usecase.PreviewBalance)
 	for _, b := range preview.Balances {
 		byAccount[b.AccountID] = append(byAccount[b.AccountID], b)
@@ -396,6 +405,7 @@ func accountGroups(r *refs, preview usecase.GetPreviewBalancesOutput) ([]account
 			Archived:    a.ArchivedAt != nil,
 			Href:        accountLink(a.ID),
 			Lines:       balanceLines(r, held),
+			Reconciled:  reconciledText(r, held, reconciled),
 		})
 	}
 
@@ -589,4 +599,24 @@ func (h *handlers) cardStatements(ctx context.Context, r *refs, today time.Time)
 		cards = append(cards, cardStatements{account: a, statements: out.Statements})
 	}
 	return cards, nil
+}
+
+// reconciledText says on which day the account was last reconciled, in the order of the
+// balances: with the code of the instrument when the account holds several, since each is
+// reconciled by itself.
+func reconciledText(r *refs, held []usecase.PreviewBalance, reconciled []usecase.ReconciledOn) string {
+	var parts []string
+	for _, b := range held {
+		for _, day := range reconciled {
+			if day.AccountID != b.AccountID || day.InstrumentID != b.InstrumentID {
+				continue
+			}
+			text := webserver.FormatDate(day.Day)
+			if len(held) > 1 {
+				text = r.code(b.InstrumentID) + " " + text
+			}
+			parts = append(parts, text)
+		}
+	}
+	return strings.Join(parts, "、")
 }

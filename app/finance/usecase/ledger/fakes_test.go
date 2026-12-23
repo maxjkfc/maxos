@@ -107,6 +107,8 @@ type fakeTransactions struct {
 	dealingsFor *uuid.UUID
 	dealingsDay time.Time
 	dealingRows []model.Dealing
+	// matched are the reconciliations that had no difference.
+	matched []model.MatchedBalance
 	// plansFor and plansDay are the account and the day InstalmentPlans was last
 	// asked for, and plansAsked how often it was asked; planRows is what it returns.
 	plansFor   *uuid.UUID
@@ -357,6 +359,24 @@ func (f *fakeTransactions) Flows(context.Context, time.Time) ([]model.Flow, erro
 }
 
 func (f *fakeTransactions) InvestmentPostings(context.Context, time.Time) ([]model.InvestmentPosting, error) {
+	return nil, f.readErr
+}
+
+func (f *fakeTransactions) InsertMatchedBalance(_ context.Context, m model.MatchedBalance) error {
+	f.matched = append(f.matched, m)
+	return nil
+}
+
+func (f *fakeTransactions) GetMatchedBalance(_ context.Context, key string) (model.MatchedBalance, error) {
+	for _, m := range f.matched {
+		if m.IdempotencyKey == key {
+			return m, nil
+		}
+	}
+	return model.MatchedBalance{}, model.ErrNotFound
+}
+
+func (f *fakeTransactions) LastReconciled(context.Context, time.Time) ([]model.ReconciledOn, error) {
 	return nil, f.readErr
 }
 

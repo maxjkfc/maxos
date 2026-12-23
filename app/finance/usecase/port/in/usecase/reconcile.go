@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"context"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
@@ -18,8 +19,9 @@ import (
 //   - for an instrument that is not a currency, an adjustment of the quantity,
 //     which is neither an expense nor an income.
 //
-// When there is no difference nothing is recorded. As with everything else, the
-// draft counts toward nothing until ConfirmTransactions confirms it.
+// When there is no difference no transaction is recorded, and that the account was reconciled
+// on the day is kept (see GetLastReconciled). As with everything else, the draft counts toward
+// nothing until ConfirmTransactions confirms it.
 //
 // What the ledger says is not known while drafts that touch the account in the
 // instrument, dated on or before the day, are waiting: Reconcile refuses with a
@@ -66,11 +68,26 @@ type ReconcileOutput struct {
 	// account holds less than the ledger says, positive when it holds more.
 	Difference decimal.Decimal
 	// Transaction is the draft that makes up for the difference, and is nil when
-	// there is none. A reconciliation without a difference is not stored.
+	// there is none.
 	Transaction *Transaction
 	// Duplicate is true when the idempotency key was already used: nothing was
 	// written, and Transaction is the one stored under the key, which may differ
 	// from what was asked this time. RecordedBalance and Difference are not worked
 	// out then.
 	Duplicate bool
+}
+
+// GetLastReconciled returns the last day, up to today, that each account was reconciled in each
+// instrument: the day its real balance was compared with the ledger, whether they differed or
+// not. A reconciliation whose difference is still a draft is not done, and does not count.
+type GetLastReconciled interface {
+	GetLastReconciled(ctx context.Context) ([]ReconciledOn, error)
+}
+
+// ReconciledOn is the last day that an account was reconciled in an instrument, as a date at
+// midnight UTC.
+type ReconciledOn struct {
+	AccountID    uuid.UUID
+	InstrumentID uuid.UUID
+	Day          time.Time
 }

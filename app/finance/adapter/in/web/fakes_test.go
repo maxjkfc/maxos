@@ -44,10 +44,11 @@ type fake struct {
 	parties      []catalogusecase.Party
 	tags         []catalogusecase.Tag
 
-	balances []usecase.PreviewBalance
-	dealings []usecase.Dealing
-	plans    []usecase.InstalmentPlanSummary
-	drafts   usecase.GetDraftSummaryOutput
+	balances   []usecase.PreviewBalance
+	dealings   []usecase.Dealing
+	reconciled []usecase.ReconciledOn
+	plans      []usecase.InstalmentPlanSummary
+	drafts     usecase.GetDraftSummaryOutput
 
 	// listed are the transactions ListTransactions returns, and listedIn what it was
 	// last asked.
@@ -249,6 +250,10 @@ func (f *fake) GetInvestments(context.Context) (usecase.GetInvestmentsOutput, er
 	return f.invested, f.call("GetInvestments")
 }
 
+func (f *fake) GetLastReconciled(context.Context) ([]usecase.ReconciledOn, error) {
+	return f.reconciled, f.call("GetLastReconciled")
+}
+
 func (f *fake) GetRewards(context.Context) (usecase.GetRewardsOutput, error) {
 	return f.rewards, f.call("GetRewards")
 }
@@ -291,6 +296,7 @@ func (f *fake) ports() Ports {
 		Clock:                 f,
 		GetPreviewBalances:    f,
 		GetDealings:           f,
+		GetLastReconciled:     f,
 		ListTransactions:      f,
 		GetTransaction:        f,
 		GetInstalmentPlan:     f,

@@ -18,21 +18,22 @@ type Deps struct {
 
 	Capture inboxusecase.Capture
 
-	Transactions     repo.TransactionRepo
-	RecordExpense    usecase.RecordExpense
-	RecordIncome     usecase.RecordIncome
-	RecordTransfer   usecase.RecordTransfer
-	RecordExchange   usecase.RecordExchange
-	RecordDealing    usecase.RecordDealing
-	RecordReward     usecase.RecordReward
-	GetTransaction   usecase.GetTransaction
-	ListTransactions usecase.ListTransactions
-	Confirm          usecase.ConfirmTransactions
-	Discard          usecase.DiscardDraft
-	Void             usecase.VoidTransaction
-	GetBalances      usecase.GetBalances
-	GetDealings      usecase.GetDealings
-	Reconcile        usecase.Reconcile
+	Transactions      repo.TransactionRepo
+	RecordExpense     usecase.RecordExpense
+	RecordIncome      usecase.RecordIncome
+	RecordTransfer    usecase.RecordTransfer
+	RecordExchange    usecase.RecordExchange
+	RecordDealing     usecase.RecordDealing
+	RecordReward      usecase.RecordReward
+	GetTransaction    usecase.GetTransaction
+	ListTransactions  usecase.ListTransactions
+	Confirm           usecase.ConfirmTransactions
+	Discard           usecase.DiscardDraft
+	Void              usecase.VoidTransaction
+	GetBalances       usecase.GetBalances
+	GetDealings       usecase.GetDealings
+	Reconcile         usecase.Reconcile
+	GetLastReconciled usecase.GetLastReconciled
 
 	GetAreaBudgets      usecase.GetAreaBudgets
 	GetProjectBudgets   usecase.GetProjectBudgets

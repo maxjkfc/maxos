@@ -300,7 +300,7 @@ func TestThePagesShowTheLedgerThroughTheRealWiring(t *testing.T) {
 		// an account is at under its name, and none under the cash, which is at none.
 		kinds := []string{`<h3 class="group-name">銀行戶頭 `, `<h3 class="group-name">信用卡 `, `<h3 class="group-name">現金 `}
 		wantIn("the groups", body, kinds...)
-		wantIn("the institution", body, `>好銀行活期</a><span class="line muted small">好銀行</span></th>`, `>現金</a></th>`)
+		wantIn("the institution", body, `>好銀行活期</a><span class="line muted small">好銀行</span><span class="line muted small">還沒對過帳</span></th>`, `>現金</a><span class="line muted small">還沒對過帳</span></th>`)
 		at := -1
 		for _, kind := range kinds {
 			i := strings.Index(body, kind)

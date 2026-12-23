@@ -42,6 +42,7 @@ type financeWebPorts struct {
 
 	GetPreviewBalances    usecase.GetPreviewBalances
 	GetDealings           usecase.GetDealings
+	GetLastReconciled     usecase.GetLastReconciled
 	ListTransactions      usecase.ListTransactions
 	GetTransaction        usecase.GetTransaction
 	GetInstalmentPlan     usecase.GetInstalmentPlan
@@ -74,6 +75,7 @@ func newFinanceWebRegistrar(p financeWebPorts) webserver.Registrar {
 		Clock:                 p.Clock,
 		GetPreviewBalances:    p.GetPreviewBalances,
 		GetDealings:           p.GetDealings,
+		GetLastReconciled:     p.GetLastReconciled,
 		ListTransactions:      p.ListTransactions,
 		GetTransaction:        p.GetTransaction,
 		GetInstalmentPlan:     p.GetInstalmentPlan,
