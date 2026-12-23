@@ -79,6 +79,10 @@ WITH gone AS (
 )
 SELECT count(*) FROM gone;
 
+-- name: LockInboxItem :exec
+-- An advisory lock, let go at the end of the database transaction.
+SELECT pg_advisory_xact_lock(hashtextextended('fin_inbox_item:' || @inbox_item_id::uuid, 0));
+
 -- name: IsInboxItemDiscarded :one
 SELECT EXISTS (SELECT 1 FROM fin_discarded_inbox_item WHERE inbox_item_id = $1);
 

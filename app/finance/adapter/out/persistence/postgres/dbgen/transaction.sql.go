@@ -944,6 +944,16 @@ func (q *Queries) ListTransactionTags(ctx context.Context, transactionIds []uuid
 	return items, nil
 }
 
+const lockInboxItem = `-- name: LockInboxItem :exec
+SELECT pg_advisory_xact_lock(hashtextextended('fin_inbox_item:' || $1::uuid, 0))
+`
+
+// An advisory lock, let go at the end of the database transaction.
+func (q *Queries) LockInboxItem(ctx context.Context, inboxItemID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, lockInboxItem, inboxItemID)
+	return err
+}
+
 const setTransactionPostedOn = `-- name: SetTransactionPostedOn :one
 UPDATE fin_transaction SET posted_on = $1 WHERE id = $2 RETURNING id, kind, status, occurred_on, occurred_at, description, merchant, project_id, area_id, idempotency_key, created_at, confirmed_at, voided_at, plan_id, plan_seq, posted_on, inbox_item_id
 `

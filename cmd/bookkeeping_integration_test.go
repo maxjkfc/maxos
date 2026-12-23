@@ -278,7 +278,7 @@ func TestAnExpenseInAnotherCurrencyGetsTheRateOfItsDay(t *testing.T) {
 
 	// Too little to be an amount in TWD.
 	b.rates.rate = financerate.Rate{Value: dec("0.0018"), On: day}
-	b.refused("record_expense", usd(map[string]any{"lines": []map[string]any{{"category": "午餐", "amount": "2"}}}), "worth less than the ledger can hold")
+	b.refused("record_expense", usd(map[string]any{"currency": "USDT", "lines": []map[string]any{{"category": "午餐", "amount": "2"}}}), "2 USDT is worth less than the ledger can hold")
 
 	// A repeated call needs no rate.
 	b.rates.err = errors.New("connection refused")
@@ -347,7 +347,7 @@ func TestAKeyStandsForOneExpense(t *testing.T) {
 
 	// With other words it is another expense, whichever tool used the key first.
 	args["original_text"] = "晚餐 500"
-	b.refused("record_expense", args, "another original text", "new idempotency_key")
+	b.refused("record_expense", args, "another original text", "list_drafts", "new idempotency_key")
 	var note captured
 	b.ok("capture", map[string]any{"text": "早餐 50", "idempotency_key": "shared-key-1"}, &note)
 	b.refused("record_expense", expense(map[string]any{"idempotency_key": "shared-key-1"}), "another original text")
@@ -390,6 +390,52 @@ func TestCallsAtTheSameTimeWithOneKeyRecordOneExpense(t *testing.T) {
 	}
 	if n := b.count(`SELECT count(*) FROM fin_transaction`); n != 1 || created != 1 {
 		t.Errorf("%d transactions, %d calls that say they made one; want 1 and 1", n, created)
+	}
+}
+
+// TestACallUnderWayDoesNotBringADiscardedDraftBack holds the lock that a call which is
+// recording the expense holds, and has the draft of that call discarded, while a repeat
+// of it waits.
+func TestACallUnderWayDoesNotBringADiscardedDraftBack(t *testing.T) {
+	b := newBooks(t)
+	ctx := context.Background()
+	args := expense(map[string]any{"date": "昨天"})
+	b.refused("record_expense", args) // leaves the inbox item, and no more
+	args["date"] = "2026-11-14"
+	var item uuid.UUID
+	if err := b.pool.QueryRow(ctx, `SELECT id FROM inbox_item`).Scan(&item); err != nil {
+		t.Fatal(err)
+	}
+
+	other := made(b.pool.Begin(ctx))
+	defer func() { _ = other.Rollback(ctx) }()
+	if _, err := other.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('fin_inbox_item:' || $1::uuid, 0))`, item); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan *mcp.CallToolResult, 1)
+	go func() {
+		res, _ := b.session.CallTool(ctx, &mcp.CallToolParams{Name: "record_expense", Arguments: args})
+		done <- res
+	}()
+	waiting := `SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted
+		AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`
+	for deadline := time.Now().Add(10 * time.Second); b.count(waiting) == 0; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the repeat does not wait for the call that is under way")
+		}
+	}
+	if _, err := other.Exec(ctx, `INSERT INTO fin_discarded_inbox_item (inbox_item_id) VALUES ($1)`, item); err != nil {
+		t.Fatal(err)
+	}
+	if err := other.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	if res := <-done; res == nil || !res.IsError || !strings.Contains(toolText(res), "then discarded") {
+		t.Errorf("the repeat gave %+v, want it refused", res)
+	}
+	if d := b.drafts(); len(d) != 0 {
+		t.Errorf("the discarded draft is back: %+v", d)
 	}
 }
 

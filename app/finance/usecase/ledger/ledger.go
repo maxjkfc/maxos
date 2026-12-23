@@ -134,6 +134,13 @@ func (s *Service) recordAll(
 
 	var out usecase.RecordOutput
 	err = s.tx.WithinTx(ctx, func(ctx context.Context) error {
+		// Held to the end, so that no other call records from the item, and has that
+		// discarded, between the look-ups below and the insert.
+		if d.InboxItemID != nil {
+			if err := s.transactions.LockInboxItem(ctx, *d.InboxItemID); err != nil {
+				return fmt.Errorf("lock the inbox item: %w", err)
+			}
+		}
 		existing, found, err := s.recordedUnder(ctx, key)
 		if err != nil {
 			return err

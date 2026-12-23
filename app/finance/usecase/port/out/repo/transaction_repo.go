@@ -147,6 +147,9 @@ type TransactionRepo interface {
 	// delete the periods first. The inbox item of the transaction, when it has one, is
 	// remembered for InboxItemDiscarded.
 	Delete(ctx context.Context, id uuid.UUID) error
+	// LockInboxItem makes any other call for the same inbox item wait until the
+	// database transaction ends, which it must be called in.
+	LockInboxItem(ctx context.Context, itemID uuid.UUID) error
 	// InboxItemDiscarded reports whether a transaction that was recorded from the inbox
 	// item has been deleted.
 	InboxItemDiscarded(ctx context.Context, itemID uuid.UUID) (bool, error)

@@ -182,7 +182,8 @@ func (s *Service) fillBaseAmounts(ctx context.Context, dir *directory, in *useca
 	if today := model.DateOf(s.d.Clock.Now()); day.After(today) {
 		day = today
 	}
-	currency := nameOf(in.InstrumentID, dir.instruments)
+	paidIn := nameOf(in.InstrumentID, dir.instruments)
+	currency := paidIn // whose rate it takes
 	if currency == "USDT" {
 		// The central bank has no rate of it, and the import takes it for a dollar too.
 		currency = "USD"
@@ -202,7 +203,7 @@ func (s *Service) fillBaseAmounts(ctx context.Context, dir *directory, in *useca
 		}
 		base := l.Amount.Mul(r.Value).Round(decimals)
 		if l.Amount.IsPositive() && base.IsZero() {
-			return nil, fmt.Errorf("line %d: %w: %s %s is worth less than the ledger can hold", i+1, model.ErrBaseAmountNotPositive, l.Amount, currency)
+			return nil, fmt.Errorf("line %d: %w: %s %s is worth less than the ledger can hold", i+1, model.ErrBaseAmountNotPositive, l.Amount, paidIn)
 		}
 		in.Lines[i].BaseAmount = &base
 	}

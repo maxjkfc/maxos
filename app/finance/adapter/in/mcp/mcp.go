@@ -165,7 +165,9 @@ func explain(err error, outcome string) error {
 		reference *catalogusecase.ReferenceError
 	)
 	switch {
-	case errors.Is(err, model.ErrDiscarded), errors.Is(err, model.ErrWordsDiffer):
+	case errors.Is(err, model.ErrWordsDiffer):
+		return fmt.Errorf("refused: %w, and may have recorded an expense then. To retry the same expense, call again with exactly the original_text of the first call, or look for its draft in list_drafts. Only for another expense use a new idempotency_key", err)
+	case errors.Is(err, model.ErrDiscarded):
 		return fmt.Errorf("refused: %w. %s. If the owner wants this expense recorded, call again with a new idempotency_key", err, outcome)
 	case errors.As(err, &name):
 		return fmt.Errorf("%w. %s. Use a name exactly as bookkeeping_context gives it, or ask the owner, and call again with the same idempotency_key and original_text", err, outcome)

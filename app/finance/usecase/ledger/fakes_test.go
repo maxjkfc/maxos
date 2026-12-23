@@ -265,7 +265,8 @@ func (f *fakeTransactions) Delete(ctx context.Context, id uuid.UUID) error {
 	return nil
 }
 
-// InboxItemDiscarded: no test here records from an inbox item.
+// LockInboxItem and InboxItemDiscarded: no test here records from an inbox item.
+func (f *fakeTransactions) LockInboxItem(context.Context, uuid.UUID) error { return nil }
 func (f *fakeTransactions) InboxItemDiscarded(context.Context, uuid.UUID) (bool, error) {
 	return false, nil
 }

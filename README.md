@@ -4,7 +4,7 @@ Go + PostgreSQL + MCP server, exposed through a Cloudflare Tunnel and protected 
 
 MCP tools: `capture` and `inbox_recent` for raw notes, and for bookkeeping `bookkeeping_context`, `record_expense`, `list_drafts`, `confirm_drafts` and `discard_draft`. An expense is always a draft until the owner confirms it. Design: [docs/design/m3-mcp-tools.md](docs/design/m3-mcp-tools.md).
 
-An expense in another currency that comes without its amount in TWD gets it from the central bank's rate of the day, or of the last day before it that has one, read from `api.frankfurter.dev`; the request carries only a currency and a date.
+An expense in another currency that comes without its amount in TWD gets it from the central bank's rate of the day, or of the last day before it that has one, read from `api.frankfurter.dev`; the request carries only a currency and a date. The rules for days without a rate and days to come are in the design.
 
 To try the tools without touching the real ledger, run `make trial-db` (a copy called `maxos_trial`) and set `MAXOS_DB_NAME=maxos_trial` in `.env` for the compose service. The web pages then show the trial data too.
 
