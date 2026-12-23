@@ -47,6 +47,10 @@ type Ports struct {
 	NetWorth    usecase.GetNetWorth
 	Investments usecase.GetInvestments
 	Review      usecase.GetMonthlyReview
+
+	Compare      usecase.CompareStatement
+	PostingDates usecase.SetPostingDates
+
 	// Now is the time in the timezone of the owner.
 	Now func() time.Time
 }
@@ -78,6 +82,8 @@ func NewRegistrar(p Ports) mcpserver.Registrar {
 		addNetWorthTool(s, p.NetWorth)
 		addInvestmentsTool(s, p.Investments)
 		addReviewTool(s, p.Review, p.Now)
+		addCompareStatementTool(s, p.Compare)
+		addPostingDatesTool(s, p.PostingDates)
 	}
 }
 
@@ -201,6 +207,7 @@ var refusals = []error{
 	model.ErrParentAndChildAllocated, model.ErrAllocationsExceedBudget, model.ErrDateRangeRequired,
 	usecase.ErrPeriodReversed, usecase.ErrOutsidePeriod, usecase.ErrNotAnInvestment, model.ErrIsCurrency,
 	model.ErrInvalidTradeDirection, model.ErrNetWorthMonths, model.ErrCodeEmpty, model.ErrCodeHasSpace, model.ErrNameEmpty,
+	model.ErrNoCardPosting, model.ErrPostedBeforeOccurred, model.ErrTransactionVoid, usecase.ErrStatementUnusable,
 }
 
 const (

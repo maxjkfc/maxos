@@ -207,7 +207,11 @@ type bookkeepingPorts struct {
 	NetWorth    financeusecase.GetNetWorth
 	Investments financeusecase.GetInvestments
 	Review      financeusecase.GetMonthlyReview
-	Clock       financeclock.Clock
+
+	Compare      financeusecase.CompareStatement
+	PostingDates financeusecase.SetPostingDates
+
+	Clock financeclock.Clock
 }
 
 func newBookkeepingRegistrar(p bookkeepingPorts) mcpserver.Registrar {
@@ -217,6 +221,7 @@ func newBookkeepingRegistrar(p bookkeepingPorts) mcpserver.Registrar {
 		Find: p.Find, Void: p.Void, Reconcile: p.Reconcile, Balances: p.Balances, Dealings: p.Dealings,
 		Budgets: p.Budgets, AreaBudget: p.AreaBudget, ProjectBudget: p.ProjectBudget, Project: p.Project,
 		Trade: p.Trade, Instrument: p.Instrument, NetWorth: p.NetWorth, Investments: p.Investments, Review: p.Review, Now: p.Clock.Now,
+		Compare: p.Compare, PostingDates: p.PostingDates,
 	})
 }
 
