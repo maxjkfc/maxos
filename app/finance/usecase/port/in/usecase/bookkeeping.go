@@ -77,8 +77,10 @@ type NamedTransaction struct {
 	Status string
 	// Noted is whether it was noted, so that it can be confirmed, discarded and voided
 	// here.
-	Noted       bool
-	OccurredOn  time.Time
+	Noted      bool
+	OccurredOn time.Time
+	// PostedOn is the posting date; nil when it has none.
+	PostedOn    *time.Time
 	Description string
 	Merchant    string
 	// Project and Area are empty when it has none.

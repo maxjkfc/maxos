@@ -35,6 +35,7 @@ type Deps struct {
 	GetDealings       usecase.GetDealings
 	Reconcile         usecase.Reconcile
 	GetLastReconciled usecase.GetLastReconciled
+	SetPostingDate    usecase.SetPostingDate
 
 	GetAreaBudgets      usecase.GetAreaBudgets
 	GetProjectBudgets   usecase.GetProjectBudgets
@@ -75,6 +76,8 @@ func Module() fx.Option {
 		fx.As(new(usecase.VoidNotedTransaction)),
 		fx.As(new(usecase.FindTransactions)),
 		fx.As(new(usecase.NoteReconciliation)),
+		fx.As(new(usecase.CompareStatement)),
+		fx.As(new(usecase.SetPostingDates)),
 		fx.As(new(usecase.GetNamedBalances)),
 		fx.As(new(usecase.GetNamedDealings)),
 		fx.As(new(usecase.GetNamedBudgets)),

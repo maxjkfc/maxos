@@ -47,6 +47,10 @@ type Ports struct {
 	NetWorth    usecase.GetNetWorth
 	Investments usecase.GetInvestments
 	Review      usecase.GetMonthlyReview
+
+	Compare      usecase.CompareStatement
+	PostingDates usecase.SetPostingDates
+
 	// Now is the time in the timezone of the owner.
 	Now func() time.Time
 }
@@ -78,6 +82,8 @@ func NewRegistrar(p Ports) mcpserver.Registrar {
 		addNetWorthTool(s, p.NetWorth)
 		addInvestmentsTool(s, p.Investments)
 		addReviewTool(s, p.Review, p.Now)
+		addCompareStatementTool(s, p.Compare)
+		addPostingDatesTool(s, p.PostingDates)
 	}
 }
 
@@ -85,9 +91,10 @@ func NewRegistrar(p Ports) mcpserver.Registrar {
 type transaction struct {
 	ID          string    `json:"id" jsonschema:"Id of the transaction, for confirm_drafts, discard_draft and void_transaction."`
 	Status      string    `json:"status" jsonschema:"draft until the owner confirms it, then confirmed; void once it is taken back."`
-	ByTools     bool      `json:"recorded_by_tools" jsonschema:"False for one of an import, which these tools can show and not change."`
+	ByTools     bool      `json:"recorded_by_tools" jsonschema:"False for one of an import, which these tools can show and, but for its posting date, not change."`
 	Kind        string    `json:"kind"`
 	Date        string    `json:"date" jsonschema:"The day it happened, YYYY-MM-DD."`
+	PostedOn    string    `json:"posted_on,omitempty" jsonschema:"The day the bank put it on the statement of the card, when it is set."`
 	Description string    `json:"description,omitempty"`
 	Merchant    string    `json:"merchant,omitempty"`
 	Project     string    `json:"project,omitempty"`
@@ -113,6 +120,7 @@ func toTransaction(t usecase.NamedTransaction) transaction {
 		ByTools:     t.Noted,
 		Kind:        t.Kind,
 		Date:        t.OccurredOn.Format(time.DateOnly),
+		PostedOn:    optionalDay(t.PostedOn),
 		Description: t.Description,
 		Merchant:    t.Merchant,
 		Project:     t.Project,
@@ -201,6 +209,7 @@ var refusals = []error{
 	model.ErrParentAndChildAllocated, model.ErrAllocationsExceedBudget, model.ErrDateRangeRequired,
 	usecase.ErrPeriodReversed, usecase.ErrOutsidePeriod, usecase.ErrNotAnInvestment, model.ErrIsCurrency,
 	model.ErrInvalidTradeDirection, model.ErrNetWorthMonths, model.ErrCodeEmpty, model.ErrCodeHasSpace, model.ErrNameEmpty,
+	model.ErrNoCardPosting, model.ErrPostedBeforeOccurred, model.ErrTransactionVoid, usecase.ErrStatementUnusable,
 }
 
 const (

@@ -278,7 +278,7 @@ port/in：標的、機構、帳戶、類別的建立、封存、列出、查詢�
 
 ### 信用卡帳單（M1d，`app/finance`）
 
-**帳單**（Statement）是信用卡在兩個結帳日之間記了什麼、期末欠多少。它由交易算出來，讀的時候才算，不存：所以不會與帳本不一致，也沒有「重新產生帳單」這回事。`account` 的 `Service` 多一個 `SetAccountStatementDays`；`ledger` 的 `Service` 多 `SetPostingDate`、`GetCardStatement`、`ListCardStatements`，`RecordExpense` 多一個選填的 `PostedOn`。日子的算術在 `domain/model/statement.go`，入帳日的規則在 `domain/model/posted_on.go`，帳單的讀取在 `TransactionRepo.StatementFigures` 與 `Statement`，都沒有 MCP 工具（M3）。
+**帳單**（Statement）是信用卡在兩個結帳日之間記了什麼、期末欠多少。它由交易算出來，讀的時候才算，不存：所以不會與帳本不一致，也沒有「重新產生帳單」這回事。`account` 的 `Service` 多一個 `SetAccountStatementDays`；`ledger` 的 `Service` 多 `SetPostingDate`、`GetCardStatement`、`ListCardStatements`，`RecordExpense` 多一個選填的 `PostedOn`。日子的算術在 `domain/model/statement.go`，入帳日的規則在 `domain/model/posted_on.go`，帳單的讀取在 `TransactionRepo.StatementFigures` 與 `Statement`。入帳日的 MCP 工具是 `set_posting_dates`，見 `m3-mcp-tools.md` 的「帳單核對」。
 
 **帳戶的結帳日與繳款日**
 
