@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/maxjkfc/maxos/app/inbox/adapter/out/persistence/postgres"
 	"github.com/maxjkfc/maxos/app/inbox/domain/model"
@@ -103,9 +104,19 @@ func TestInsertCannotStoreNUL(t *testing.T) {
 	inKey := note(t, "key-00000002", "hello")
 	inKey.IdempotencyKey = "key-\x0000000002"
 
-	for name, item := range map[string]model.InboxItem{"text": inText, "key": inKey} {
-		if _, err := r.Insert(ctx, item); err == nil || errors.Is(err, repo.ErrDuplicateKey) {
-			t.Errorf("NUL in the %s: err = %v, want the database to refuse it", name, err)
+	tests := []struct {
+		name string
+		item model.InboxItem
+		code string // SQLSTATE
+	}{
+		{name: "text", item: inText, code: "22P05"}, // untranslatable_character
+		{name: "key", item: inKey, code: "22021"},   // character_not_in_repertoire
+	}
+	for _, tt := range tests {
+		_, err := r.Insert(ctx, tt.item)
+		var pgErr *pgconn.PgError
+		if !errors.As(err, &pgErr) || pgErr.Code != tt.code {
+			t.Errorf("NUL in the %s: err = %v, want SQLSTATE %s", tt.name, err, tt.code)
 		}
 	}
 }
