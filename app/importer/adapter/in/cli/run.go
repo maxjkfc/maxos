@@ -120,7 +120,7 @@ func writeUnaccounted(w *strings.Builder, out usecase.ApplyOutput) {
 		writeOrphans(w, out.Removed)
 	}
 	if len(out.Orphans) > 0 {
-		fmt.Fprintf(w, "匯出裡沒有對應的列、但已確認的交易 %d 筆（列被改過、刪掉、現在被略過，或 MOZE 的餘額調整改對到別的帳戶）；不會動它們：\n", len(out.Orphans))
+		fmt.Fprintf(w, "匯出裡沒有對應的列、但已確認的交易 %d 筆（列被改過、刪掉、現在被略過，或 MOZE 的餘額調整改了對照或匯率）；不會動它們：\n", len(out.Orphans))
 		writeOrphans(w, out.Orphans)
 		fmt.Fprintln(w, "  把它們作廢（執行 void），再執行 apply 與 confirm。")
 	}
@@ -453,7 +453,7 @@ func Refusal(w io.Writer, err error) error {
 		out = fmt.Errorf("這份匯出從 %s 開始，帳本裡的匯入從 %s 開始，什麼都沒有動",
 			later.From.Format(time.DateOnly), later.LedgerFrom.Format(time.DateOnly))
 	case errors.As(err, &older):
-		return fmt.Errorf("這份匯出只到 %s，帳本裡還有 %d 筆之後的匯入（到 %s）：它比帳本舊，沒有的列可能是後來才補記的，什麼都沒有動。請重新匯出再執行",
+		return fmt.Errorf("這份匯出只到 %s，帳本裡還有 %d 筆之後的匯入（到 %s）：它比帳本舊，沒有的列可能是後來才補記的，什麼都沒有動。請重新匯出再執行；如果這已經是最新的匯出，是你在 MOZE 刪掉或改了最後面的列，加上 --after-export 先處理那幾筆",
 			older.Last.Format(time.DateOnly), older.Count, older.LedgerLast.Format(time.DateOnly))
 	case errors.As(err, &count):
 		return fmt.Errorf("現在要作廢的是 %d 筆，不是 %d 筆，什麼都沒有動。先不加 --yes 執行，看過再作廢", count.Found, count.Expected)
@@ -473,7 +473,7 @@ func Refusal(w io.Writer, err error) error {
 		fmt.Fprintln(&b, "把它們作廢（執行 void），執行 apply 依現在的對照重記，再確認。")
 		out = fmt.Errorf("有 %d 筆已確認的交易與對照不同，什麼都沒有確認", len(stale.Units))
 	case errors.As(err, &orphan):
-		fmt.Fprintf(&b, "不能確認 %s：匯出裡沒有對應的列、但已確認的交易 %d 筆（列被改過、刪掉、現在被略過，或 MOZE 的餘額調整改對到別的帳戶）：\n", orphan.Month, len(orphan.Orphans))
+		fmt.Fprintf(&b, "不能確認 %s：匯出裡沒有對應的列、但已確認的交易 %d 筆（列被改過、刪掉、現在被略過，或 MOZE 的餘額調整改了對照或匯率）：\n", orphan.Month, len(orphan.Orphans))
 		writeOrphans(&b, orphan.Orphans)
 		fmt.Fprintln(&b, "把它們作廢（執行 void），執行 apply 依現在的對照重記，再確認。")
 		out = fmt.Errorf("有 %d 筆已確認的交易在匯出裡找不到對應的列，什麼都沒有確認", len(orphan.Orphans))

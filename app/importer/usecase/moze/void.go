@@ -30,6 +30,13 @@ func (a *Importer) Void(ctx context.Context, in usecase.VoidInput) (usecase.Void
 		// Before anything else: of what an old export does not have, it does not say
 		// whether it is wrong or came later.
 		if after := st.after(plan); len(after) > 0 {
+			if in.AfterExport {
+				if err := errors.Join(st.readAccounts(ctx, a), st.readInstruments(ctx, a)); err != nil {
+					return out, err
+				}
+				out.After = st.viewsOf(after)
+				return out, a.takeBack(ctx, st, in, slices.Clone(out.After), &out)
+			}
 			return out, &usecase.OlderExportError{Last: out.Last, LedgerLast: after[len(after)-1].OccurredOn, Count: len(after)}
 		}
 	}

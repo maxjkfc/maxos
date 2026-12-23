@@ -262,6 +262,11 @@ func (st *state) adjustment(adj model.Adjustment) (t finance.Transaction, ok boo
 
 // makes tells whether the transaction is the reconciliation that the adjustment says.
 func (st *state) makes(t finance.Transaction, adj model.Adjustment) bool {
+	for _, p := range t.Postings {
+		if p.AccountID == nil && p.BaseAmount != nil && adj.Base != nil && !p.BaseAmount.Abs().Equal(adj.Base.Abs()) {
+			return false // the rate of the day is another now
+		}
+	}
 	o := st.firstAccount(t)
 	return o.Account == adj.Account && o.Instrument == adj.Instrument && o.Amount.Equal(adj.Amount)
 }

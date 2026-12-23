@@ -21,12 +21,16 @@ func RenderVoid(w io.Writer, out usecase.VoidOutput) error {
 		writeStale(&b, out.Stale)
 	}
 	if len(out.Orphans) > 0 {
-		fmt.Fprintf(&b, "匯出裡沒有對應的列、但已確認的交易 %d 筆（列被改過、刪掉、現在被略過，或 MOZE 的餘額調整改對到別的帳戶）：\n", len(out.Orphans))
+		fmt.Fprintf(&b, "匯出裡沒有對應的列、但已確認的交易 %d 筆（列被改過、刪掉、現在被略過，或 MOZE 的餘額調整改了對照或匯率）：\n", len(out.Orphans))
 		writeOrphans(&b, out.Orphans)
 	}
 	if len(out.Before) > 0 {
 		fmt.Fprintf(&b, "日期早於這份匯出第一列的交易 %d 筆：\n", len(out.Before))
 		writeTransactions(&b, out.Before, "  ", true)
+	}
+	if len(out.After) > 0 {
+		fmt.Fprintf(&b, "日期晚於這份匯出最後一列的交易 %d 筆：\n", len(out.After))
+		writeTransactions(&b, out.After, "  ", true)
 	}
 	switch done := out.Voided + out.Discarded; {
 	case out.Found == 0:

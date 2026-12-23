@@ -262,7 +262,7 @@ func TestWhatTheCommandsPrintIsInChinese(t *testing.T) {
 		},
 		"void": func() error {
 			return cli.RenderVoid(&b, usecase.VoidOutput{Warnings: warnings, Stale: stale, Orphans: []usecase.Orphan{counting},
-				Before: []usecase.Orphan{waiting}, Found: 3, Voided: 1, Discarded: 1})
+				Before: []usecase.Orphan{waiting}, After: []usecase.Orphan{waiting}, Found: 4, Voided: 1, Discarded: 1})
 		},
 		"warnings": func() error { return cli.RenderWarnings(&b, warnings) },
 	} {

@@ -233,6 +233,7 @@ func TestVoidOfAnAccountThatIsMappedToAnotherTakesItsReconciliationsTooOnARealDa
 func TestVoidRefusesAnExportOlderThanTheLedgerOnARealDatabase(t *testing.T) {
 	e, l := applied(t)
 	e.must("confirm", "--month", "2026-01")
+	e.must("confirm", "--month", "2026-02")
 	before := e.statuses(l)
 	// An export made at the end of January, before the row of 40 was added to it.
 	e.editExport(func(rows [][]string) [][]string {
@@ -248,6 +249,43 @@ func TestVoidRefusesAnExportOlderThanTheLedgerOnARealDatabase(t *testing.T) {
 	if got := e.statuses(l); got["void"] != 0 || got["confirmed"] != before["confirmed"] {
 		t.Errorf("the refused void changed the ledger: %v, was %v", got, before)
 	}
+
+	// The user says that it is the newest one: what is after it goes, except the opening
+	// balances, which are of accounts and not of days; and then void does what it does.
+	if out := e.must("void", "--after-export"); !strings.Contains(out, "日期晚於這份匯出最後一列的交易") || strings.Contains(out, "Fake Cash TWD -40") {
+		t.Errorf("void --after-export printed:\n%s", out)
+	}
+	e.voidAll("--after-export")
+	openings := 0
+	for _, tx := range e.transactions(l) {
+		later := tx.OccurredOn.Format("2006-01-02") > "2026-01-27"
+		if tx.Kind == "opening" && later {
+			openings++
+		}
+		if gone := tx.Status == "void"; gone != (later && tx.Kind != "opening") {
+			t.Errorf("%s of %s is %s", tx.Kind, tx.OccurredOn.Format("2006-01-02"), tx.Status)
+		}
+	}
+	if openings == 0 {
+		t.Error("the opening balances after the export are gone")
+	}
+	if out := e.voidAll(); !strings.Contains(out, "已作廢 1 筆。") {
+		t.Errorf("void printed:\n%s", out)
+	}
+	e.settle()
+}
+
+func TestVoidOfAReconciliationAtAnotherRateOnARealDatabase(t *testing.T) {
+	e, _ := applied(t)
+	e.settle()
+	if err := os.WriteFile(filepath.Join(e.dir, "rates.csv"), []byte(strings.Replace(mozeRates, "USD,30", "USD,31", 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out := e.must("void"); !strings.Contains(out, "對帳 Fake Bank USD USD -2.5") {
+		t.Errorf("void does not list the reconciliation:\n%s", out)
+	}
+	e.voidAll()
+	e.settle()
 }
 
 func TestVoidLeavesTheDraftsThatHaveNoRowToApplyOnARealDatabase(t *testing.T) {

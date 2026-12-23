@@ -18,8 +18,8 @@ import (
 // It refuses an export that begins after the import in the ledger does (a
 // *LaterStartError) unless BeforeExport is set, and a plan or a mapping that is not ready
 // (a *BlockedError), as Apply does. It also refuses an export that ends before the import
-// in the ledger does (an *OlderExportError), which Apply takes: rows that were added or
-// edited since it was made look like rows that are gone.
+// in the ledger does (an *OlderExportError) unless AfterExport is set, though Apply takes
+// it: rows that were added or edited since it was made look like rows that are gone.
 type Void interface {
 	Void(ctx context.Context, in VoidInput) (VoidOutput, error)
 }
@@ -37,6 +37,11 @@ type VoidInput struct {
 	// in Before is what is taken back, and only that. It is ignored for an export that
 	// does not begin later.
 	BeforeExport bool
+	// AfterExport is the user's word that the export is the newest one, and that the rows
+	// after its last day were deleted in MOZE, or moved to an earlier one: then what the
+	// ledger has after that day is what is taken back, and only that. It is ignored for an
+	// export that the ledger has nothing after.
+	AfterExport bool
 }
 
 // VoidOutput says what was found, and what was done. A call that fails has done what
@@ -47,11 +52,12 @@ type VoidOutput struct {
 	// Export is the path of the export, and First and Last the days of its rows.
 	Export      string
 	First, Last time.Time
-	// Stale, Orphans and Before are what is to be taken back, by why: see StaleUnit,
-	// Orphan and LaterStart. Orphans are confirmed ones only.
+	// Stale, Orphans, Before and After are what is to be taken back, by why: see StaleUnit,
+	// Orphan, LaterStart and AfterExport. Orphans are confirmed ones only.
 	Stale   []StaleUnit
 	Orphans []Orphan
 	Before  []Orphan
+	After   []Orphan
 	// Found is how many transactions they are; Voided and Discarded are how many
 	// confirmed ones were voided and drafts discarded.
 	Found     int
