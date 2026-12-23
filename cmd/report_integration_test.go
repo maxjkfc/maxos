@@ -41,6 +41,23 @@ func TestAMonthIsComparedWithTheSameDaysOfTheOnesBeforeThroughTheRealUseCases(t 
 	w.spend(last, &w.home, nil, w.cash, w.fun, "70")
 
 	out, lines := compare(nov)
+	// The budget of the area is compared with what the area spent itself, against 14 of 30 days.
+	for amount, ahead := range map[string]bool{"200": true, "250": false} {
+		w.setArea(w.home, nov, amount)
+		w.setArea(w.work, nov, "60") // only a project spent in it
+		got, err := w.GetAreaBudgets.GetAreaBudgets(context.Background(), usecase.GetAreaBudgetsInput{Month: nov})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.DaysBegun != 14 || got.Days != 30 || len(got.Areas) != 2 {
+			t.Fatalf("budgets %+v, want 14 of 30 days and two areas", got)
+		}
+		for _, a := range got.Areas {
+			if want := ahead && a.AreaID == w.home; a.Ahead != want {
+				t.Errorf("%s with %s: ahead = %v, want %v", w.names[a.AreaID], a.Budget, a.Ahead, want)
+			}
+		}
+	}
 	if want := []string{"total 150, 230 (-80), 70 (80)", "Food 150, 200 (-50), 0 (150)", "Rent 0, 30 (-30), 0 (0)", "Fun 0, 0 (0), 70 (-70)"}; !slices.Equal(lines, want) {
 		t.Errorf("November:\n%q\nwant\n%q", lines, want)
 	}
@@ -57,13 +74,16 @@ func TestAMonthIsComparedWithTheSameDaysOfTheOnesBeforeThroughTheRealUseCases(t 
 
 func TestRewardsAreAddedUpByYearAndAccountThroughTheRealUseCases(t *testing.T) {
 	w := newSpendingWorld(t)
-	reward := func(on time.Time, account, instrument uuid.UUID, amount, base string) usecase.Transaction {
+	reward := func(on time.Time, account, instrument uuid.UUID, amount, base string, feeFrom ...uuid.UUID) usecase.Transaction {
 		t.Helper()
 		d := w.details(w.key())
 		d.OccurredOn = on
 		in := usecase.RecordRewardInput{RecordDetails: d, AccountID: account, InstrumentID: instrument, Amount: dec(amount)}
 		if base != "" {
 			in.BaseAmount = new(dec(base))
+		}
+		for _, from := range feeFrom {
+			in.Fees = append(in.Fees, usecase.Fee{AccountID: from, InstrumentID: model.BaseCurrencyID, CategoryID: w.fees, Amount: dec("1")})
 		}
 		out, err := w.RecordReward.RecordReward(context.Background(), in)
 		if err != nil {
@@ -74,7 +94,7 @@ func TestRewardsAreAddedUpByYearAndAccountThroughTheRealUseCases(t *testing.T) {
 	twd := model.BaseCurrencyID
 	w.confirm(t, reward(dateOn(2026, time.January, 1), w.card, twd, "10", ""))
 	w.confirm(t, reward(dateOn(2026, time.November, 14), w.card, w.usd, "1", "32"))
-	w.confirm(t, reward(dateOn(2026, time.May, 1), w.bank, twd, "50", ""))
+	w.confirm(t, reward(dateOn(2026, time.May, 1), w.bank, twd, "50", "", w.bank, w.wallet)) // its fees are none of it
 	w.confirm(t, reward(dateOn(2025, time.December, 31), w.card, twd, "7", ""))
 	w.confirm(t, reward(dateOn(2026, time.November, 15), w.card, twd, "1000", "")) // tomorrow
 	reward(dateOn(2026, time.May, 1), w.card, twd, "2000", "")                     // a draft

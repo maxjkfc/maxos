@@ -76,6 +76,8 @@ type fake struct {
 
 	compared usecase.GetSpendingComparisonOutput
 	rewards  usecase.GetRewardsOutput
+
+	comparedIn usecase.GetSpendingComparisonInput
 }
 
 func (f *fake) Now() time.Time { return f.now }
@@ -232,7 +234,8 @@ func (f *fake) GetSpendingTrend(_ context.Context, in usecase.GetSpendingTrendIn
 	return usecase.GetSpendingTrendOutput{Months: months}, f.call("GetSpendingTrend")
 }
 
-func (f *fake) GetSpendingComparison(context.Context, usecase.GetSpendingComparisonInput) (usecase.GetSpendingComparisonOutput, error) {
+func (f *fake) GetSpendingComparison(_ context.Context, in usecase.GetSpendingComparisonInput) (usecase.GetSpendingComparisonOutput, error) {
+	f.comparedIn = in
 	return f.compared, f.call("GetSpendingComparison")
 }
 

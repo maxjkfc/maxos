@@ -194,7 +194,7 @@ func buildSpending(r *refs, month time.Time, spent usecase.GetSpendingOutput, mo
 // buildCompared lays the comparison out; the differences are the use case's.
 func buildCompared(r *refs, in usecase.GetSpendingComparisonOutput) *comparedView {
 	hasMonth, hasYear := !in.Total.LastMonth.IsZero(), !in.Total.LastYear.IsZero()
-	if !in.Begun || !hasMonth && !hasYear {
+	if !in.Begun {
 		return nil
 	}
 	days := func(d usecase.DayRange) string {

@@ -1,4 +1,4 @@
-{{define "compared-cells"}}<th scope="row" class="nowrap">{{.Name}}</th><td class="num">{{.Amount.Text}}</td>{{if .ShowLastMonth}}<td class="num">{{.LastMonth.Text}}<span class="line muted small">{{.SinceLastMonth.Text}}</span></td>{{end}}{{if .ShowLastYear}}<td class="num">{{.LastYear.Text}}<span class="line muted small">{{.SinceLastYear.Text}}</span></td>{{end}}{{end}}
+{{define "compared-cells"}}<th scope="row" class="nowrap">{{.Name}}</th><td class="num">{{.Amount.Text}}</td>{{if .ShowLastMonth}}<td class="num">{{.LastMonth.Text}}<span class="line muted small"><span class="sr-only">相差 </span>{{.SinceLastMonth.Text}}</span></td>{{end}}{{if .ShowLastYear}}<td class="num">{{.LastYear.Text}}<span class="line muted small"><span class="sr-only">相差 </span>{{.SinceLastYear.Text}}</span></td>{{end}}{{end}}
 
 {{define "content"}}{{with .Data}}
 {{template "monthnav" .}}
@@ -23,7 +23,7 @@
 {{end}}
 
 {{with .Compared}}<h2>和之前比較</h2>
-<p class="muted small">{{if .Partial}}這個月還沒過完，所以只和同樣的天數比：{{end}}{{.Days}}{{if .HasLastMonth}}，上個月是 {{.LastMonth}}{{end}}{{if .HasLastYear}}，去年同月是 {{.LastYear}}{{end}}。{{if not .HasLastMonth}}上個月同期沒有支出，不列出來。{{end}}{{if not .HasLastYear}}去年同期沒有支出，不列出來。{{end}}每格下面的小字是相差：這個月減去那個月，單位是 {{.Total.Amount.Unit}}。</p>
+{{if or .HasLastMonth .HasLastYear}}<p class="muted small">{{if .Partial}}這個月還沒過完，所以只和同樣的天數比：{{end}}{{.Days}}{{if .HasLastMonth}}，上個月是 {{.LastMonth}}{{end}}{{if .HasLastYear}}，去年同月是 {{.LastYear}}{{end}}。{{if not .HasLastMonth}}上個月同期沒有支出，不列出來。{{end}}{{if not .HasLastYear}}去年同期沒有支出，不列出來。{{end}}每格下面的小字是相差：這個月減去那個月，單位是 {{.Total.Amount.Unit}}。</p>
 <div class="table-wrap">
 <table>
 <caption>各類別的支出和之前比較</caption>
@@ -34,6 +34,8 @@
 {{end}}</tbody>
 </table>
 </div>
+{{else}}<p class="empty">上個月和去年的同期都沒有支出，沒有可以比較的。</p>
+{{end}}
 {{end}}
 
 <h2>{{.TrendTitle}}</h2>

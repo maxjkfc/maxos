@@ -448,7 +448,7 @@ func TestOneTransactionWithAllItsParts(t *testing.T) {
 			part("帳戶", "信用卡"), amount("−100.00", "USD"),
 			part("主要金額", "飲食"), amount("+40.00", "USD"), "壽司",
 			`<th scope="row" role="rowheader">折扣</th>`, amount("50.00", "USD"), "不影響支出",
-			part("分攤", "Alice"), amount("&#43;60.00", "USD"),
+			part("分攤", "Alice"), amount("+60.00", "USD"),
 		)
 	})
 	t.Run("a fee, a draft and what someone paid for me", func(t *testing.T) {
@@ -981,7 +981,14 @@ func TestTheSpendingBesideTheMonthsBefore(t *testing.T) {
 	wantNotIn(t, table, "去年", "neg")
 
 	f.compared.Days.To = date(2026, time.November, 30)
-	wantNotIn(t, s.page("/app/spending"), "只和同樣的天數比")
+	wantNotIn(t, s.page("/app/spending?month=2026-09"), "只和同樣的天數比")
+	if !f.comparedIn.Month.Equal(date(2026, time.September, 1)) {
+		t.Errorf("compared %v, want the month that is looked at", f.comparedIn.Month)
+	}
+	f.compared.Total.LastMonth = dec("0")
+	none := s.page("/app/spending")
+	wantIn(t, none, "和之前比較", "上個月和去年的同期都沒有支出，沒有可以比較的。")
+	wantNotIn(t, none, "<caption>各類別的支出和之前比較</caption>")
 	f.compared = usecase.GetSpendingComparisonOutput{}
 	wantNotIn(t, s.page("/app/spending"), "和之前比較")
 }
