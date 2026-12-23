@@ -56,11 +56,13 @@ type Verifier struct {
 }
 
 // NewVerifier builds a Verifier that fetches signing keys from
-// teamDomain + "/cdn-cgi/access/certs", giving up on a fetch after 10 seconds.
+// teamDomain + "/cdn-cgi/access/certs", giving up on a fetch after 10 seconds and
+// fetching at most once a minute, or every 5 seconds while it gets no keys (see
+// keyTransport).
 // Both arguments are required so the server cannot start unauthenticated.
 // Rejected requests are logged to logger.
 func NewVerifier(teamDomain, aud string, logger *slog.Logger) (*Verifier, error) {
-	return newVerifier(teamDomain, aud, logger, &http.Client{Timeout: jwksTimeout})
+	return newVerifier(teamDomain, aud, logger, newKeyClient(jwksTimeout, time.Now))
 }
 
 // newVerifier is NewVerifier with the client that fetches the keys. go-oidc

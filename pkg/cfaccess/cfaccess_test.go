@@ -37,8 +37,14 @@ func newKey(t *testing.T) *rsa.PrivateKey {
 
 func sign(t *testing.T, key *rsa.PrivateKey, claims map[string]any) string {
 	t.Helper()
+	return signWithID(t, "", key, claims)
+}
+
+// signWithID is sign with the ID of the key in the header of the token.
+func signWithID(t *testing.T, kid string, key *rsa.PrivateKey, claims map[string]any) string {
+	t.Helper()
 	signer, err := jose.NewSigner(
-		jose.SigningKey{Algorithm: jose.RS256, Key: key},
+		jose.SigningKey{Algorithm: jose.RS256, Key: jose.JSONWebKey{Key: key, KeyID: kid}},
 		(&jose.SignerOptions{}).WithType("JWT"),
 	)
 	if err != nil {
@@ -199,14 +205,25 @@ func TestMiddleware(t *testing.T) {
 	}
 }
 
-// A JWKS endpoint that accepts the request and never answers must make
-// verification fail once the fetch timeout passes, not hang. The request
-// context here has no deadline: only the key-fetch client can end the wait.
+// A JWKS endpoint that accepts the request and never answers, or stops in the
+// middle of its answer, must make verification fail once the fetch timeout
+// passes, not hang. The request context here has no deadline: only the
+// key-fetch client can end the wait.
 func TestStalledJWKSFailsWithinTimeout(t *testing.T) {
+	t.Run("no answer", func(t *testing.T) { testStalledJWKS(t, "") })
+	t.Run("half an answer", func(t *testing.T) { testStalledJWKS(t, `{"keys":[`) })
+}
+
+func testStalledJWKS(t *testing.T, sent string) {
+	t.Helper()
 	release := make(chan struct{})
 	var once sync.Once
 	releaseAll := func() { once.Do(func() { close(release) }) }
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if sent != "" {
+			_, _ = w.Write([]byte(sent))
+			_ = http.NewResponseController(w).Flush()
+		}
 		<-release
 	}))
 	// Cleanups run last-in first-out: release the stalled handler before Close waits for it.
@@ -214,7 +231,7 @@ func TestStalledJWKSFailsWithinTimeout(t *testing.T) {
 	t.Cleanup(releaseAll)
 
 	const timeout = 200 * time.Millisecond
-	v, err := newVerifier(srv.URL, testAUD, slog.New(slog.DiscardHandler), &http.Client{Timeout: timeout})
+	v, err := newVerifier(srv.URL, testAUD, slog.New(slog.DiscardHandler), newKeyClient(timeout, time.Now))
 	if err != nil {
 		t.Fatal(err)
 	}
