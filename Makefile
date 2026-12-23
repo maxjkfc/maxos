@@ -12,7 +12,7 @@ SHELL := /bin/bash
 .SHELLFLAGS := -euo pipefail -c
 LOAD_ENV := set -a; [ -f .env ] && . ./.env; set +a; export PGPASSWORD="$$POSTGRES_PASSWORD";
 
-.PHONY: up down migrate sqlc sqlc-check test-db trial-db check tunnel-up
+.PHONY: up down migrate sqlc sqlc-check test-db trial-db backup backup-check restore check tunnel-up
 
 up:
 	docker compose up -d --wait postgres
@@ -50,6 +50,19 @@ trial-db: up
 	docker compose exec -T postgres sh -c \
 		'set -o pipefail; pg_dump -U maxos -Fc maxos | pg_restore -U maxos -d maxos_trial --exit-on-error' \
 		|| { docker compose exec -T postgres dropdb -U maxos --force maxos_trial; exit 1; }
+
+# Writes the real ledger to a file in MAXOS_BACKUP_DIR (default ~/maxos-backups) and checks
+# that the file restores.
+backup: up
+	$(LOAD_ENV) scripts/backup.sh backup
+
+# Restores FILE aside, compares it with the file, and drops it.
+backup-check: up
+	scripts/backup.sh check "$(FILE)"
+
+# Restores FILE into the new database DB. See docs/design/m6-review.md for how to use it.
+restore: up
+	scripts/backup.sh restore "$(FILE)" "$(DB)"
 
 check: test-db
 	go vet ./...

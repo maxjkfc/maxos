@@ -1,7 +1,9 @@
 {{define "content"}}{{with .Data}}
 <p class="muted small">統計已確認的回饋，以本位幣金額計，算到今天為止。回饋不會減少支出。</p>
-{{range .Years}}<h2>{{.Year}} 年</h2>
-<p>合計 <strong>{{template "amount" .Total}}</strong></p>
+{{range .Years}}<section class="card hero" aria-labelledby="year-{{.Year}}">
+<h2 class="card-title" id="year-{{.Year}}">{{.Year}} 年的回饋</h2>
+<p class="hero-figure">{{template "amount" .Total}}</p>
+</section>
 <div class="table-wrap">
 <table>
 <caption>{{.Year}} 年各帳戶的回饋</caption>

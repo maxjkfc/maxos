@@ -3,9 +3,25 @@
 <section class="panel">
 <h2>{{.Name}}{{if .Archived}} <span class="badge">已封存</span>{{end}}</h2>
 <p class="muted small">結帳日：{{.Closing}}{{if .Due}}；繳款日：{{.Due}}{{end}}</p>
-<div class="table-wrap">
-<table class="stack wide" role="table">
-<caption class="sr-only">{{.Name}} 的帳單：進行中的一期和最近結帳的十二期</caption>
+{{template "statements" .Recent}}
+{{if .Older.Rows}}<details>
+<summary>更早的 {{len .Older.Rows}} 期</summary>
+{{template "statements" .Older}}
+</details>
+{{end}}</section>
+{{end}}
+{{if .Without}}<h2>沒有結帳日的信用卡</h2>
+<ul>
+{{range .Without}}<li>{{.Name}}{{if .Archived}}（已封存）{{end}}：沒有設定結帳日，所以不產生帳單。</li>
+{{end}}</ul>
+{{end}}
+{{if not (or .Cards .Without)}}<p class="empty">沒有信用卡。建立信用卡帳戶並設定結帳日之後，帳單會出現在這裡。</p>
+{{end}}
+{{end}}{{end}}
+
+{{define "statements"}}<div class="table-wrap">
+<table class="stack wide statements" role="table">
+<caption class="sr-only">{{.Caption}}</caption>
 <thead role="rowgroup"><tr role="row">
 <th scope="col" role="columnheader">結帳日期</th>
 <th scope="col" role="columnheader">期間</th>
@@ -27,14 +43,4 @@
 </tr>
 {{end}}</tbody>
 </table>
-</div>
-</section>
-{{end}}
-{{if .Without}}<h2>沒有結帳日的信用卡</h2>
-<ul>
-{{range .Without}}<li>{{.Name}}{{if .Archived}}（已封存）{{end}}：沒有設定結帳日，所以不產生帳單。</li>
-{{end}}</ul>
-{{end}}
-{{if not (or .Cards .Without)}}<p class="empty">沒有信用卡。建立信用卡帳戶並設定結帳日之後，帳單會出現在這裡。</p>
-{{end}}
-{{end}}{{end}}
+</div>{{end}}

@@ -18,8 +18,8 @@ type captureInput struct {
 }
 
 type captureOutput struct {
-	ID         string `json:"id" jsonschema:"Unique id of the stored inbox entry."`
-	ReceivedAt string `json:"received_at" jsonschema:"When the entry was first stored, RFC 3339."`
+	ID         string `json:"id" jsonschema:"Unique id of the stored inbox item."`
+	ReceivedAt string `json:"received_at" jsonschema:"When the item was first stored, RFC 3339."`
 	Duplicate  bool   `json:"duplicate" jsonschema:"True if this idempotency_key was already used; nothing new was written and text shows what was saved originally."`
 	Text       string `json:"text" jsonschema:"The text that is actually stored. On a duplicate this is the original text, which may differ from what you just sent."`
 }

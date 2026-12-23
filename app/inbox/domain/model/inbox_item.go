@@ -21,11 +21,11 @@ const (
 	MaxKeyRunes = 128
 )
 
-// Kind is the type of raw input an inbox item holds.
-type Kind string
+// InputKind is the type of raw input an inbox item holds.
+type InputKind string
 
 // KindNote is free text taken down verbatim from the owner.
-const KindNote Kind = "note"
+const KindNote InputKind = "note"
 
 // InboxItem is one raw input received from outside, kept for later
 // verification.
@@ -37,7 +37,7 @@ type InboxItem struct {
 	Source string
 	// Actor is the identity that sent the item.
 	Actor string
-	Kind  Kind
+	Kind  InputKind
 	// IdempotencyKey identifies the input: storing the same key again returns
 	// the item that was stored first.
 	IdempotencyKey string

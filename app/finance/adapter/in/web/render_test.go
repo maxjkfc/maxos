@@ -692,6 +692,10 @@ func TestTheCards(t *testing.T) {
 			amount("−100.00", "TWD"), amount("2,500.00", "TWD"), amount("−10.00", "USD"),
 		)
 		wantNotIn(t, page, "2027-01-05", "closing=2025-11-05", "closing=2025-10-05")
+		if older := between(page, "<details>", "</details>"); strings.Count(older, `role="rowheader"`) != 9 || strings.Contains(older, "closing=2026-09-05") {
+			t.Error("all but the open one and the last three are folded away")
+		}
+		wantIn(t, page, "更早的 9 期")
 	})
 	t.Run("the days of the card", func(t *testing.T) {
 		wantIn(t, page, "結帳日：每月 5 日；繳款日：每月 20 日")
@@ -918,7 +922,8 @@ func TestTheSpending(t *testing.T) {
 		if strings.Index(table, "房租") >= strings.Index(table, "飲食") || strings.Index(table, "飲食") >= strings.Index(table, "手續費") {
 			t.Errorf("not the largest first:\n%s", table)
 		}
-		wantIn(t, page, "合計 <strong>", amount("10,000.00", "TWD"), `class="chart chart-hbars"`, `id="by-category-title"`)
+		wantIn(t, between(page, `id="hero-title"`, "</section>"), amount("10,000.00", "TWD"))
+		wantIn(t, page, `class="chart chart-hbars"`, `id="by-category-title"`)
 	})
 	t.Run("the twelve months, the selected one highlighted, and the numbers in a table", func(t *testing.T) {
 		wantIn(t, page, `class="chart chart-columns"`, `chart-bar chart-bar-hl`,
@@ -1000,7 +1005,7 @@ func TestTheRewards(t *testing.T) {
 	f.rewards.Years = []usecase.RewardYear{
 		{Year: 2026, Total: dec("400"), Accounts: []usecase.AccountReward{{AccountID: card, Amount: dec("300")}, {AccountID: oldSaving, Amount: dec("100")}}},
 	}
-	wantIn(t, s.page("/app/rewards"), "<h2>2026 年</h2>", amount("400.00", "TWD"), `<th scope="row">信用卡</th>`, "75.0%", `<th scope="row">舊存摺</th>`)
+	wantIn(t, s.page("/app/rewards"), `id="year-2026">2026 年的回饋</h2>`, amount("400.00", "TWD"), `<th scope="row">信用卡</th>`, "75.0%", `<th scope="row">舊存摺</th>`)
 }
 
 func TestTheBudgetsSayHowMuchOfTheMonthHasGoneBy(t *testing.T) {

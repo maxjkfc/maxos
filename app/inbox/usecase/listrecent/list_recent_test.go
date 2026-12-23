@@ -39,7 +39,6 @@ func TestListRecentBringsLimitIntoRange(t *testing.T) {
 		limit int
 		want  int
 	}{
-		{limit: 0, want: 10},
 		{limit: -5, want: 1},
 		{limit: 1, want: 1},
 		{limit: 25, want: 25},

@@ -79,7 +79,7 @@ func toModel(row dbgen.InboxItem) model.InboxItem {
 		ReceivedAt:     row.ReceivedAt,
 		Source:         row.Source,
 		Actor:          row.Actor,
-		Kind:           model.Kind(row.Kind),
+		Kind:           model.InputKind(row.Kind),
 		IdempotencyKey: row.IdempotencyKey,
 		Payload:        row.Payload,
 	}

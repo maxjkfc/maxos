@@ -107,23 +107,23 @@ func TestMCPCaptureThroughTheRealHandler(t *testing.T) {
 			if err != nil || recent.IsError {
 				t.Fatalf("call inbox_recent: %v %s", err, toolText(recent))
 			}
-			var entries struct {
-				Entries []struct {
+			var inbox struct {
+				Items []struct {
 					ID, Source, Actor, Kind, Text string
 				}
 			}
-			remarshal(t, "the entries of inbox_recent", recent.StructuredContent, &entries)
+			remarshal(t, "the items of inbox_recent", recent.StructuredContent, &inbox)
 			var stored bool
-			for _, e := range entries.Entries {
+			for _, e := range inbox.Items {
 				if e.ID == fromStructured.ID {
 					stored = true
 					if e.Text != note || e.Source != "mcp-http" || e.Actor != "max@example.com" || e.Kind != "note" {
-						t.Errorf("stored entry = %+v, want the note %q of max@example.com from mcp-http", e, note)
+						t.Errorf("stored item = %+v, want the note %q of max@example.com from mcp-http", e, note)
 					}
 				}
 			}
 			if !stored {
-				t.Errorf("the note %s is not among the recent entries: %+v", fromStructured.ID, entries.Entries)
+				t.Errorf("the note %s is not among the recent items: %+v", fromStructured.ID, inbox.Items)
 			}
 
 			// The handshake, the calls and the rest were all answered with the headers.

@@ -40,13 +40,17 @@
 <h2>領域</h2>
 {{with .Time}}<p class="muted small">{{.}}</p>
 {{end}}
+{{if .Areas}}<div class="panels">
 {{range .Areas}}{{template "budget" .}}
+{{end}}</div>
 {{else}}<p class="empty">{{.Month}} 沒有設預算的領域，也沒有領域花錢。</p>
 {{end}}
 
 <h2>專案</h2>
 {{if .Projects}}<p class="muted small">專案的預算和已花是整個專案的總額，不分月份，不會隨上面切換的月份改變。</p>
-{{end}}{{range .Projects}}{{template "budget" .}}
+<div class="panels">
+{{range .Projects}}{{template "budget" .}}
+{{end}}</div>
 {{else}}<p class="empty">還沒有專案設了預算或花過錢。專案的預算是整個專案一個總額，不分月份。</p>
 {{end}}
 {{end}}{{end}}

@@ -10,11 +10,6 @@ import (
 	"github.com/maxjkfc/maxos/app/inbox/usecase/port/out/repo"
 )
 
-const (
-	defaultLimit = 10
-	maxLimit     = 50
-)
-
 // Service implements usecase.ListRecent.
 type Service struct {
 	repo repo.InboxRepo
@@ -27,13 +22,13 @@ var _ usecase.ListRecent = (*Service)(nil)
 func (s *Service) ListRecent(ctx context.Context, in usecase.ListRecentInput) (usecase.ListRecentOutput, error) {
 	limit := in.Limit
 	if limit == 0 {
-		limit = defaultLimit
+		limit = usecase.DefaultRecent
 	}
-	limit = min(max(limit, 1), maxLimit)
+	limit = min(max(limit, 1), usecase.MaxRecent)
 
 	items, err := s.repo.ListRecent(ctx, limit)
 	if err != nil {
-		return usecase.ListRecentOutput{}, fmt.Errorf("list recent inbox entries: %w", err)
+		return usecase.ListRecentOutput{}, fmt.Errorf("list recent inbox items: %w", err)
 	}
 	out := usecase.ListRecentOutput{Items: make([]usecase.RecentItem, 0, len(items))}
 	for _, item := range items {

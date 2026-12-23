@@ -7,6 +7,13 @@ import (
 	"github.com/google/uuid"
 )
 
+// DefaultRecent and MaxRecent are how many items are listed when no limit is given, and at
+// most.
+const (
+	DefaultRecent = 10
+	MaxRecent     = 50
+)
+
 // ListRecent lists the most recently captured inbox items.
 type ListRecent interface {
 	ListRecent(ctx context.Context, in ListRecentInput) (ListRecentOutput, error)
@@ -14,8 +21,8 @@ type ListRecent interface {
 
 // ListRecentInput limits the listing.
 type ListRecentInput struct {
-	// Limit is how many items to return. Zero means the default (10); other
-	// values are brought into the range 1 to 50.
+	// Limit is how many items to return. Zero means DefaultRecent; other
+	// values are brought into the range 1 to MaxRecent.
 	Limit int
 }
 
