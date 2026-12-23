@@ -53,9 +53,14 @@ type doubtfulMatch struct {
 }
 
 type missingLine struct {
-	Line  statementLine `json:"line"`
-	Maybe []transaction `json:"maybe_recorded_as,omitempty" jsonschema:"Transactions that no line has and that may be this one: with another amount, in another currency, or on another statement. If one is, do not record the line again."`
-	Equal []equalLine   `json:"equal_lines,omitempty" jsonschema:"Lines of the same amount about the same day that are recorded, and as what. One of all these is missing, not surely this one: tell which by the descriptions, or ask the owner."`
+	Line  statementLine   `json:"line"`
+	Maybe []maybeRecorded `json:"maybe_recorded_as,omitempty" jsonschema:"Transactions that no line has and that may be this one: with another amount, in another currency, or on another statement. If one is, do not record the line again."`
+	Equal []equalLine     `json:"equal_lines,omitempty" jsonschema:"Lines of the same amount about the same day that are recorded, and as what. One of them may be the missing one instead of this: tell which by the descriptions, or ask the owner."`
+}
+
+type maybeRecorded struct {
+	Transaction transaction `json:"transaction"`
+	PostedOn    string      `json:"posting_date_to_set,omitempty" jsonschema:"The posting date for set_posting_dates that puts it on this statement, once the owner says that it is this line."`
 }
 
 type equalLine struct {
@@ -124,13 +129,14 @@ func toCompareOutput(c usecase.StatementComparison, lines []statementLine) compa
 	for i, d := range c.Doubtful {
 		out.Doubtful[i] = doubtfulMatch{
 			Line: lines[d.Line], Transaction: toTransaction(d.Transaction), DaysApart: d.DaysApart, OtherStatement: d.OtherStatement,
-		}
-		if d.PostedOn != nil {
-			out.Doubtful[i].PostedOn = d.PostedOn.Format(time.DateOnly)
+			PostedOn: optionalDay(d.PostedOn),
 		}
 	}
 	for i, m := range c.Missing {
-		out.Missing[i] = missingLine{Line: lines[m.Line], Maybe: toTransactions(m.Maybe)}
+		out.Missing[i] = missingLine{Line: lines[m.Line]}
+		for _, c := range m.Maybe {
+			out.Missing[i].Maybe = append(out.Missing[i].Maybe, maybeRecorded{Transaction: toTransaction(c.Transaction), PostedOn: optionalDay(c.PostedOn)})
+		}
 		for _, e := range m.Equal {
 			out.Missing[i].Equal = append(out.Missing[i].Equal, equalLine{Line: lines[e.Line], Transaction: toTransaction(e.Transaction)})
 		}
@@ -144,6 +150,13 @@ func toCompareOutput(c usecase.StatementComparison, lines []statementLine) compa
 		}
 	}
 	return out
+}
+
+func optionalDay(day *time.Time) string {
+	if day == nil {
+		return ""
+	}
+	return day.Format(time.DateOnly)
 }
 
 type postingDatesInput struct {
@@ -163,7 +176,7 @@ func addPostingDatesTool(s *sdk.Server, set usecase.SetPostingDates) {
 	sdk.AddTool(s, &sdk.Tool{
 		Name: "set_posting_dates",
 		Description: "Set the day the bank posted credit card transactions, those of an import too, so that each is on the statement the bank put it on. " +
-			"Use the posting_date_to_set that compare_statement gives, once the owner agrees. It takes effect at once and can be set again. " +
+			"Use the posting_date_to_set that compare_statement gives, once the owner agrees, or the day the line was posted when the owner says that a transaction of maybe_recorded_as with another posting date is that line; then compare again. It takes effect at once and can be set again. " +
 			"It changes only which statement they are on: no balance, budget, amount or day of purchase.",
 		Annotations: &sdk.ToolAnnotations{
 			Title: "Set posting dates", IdempotentHint: true, DestructiveHint: new(true), OpenWorldHint: new(false),

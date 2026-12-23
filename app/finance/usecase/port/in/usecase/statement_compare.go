@@ -98,10 +98,17 @@ type MissingLine struct {
 	Line int
 	// Maybe are transactions that no line has and that may be it: with another amount, at
 	// most a tenth apart, in another currency, or on another statement.
-	Maybe []NamedTransaction
-	// Equal are the lines of the same amount about the same day that are in the ledger: any
-	// of them may be the one that is missing instead.
+	Maybe []MaybeRecorded
+	// Equal are the lines of the same amount, bought or posted about the same day, that are
+	// in the ledger: any of them may be the one that is missing instead.
 	Equal []EqualLine
+}
+
+// MaybeRecorded is a transaction that may be a line. PostedOn is the posting date that puts
+// it on this statement, when it moves the amount of the line and has none.
+type MaybeRecorded struct {
+	Transaction NamedTransaction
+	PostedOn    *time.Time
 }
 
 // EqualLine is a line and the transaction it was matched with.

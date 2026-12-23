@@ -120,15 +120,13 @@ func toTransaction(t usecase.NamedTransaction) transaction {
 		ByTools:     t.Noted,
 		Kind:        t.Kind,
 		Date:        t.OccurredOn.Format(time.DateOnly),
+		PostedOn:    optionalDay(t.PostedOn),
 		Description: t.Description,
 		Merchant:    t.Merchant,
 		Project:     t.Project,
 		Area:        t.Area,
 		Tags:        t.Tags,
 		Postings:    make([]posting, len(t.Postings)),
-	}
-	if t.PostedOn != nil {
-		out.PostedOn = t.PostedOn.Format(time.DateOnly)
 	}
 	for i, p := range t.Postings {
 		out.Postings[i] = posting{

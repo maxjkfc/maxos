@@ -27,7 +27,10 @@ type compared struct {
 	} `json:"to_check"`
 	Missing []struct {
 		Line  struct{ Description string }
-		Maybe []toolTransaction `json:"maybe_recorded_as"`
+		Maybe []struct {
+			Transaction toolTransaction
+			PostedOn    string `json:"posting_date_to_set"`
+		} `json:"maybe_recorded_as"`
 		Equal []struct {
 			Line        struct{ Description string }
 			Transaction toolTransaction
@@ -43,12 +46,16 @@ type unlisted struct {
 	MayBeNext   bool   `json:"maybe_on_next_statement"`
 }
 
-// line is a line of a statement: "description date amount", and the day it was posted.
+// line is a line of a statement: "description date amount", then the day it was posted and
+// the currency, TWD when it has none.
 func line(text string) map[string]any {
 	f := strings.Fields(text)
 	l := map[string]any{"description": f[0], "date": f[1], "amount": f[2], "currency": "TWD"}
 	if len(f) > 3 {
 		l["posted_on"] = f[3]
+	}
+	if len(f) > 4 {
+		l["currency"] = f[4]
 	}
 	return l
 }
@@ -101,7 +108,7 @@ func TestAStatementIsComparedWithTheLedger(t *testing.T) {
 		t.Errorf("compared %+v", got)
 	}
 	if len(got.Missing) != 2 || got.Missing[1].Line.Description != "晚餐" || len(got.Missing[0].Maybe) != 0 ||
-		len(got.Missing[1].Maybe) != 1 || got.Missing[1].Maybe[0].ID != near {
+		len(got.Missing[1].Maybe) != 1 || got.Missing[1].Maybe[0].Transaction.ID != near {
 		t.Errorf("missing %+v, want one of the tickets, and the dinner that was recorded as 205", got.Missing)
 	}
 	if len(got.ToCheck) != 2 || got.ToCheck[0].Transaction.ID != late || !got.ToCheck[0].Other || got.ToCheck[0].PostedOn != "2026-10-10" ||
@@ -133,7 +140,7 @@ func TestAStatementIsComparedWithTheLedger(t *testing.T) {
 	// Told that it is on another statement, it is no longer this line, but named beside it.
 	b.ok("set_posting_dates", map[string]any{"transactions": []map[string]any{{"id": late, "posted_on": "2026-12-01"}}}, &set)
 	b.ok("compare_statement", args, &again)
-	if len(again.Missing) != 2 || len(again.Missing[0].Maybe) != 1 || again.Missing[0].Maybe[0].PostedOn != "2026-12-01" {
+	if len(again.Missing) != 2 || len(again.Missing[0].Maybe) != 1 || again.Missing[0].Maybe[0].Transaction.PostedOn != "2026-12-01" || again.Missing[0].Maybe[0].PostedOn != "" {
 		t.Errorf("posted elsewhere: %+v", again)
 	}
 
@@ -161,7 +168,7 @@ func TestAStatementOfAnotherAccountAndOnesThatCannotBe(t *testing.T) {
 	var paid recorded
 	b.ok("record_income", asked(map[string]any{"date": "2026-10-20", "account": "國泰銀行", "currency": "TWD", "lines": []map[string]any{{"category": "薪水", "amount": "10"}}}), &paid)
 	b.ok("compare_statement", args(map[string]any{"lines": []map[string]any{line("a 2026-05-01 10 2026-10-20")}}), &got)
-	if got.Matched != 1 || len(got.ToCheck) != 0 || len(got.Extra) != 0 {
+	if got.Matched != 1 || len(got.ToCheck) != 1 || len(got.Extra) != 0 {
 		t.Errorf("by the day it was posted: %+v", got)
 	}
 	for want, changes := range map[string]map[string]any{
@@ -201,70 +208,139 @@ func TestWhichTransactionALineIs(t *testing.T) {
 	for name, tt := range map[string]struct {
 		ledger, lines []string
 		want          string
+		days          string // the first and the last, when it is not the statement of November
 	}{
 		"one of the statement before does not hide a missing one": {
 			[]string{"before 2026-10-08 30", "a 2026-10-10 30"}, []string{"A 2026-10-10 -30 2026-10-10", "B 2026-10-12 -30 2026-10-12"},
-			"matched 1; B missing, equal to A=a",
+			"matched 1; B missing, equal to A=a", "",
 		},
 		"one of the statement before is only a maybe": {
 			[]string{"before 2026-10-08 30"}, []string{"A 2026-10-10 -30 2026-10-10"},
-			"matched 0; A missing, maybe before",
+			"matched 0; A missing, maybe before posted 2026-10-10", "",
 		},
 		"one that was posted before is only a maybe": {
 			[]string{"before 2026-10-08 30 2026-10-09"}, []string{"A 2026-10-10 -30 2026-10-11"},
-			"matched 0; A missing, maybe before",
+			"matched 0; A missing, maybe before", "",
 		},
 		"one of this statement goes before one of the next": {
 			[]string{"a 2026-11-08 30", "next 2026-11-10 30"}, []string{"A 2026-11-09 -30 2026-11-09"},
-			"matched 1; A=a 1 apart",
+			"matched 1; A=a 1 apart", "",
 		},
 		"the day of the purchase goes before a near one": {
 			[]string{"before 2026-10-09 30", "a 2026-10-10 30"}, []string{"A 2026-10-09 -30 2026-10-10"},
-			"matched 1; A=before posted 2026-10-10; a extra like before",
+			"matched 1; A=before posted 2026-10-10; a extra like before", "",
 		},
 		"a line that has only the day it was posted": {
 			[]string{"a 2026-10-05 88 2026-10-12"}, []string{"A 2026-10-12 -88"},
-			"matched 1",
+			"matched 1", "",
 		},
 		"one that the ledger posted here is not on it": {
 			[]string{"a 2026-10-01 99 2026-10-12", "b 2026-10-20 50"}, []string{"B 2026-10-20 -50"},
-			"matched 1; a extra",
+			"matched 1; a extra", "",
 		},
 		"a purchase of long ago": {
 			[]string{"a 2026-07-20 700"}, []string{"A 2026-07-20 -700 2026-10-20"},
-			"matched 1; A=a posted 2026-10-20",
+			"matched 1; A=a posted 2026-10-20", "",
 		},
 		"an instalment dated by its purchase": {
 			[]string{"p 2026-09-12 1000 - TWD plan"}, []string{"A 2026-09-12 -1000 2026-10-12"},
-			"matched 1",
+			"matched 1", "",
 		},
 		"an instalment that differs a little": {
 			[]string{"p 2026-09-12 1000 - TWD plan"}, []string{"A 2026-05-12 -1001 2026-11-01"},
-			"matched 0; A missing, maybe p2; p2 extra",
+			"matched 0; A missing, maybe p2; p2 extra", "",
 		},
 		"a purchase in another currency": {
 			[]string{"a 2026-10-12 100 - USD"}, []string{"A 2026-10-12 -3310"},
-			"matched 0; A missing, maybe a; a extra",
+			"matched 0; A missing, maybe a; a extra", "",
 		},
 		"a void one is none": {
 			[]string{"a 2026-10-12 30 - TWD void"}, []string{"A 2026-10-12 -30"},
-			"matched 0; A missing",
+			"matched 0; A missing", "",
 		},
 		"more than a tenth is another": {
 			[]string{"a 2026-10-12 30"}, []string{"A 2026-10-12 -34"},
-			"matched 0; A missing; a extra",
+			"matched 0; A missing; a extra", "",
 		},
 		"the same amount days later is no duplicate": {
 			[]string{"a 2026-10-12 30", "b 2026-10-16 30"}, []string{"A 2026-10-12 -30"},
-			"matched 1; b extra",
+			"matched 1; b extra", "",
 		},
 		"and is one a day later": {
 			[]string{"a 2026-10-12 30", "b 2026-10-13 30"}, []string{"A 2026-10-12 -30"},
-			"matched 1; b extra like a",
+			"matched 1; b extra like a", "",
+		},
+		"another day than that of the purchase is always told": {
+			[]string{"a 2026-11-09 30"}, []string{"A 2026-11-07 -30 2026-11-09"},
+			"matched 1; A=a 2 apart", "",
+		},
+		"the day of the purchase goes before the day it was posted": {
+			[]string{"a 2026-10-10 30", "b 2026-10-12 30"}, []string{"A 2026-10-10 -30 2026-10-12"},
+			"matched 1; b extra like a", "",
+		},
+		"an old purchase is an instalment before it is another purchase": {
+			[]string{"p 2026-09-12 1000 - TWD plan", "x 2026-10-13 1000"}, []string{"A 2026-05-12 -1000 2026-10-13"},
+			"matched 1; A=p2 1 apart; x extra like p2", "",
+		},
+		"a new purchase is no instalment when there is another": {
+			[]string{"p 2026-09-12 1000 - TWD plan", "x 2026-10-10 1000"}, []string{"A 2026-10-11 -1000 2026-10-12"},
+			"matched 1; A=x 1 apart; p2 extra like x", "",
+		},
+		"an instalment of another statement is not this one": {
+			[]string{"p 2026-09-12 1000 - TWD plan"}, []string{"A 2026-09-12 -1000 2026-10-20"},
+			"matched 0; A missing, maybe p2; p2 extra", "",
+		},
+		"the posting dates go before a near day": {
+			[]string{"a 2026-10-05 88 2026-10-12", "b 2026-10-13 88"}, []string{"A 2026-10-12 -88"},
+			"matched 1; b extra", "",
+		},
+		"a day near the purchase goes before one near the posting": {
+			[]string{"a 2026-10-12 30", "b 2026-10-16 30"}, []string{"A 2026-10-11 -30 2026-10-17"},
+			"matched 1; A=a 1 apart; b extra", "",
+		},
+		"near the posting is the last": {
+			[]string{"a 2026-10-16 30"}, []string{"A 2026-10-11 -30 2026-10-17"},
+			"matched 1; A=a 5 apart", "",
+		},
+		"instalments of the same amount": {
+			[]string{"p 2026-09-12 1000 - TWD plan"}, []string{"PHONE 2026-08-12 -1000 2026-10-12", "TV 2026-06-12 -1000 2026-10-12"},
+			"matched 1; PHONE missing, equal to TV=p2", "",
+		},
+		"the same amount another week is not equal": {
+			[]string{"a 2026-10-12 30"}, []string{"A 2026-10-12 -30", "B 2026-10-20 -30"},
+			"matched 1; B missing", "",
+		},
+		"a line of before that has one day": {
+			[]string{"a 2026-10-09 30"}, []string{"A 2026-10-09 -30"},
+			"matched 1; A=a posted ", "",
+		},
+		"near the posting date with another amount": {
+			[]string{"a 2026-10-20 100"}, []string{"A 2026-10-01 -101 2026-10-20"},
+			"matched 0; A missing, maybe a; a extra", "",
+		},
+		"what it is worth counts for a line in TWD only": {
+			[]string{"a 2026-10-12 100 - USD"}, []string{"A 2026-10-12 -3200 2026-10-12 USDT"},
+			"matched 0; A missing; a extra", "",
+		},
+		"some days of one statement": {
+			[]string{"a 2026-10-14 30"}, []string{"A 2026-10-14 -30 2026-10-15"},
+			"matched 1", "2026-10-15 2026-10-20",
+		},
+		"and one before them": {
+			[]string{"a 2026-10-14 30"}, []string{"A 2026-10-15 -30 2026-10-15"},
+			"matched 0; A missing, maybe a", "2026-10-15 2026-10-20",
+		},
+		"an instalment cannot be given a posting date": {
+			[]string{"p 2026-10-09 1000 - TWD plan"}, []string{"A 2026-08-01 -1000 2026-11-10"},
+			"matched 1; A=p2 1 apart posted ", "2026-10-20 2026-11-20",
+		},
+		"nor a posting date of before the purchase": {
+			[]string{"a 2026-11-11 30"}, []string{"A 2026-11-09 -30 2026-11-09"},
+			"matched 1; A=a 2 apart posted ", "2026-10-20 2026-11-20",
 		},
 		"a draft": {
 			[]string{"a 2026-10-12 30 - TWD draft"}, []string{"A 2026-10-12 -30"},
-			"matched 1",
+			"matched 1", "",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -314,8 +390,12 @@ func TestWhichTransactionALineIs(t *testing.T) {
 			for _, text := range tt.lines {
 				lines = append(lines, line(text))
 			}
+			from, to := "", "2026-11-09"
+			if days := strings.Fields(tt.days); len(days) == 2 {
+				from, to = days[0], days[1]
+			}
 			var got compared
-			b.ok("compare_statement", map[string]any{"account": name, "to": "2026-11-09", "lines": lines}, &got)
+			b.ok("compare_statement", map[string]any{"account": name, "from": from, "to": to, "lines": lines}, &got)
 
 			say := []string{fmt.Sprint("matched ", got.Matched)}
 			for _, c := range got.ToCheck {
@@ -331,7 +411,10 @@ func TestWhichTransactionALineIs(t *testing.T) {
 			for _, m := range got.Missing {
 				s := m.Line.Description + " missing"
 				for _, c := range m.Maybe {
-					s += ", maybe " + names[c.ID]
+					s += ", maybe " + names[c.Transaction.ID]
+					if c.PostedOn != "" {
+						s += " posted " + c.PostedOn
+					}
 				}
 				for _, e := range m.Equal {
 					s += ", equal to " + e.Line.Description + "=" + names[e.Transaction.ID]
@@ -370,5 +453,44 @@ func TestALongStatement(t *testing.T) {
 	b.ok("compare_statement", map[string]any{"account": "國泰Cube 信用卡", "from": "2026-10-20", "to": "2026-11-14", "lines": lines}, &got)
 	if got.Matched != len(lines) || len(got.Missing)+len(got.Extra)+len(got.ToCheck) != 0 {
 		t.Errorf("%d of %d matched, %d missing, %d extra, %d to check", got.Matched, len(lines), len(got.Missing), len(got.Extra), len(got.ToCheck))
+	}
+}
+
+// TestALineOfAnExchangeAndOfATransferInParts: a transaction may move an account in two
+// currencies, and in parts that are billed apart.
+func TestALineOfAnExchangeAndOfATransferInParts(t *testing.T) {
+	b := newBooksOfAllKinds(t)
+	compare := func(from, to string, lines ...string) string {
+		t.Helper()
+		var ls []map[string]any
+		for _, text := range lines {
+			ls = append(ls, line(text))
+		}
+		var got compared
+		b.ok("compare_statement", map[string]any{"account": "國泰銀行", "from": from, "to": to, "lines": ls}, &got)
+		s := fmt.Sprintf("matched %d, missing %d, extra", got.Matched, len(got.Missing))
+		for _, m := range got.Missing {
+			s += fmt.Sprintf(" maybe %d", len(m.Maybe))
+		}
+		for _, e := range got.Extra {
+			s += " " + e.Amount
+		}
+		return s
+	}
+	b.ok("record_exchange", asked(map[string]any{
+		"date": "2026-10-20", "from_account": "國泰銀行", "from_currency": "TWD", "from_amount": "3200", "to_account": "國泰銀行", "to_currency": "USD", "to_amount": "100",
+	}), &struct{}{})
+	b.ok("record_transfer", asked(map[string]any{
+		"date": "2026-10-08", "from_account": "國泰銀行", "to_account": "海妖", "currency": "TWD", "amount": "1000", "fees": fee("國泰銀行", "TWD", "150"),
+	}), &struct{}{})
+	for want, got := range map[string]string{
+		"matched 1, missing 0, extra 100":             compare("2026-10-19", "2026-10-21", "a 2026-10-20 -3200"),
+		"matched 2, missing 0, extra":                 compare("2026-10-19", "2026-10-21", "a 2026-10-20 -3200", "b 2026-10-20 100 2026-10-20 USD"),
+		"matched 0, missing 2, extra maybe 1 maybe 1": compare("2026-10-10", "2026-10-12", "a 2026-10-10 -1000", "b 2026-10-10 -150"),
+		"matched 1, missing 0, extra -150":            compare("2026-10-07", "2026-10-09", "a 2026-10-08 -1000"),
+	} {
+		if got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
 	}
 }

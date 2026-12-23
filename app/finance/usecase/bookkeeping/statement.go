@@ -93,6 +93,7 @@ func (s *Service) CompareStatement(ctx context.Context, in usecase.CompareStatem
 	within := func(day time.Time) bool { return !day.Before(from) && !day.After(to) }
 	here := func(m moved) bool { return within(statementDate(m.t)) }
 	period := func(m moved) bool { return here(m) && m.t.PlanID != nil }
+	purchase := func(m moved) bool { return here(m) && m.t.PlanID == nil }
 	// The bank posted it later than the ledger knows.
 	before := func(m moved) bool { return !here(m) && m.t.PostedOn == nil && m.t.PlanID == nil }
 	happened := func(t usecase.Transaction) time.Time { return t.OccurredOn }
@@ -101,21 +102,46 @@ func (s *Service) CompareStatement(ctx context.Context, in usecase.CompareStatem
 	for i := range found {
 		found[i] = part{-1, -1}
 	}
+	// A statement dates an instalment by its purchase, long before it was posted.
+	old := func(i int) bool { return model.DaysApart(bought[i].On, billed[i].On) > usecase.MatchDays }
+	every := func(int) bool { return true }
 	for _, turn := range []struct {
 		lines []model.Movement
+		of    func(line int) bool
 		day   func(usecase.Transaction) time.Time
 		apart int
-		of    func(moved) bool
+		among func(moved) bool
 	}{
-		{bought, happened, 0, here},
-		{billed, happened, usecase.MatchDays, period}, // a statement dates an instalment by its purchase
-		{bought, happened, 0, before},
-		{billed, statementDate, 0, here},
-		{bought, happened, usecase.MatchDays, here},
-		{billed, statementDate, usecase.MatchDays, here},
+		{bought, every, happened, 0, here},
+		{billed, old, happened, usecase.MatchDays, period},
+		{bought, every, happened, 0, before},
+		{billed, every, statementDate, 0, purchase},
+		{bought, every, happened, usecase.MatchDays, purchase},
+		{billed, every, statementDate, usecase.MatchDays, here},
 	} {
-		match(turn.lines, all, false, turn.day, turn.apart, turn.of, found)
-		match(turn.lines, all, true, turn.day, turn.apart, turn.of, found)
+		match(turn.lines, turn.of, all, false, turn.day, turn.apart, turn.among, found)
+		match(turn.lines, turn.of, all, true, turn.day, turn.apart, turn.among, found)
+	}
+
+	// otherStatement reports whether the ledger has the transaction on another statement of
+	// the card than the line. A line of before the statement that does not say when it was
+	// posted is on it all the same.
+	otherStatement := func(t usecase.Transaction, day time.Time) bool {
+		if account.ClosingDay == nil {
+			return false
+		}
+		if !within(day) {
+			day = to
+		}
+		return model.StatementContaining(*account.ClosingDay, statementDate(t)) != model.StatementContaining(*account.ClosingDay, day)
+	}
+	// postingDate returns the posting date that puts the transaction where the line is: nil
+	// when the line does not tell it, or the transaction cannot have it.
+	postingDate := func(t usecase.Transaction, day time.Time) *time.Time {
+		if !within(day) || t.PlanID != nil || day.Before(t.OccurredOn) {
+			return nil
+		}
+		return &day
 	}
 
 	out := usecase.StatementComparison{Account: account.Name, From: from, To: to, Totals: totals(bought, dir)}
@@ -124,13 +150,18 @@ func (s *Service) CompareStatement(ctx context.Context, in usecase.CompareStatem
 			missing := usecase.MissingLine{Line: i}
 			inBase := nameOf(bought[i].InstrumentID, dir.instruments) == model.BaseCurrencyCode
 			for _, m := range all {
-				if maybe(bought[i], billed[i], m, period(m), inBase) {
-					missing.Maybe = append(missing.Maybe, dir.named(m.t))
+				if !maybe(bought[i], billed[i], m, here(m), inBase) {
+					continue
 				}
+				candidate := usecase.MaybeRecorded{Transaction: dir.named(m.t)}
+				if m.t.PostedOn == nil && m.moves(bought[i]) && otherStatement(m.t, billed[i].On) {
+					candidate.PostedOn = postingDate(m.t, billed[i].On)
+				}
+				missing.Maybe = append(missing.Maybe, candidate)
 			}
 			for j, other := range found {
 				if other.moved >= 0 && bought[j].InstrumentID == bought[i].InstrumentID && bought[j].Quantity.Equal(bought[i].Quantity) &&
-					model.DaysApart(bought[j].On, bought[i].On) <= usecase.MatchDays {
+					(model.DaysApart(bought[j].On, bought[i].On) <= usecase.MatchDays || model.DaysApart(billed[j].On, billed[i].On) <= usecase.MatchDays) {
 					missing.Equal = append(missing.Equal, usecase.EqualLine{Line: j, Transaction: dir.named(all[other.moved].t)})
 				}
 			}
@@ -142,18 +173,9 @@ func (s *Service) CompareStatement(ctx context.Context, in usecase.CompareStatem
 		if t.Status == string(model.StatusDraft) {
 			out.Drafts++
 		}
-		doubt := usecase.StatementMatch{Line: i, DaysApart: min(model.DaysApart(bought[i].On, t.OccurredOn), model.DaysApart(billed[i].On, statementDate(t)))}
-		if account.ClosingDay != nil {
-			// A line of before the statement that does not say when it was posted is on it
-			// all the same.
-			day := billed[i].On
-			if !within(day) {
-				day = to
-			}
-			doubt.OtherStatement = model.StatementContaining(*account.ClosingDay, statementDate(t)) != model.StatementContaining(*account.ClosingDay, day)
-			if doubt.OtherStatement && in.Lines[i].PostedOn != nil && t.PlanID == nil && !day.Before(t.OccurredOn) {
-				doubt.PostedOn = &day
-			}
+		doubt := usecase.StatementMatch{Line: i, DaysApart: daysApart(bought[i], billed[i], t), OtherStatement: otherStatement(t, billed[i].On)}
+		if doubt.OtherStatement {
+			doubt.PostedOn = postingDate(t, billed[i].On)
 		}
 		if doubt.DaysApart > 0 || doubt.OtherStatement {
 			doubt.Transaction = dir.named(t)
@@ -289,17 +311,18 @@ func (s *Service) movedOn(ctx context.Context, accountID uuid.UUID, from, to tim
 	return out, nil
 }
 
-// match gives the lines that have none yet what they are, among what no line is yet.
-func match(lines []model.Movement, all []moved, parts bool, day func(usecase.Transaction) time.Time, apart int, of func(moved) bool, found []part) {
+// match gives the lines that are open and have none yet what they are, among what no line is
+// yet. The day of a transaction is what day says.
+func match(lines []model.Movement, open func(line int) bool, all []moved, parts bool, day func(usecase.Transaction) time.Time, apart int, among func(moved) bool, found []part) {
 	var (
-		open    []int
+		indexes []int
 		left    []model.Movement
 		entries []model.Movement
 		names   []part
 	)
 	for i, f := range found {
-		if f.moved < 0 {
-			open, left = append(open, i), append(left, lines[i])
+		if f.moved < 0 && open(i) {
+			indexes, left = append(indexes, i), append(left, lines[i])
 		}
 	}
 	add := func(i, p int, q decimal.Decimal) {
@@ -308,7 +331,7 @@ func match(lines []model.Movement, all []moved, parts bool, day func(usecase.Tra
 	}
 	for i, m := range all {
 		switch {
-		case m.matched || !of(m):
+		case m.matched || !among(m):
 		case !parts && !slices.Contains(m.onLine, true):
 			add(i, -1, m.total)
 		case parts && len(m.parts) > 1:
@@ -324,7 +347,7 @@ func match(lines []model.Movement, all []moved, parts bool, day func(usecase.Tra
 			continue
 		}
 		name := names[e]
-		found[open[l]] = name
+		found[indexes[l]] = name
 		if name.part < 0 {
 			all[name.moved].matched = true
 		} else {
@@ -341,21 +364,51 @@ func statementDate(t usecase.Transaction) time.Time {
 	return t.OccurredOn
 }
 
+// moves reports whether the total or a part of it is the amount of the line.
+func (m moved) moves(l model.Movement) bool {
+	return l.InstrumentID == m.instrument && (m.total.Equal(l.Quantity) || slices.ContainsFunc(m.parts, l.Quantity.Equal))
+}
+
+// daysApart is how many days the line and its transaction are apart: by the day of the
+// purchase, but for an instalment, which has only the day it is billed, and for a
+// transaction with a posting date, by that when it is nearer.
+func daysApart(bought, billed model.Movement, t usecase.Transaction) int {
+	apart := model.DaysApart(bought.On, t.OccurredOn)
+	if t.PlanID != nil || t.PostedOn != nil {
+		apart = min(apart, model.DaysApart(billed.On, statementDate(t)))
+	}
+	return apart
+}
+
 // maybe reports whether a line that is missing may be what was moved all the same: about
 // the same day, with an amount at most a tenth apart, or worth that in the base currency
-// when it was paid in another. An instalment of this statement may be dated by its
-// purchase, so its day does not count.
-func maybe(bought, billed model.Movement, m moved, period, inBase bool) bool {
+// when it was paid in another. here is whether the ledger has it on this statement. An
+// instalment of this statement may be dated by its purchase, so its day does not count,
+// and one of another only when it was billed about the same day.
+func maybe(bought, billed model.Movement, m moved, here, inBase bool) bool {
 	near := func(day time.Time) bool {
 		return model.DaysApart(day, m.t.OccurredOn) <= usecase.MatchDays || model.DaysApart(day, statementDate(m.t)) <= usecase.MatchDays
 	}
-	if !period && !near(bought.On) && !near(billed.On) {
+	dated := near(billed.On)
+	if m.t.PlanID == nil {
+		dated = dated || near(bought.On)
+	} else {
+		dated = dated || here
+	}
+	switch {
+	case m.matched, !dated:
 		return false
+	case bought.InstrumentID != m.instrument:
+		return inBase && about(bought.Quantity, m.base)
+	case !slices.Contains(m.onLine, true) && about(bought.Quantity, m.total):
+		return true
 	}
-	if bought.InstrumentID != m.instrument {
-		return inBase && !m.matched && about(bought.Quantity, m.base)
+	for i, q := range m.parts {
+		if !m.onLine[i] && about(bought.Quantity, q) {
+			return true
+		}
 	}
-	return slices.ContainsFunc(m.rest(), func(q decimal.Decimal) bool { return about(bought.Quantity, q) })
+	return false
 }
 
 // about reports whether two amounts have the same sign and are at most a tenth apart.
