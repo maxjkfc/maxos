@@ -1,0 +1,53 @@
+package bookkeeping
+
+import (
+	"go.uber.org/fx"
+
+	catalogusecase "github.com/maxjkfc/maxos/app/catalog/usecase/port/in/usecase"
+	"github.com/maxjkfc/maxos/app/finance/usecase/port/in/usecase"
+	"github.com/maxjkfc/maxos/app/finance/usecase/port/out/clock"
+	"github.com/maxjkfc/maxos/app/finance/usecase/port/out/rate"
+	"github.com/maxjkfc/maxos/app/finance/usecase/port/out/repo"
+	inboxusecase "github.com/maxjkfc/maxos/app/inbox/usecase/port/in/usecase"
+)
+
+// Deps are what the use cases are made of: the inbox, the ledger, the lists that names
+// are looked up in, the exchange rates and the clock.
+type Deps struct {
+	fx.In
+
+	Capture inboxusecase.Capture
+
+	Transactions     repo.TransactionRepo
+	RecordExpense    usecase.RecordExpense
+	GetTransaction   usecase.GetTransaction
+	ListTransactions usecase.ListTransactions
+	Confirm          usecase.ConfirmTransactions
+	Discard          usecase.DiscardDraft
+	GetBalances      usecase.GetBalances
+
+	ListAccounts    usecase.ListAccounts
+	ListCategories  usecase.ListCategories
+	ListInstruments usecase.ListInstruments
+	ListAreas       catalogusecase.ListAreas
+	ListProjects    catalogusecase.ListProjects
+	ListParties     catalogusecase.ListParties
+	ListTags        catalogusecase.ListTags
+
+	Rates rate.Source
+	Clock clock.Clock
+}
+
+// New returns the bookkeeping use cases.
+func New(d Deps) *Service { return &Service{d: d} }
+
+// Module provides the use cases to the Fx graph, all backed by one Service.
+func Module() fx.Option {
+	return fx.Provide(fx.Annotate(New,
+		fx.As(new(usecase.NoteExpense)),
+		fx.As(new(usecase.ListNotedDrafts)),
+		fx.As(new(usecase.ConfirmNotedDrafts)),
+		fx.As(new(usecase.DiscardNotedDraft)),
+		fx.As(new(usecase.GetBookkeepingContext)),
+	))
+}

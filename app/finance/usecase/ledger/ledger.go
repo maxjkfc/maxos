@@ -134,6 +134,13 @@ func (s *Service) recordAll(
 
 	var out usecase.RecordOutput
 	err = s.tx.WithinTx(ctx, func(ctx context.Context) error {
+		// Held to the end, so that no other call records from the item, and has that
+		// discarded, between the look-ups below and the insert.
+		if d.InboxItemID != nil {
+			if err := s.transactions.LockInboxItem(ctx, *d.InboxItemID); err != nil {
+				return fmt.Errorf("lock the inbox item: %w", err)
+			}
+		}
 		existing, found, err := s.recordedUnder(ctx, key)
 		if err != nil {
 			return err
@@ -141,6 +148,17 @@ func (s *Service) recordAll(
 		if found {
 			out = usecase.RecordOutput{Transaction: toTransaction(existing), Duplicate: true}
 			return nil
+		}
+		// After the look-up of the key: a transaction that is discarded in between is
+		// then seen here.
+		if d.InboxItemID != nil {
+			discarded, err := s.transactions.InboxItemDiscarded(ctx, *d.InboxItemID)
+			if err != nil {
+				return fmt.Errorf("look up the inbox item: %w", err)
+			}
+			if discarded {
+				return model.ErrDiscarded
+			}
 		}
 
 		h, err := s.header(ctx, id, key, d)
@@ -241,6 +259,9 @@ func (s *Service) header(ctx context.Context, id uuid.UUID, key string, d usecas
 	if d.OccurredOn.IsZero() {
 		return model.Header{}, model.ErrDateRequired
 	}
+	if d.NoProject && d.ProjectID != nil {
+		return model.Header{}, model.ErrProjectConflict
+	}
 	h := model.Header{
 		ID:             id,
 		IdempotencyKey: key,
@@ -251,6 +272,7 @@ func (s *Service) header(ctx context.Context, id uuid.UUID, key string, d usecas
 		ProjectID:      d.ProjectID,
 		AreaID:         d.AreaID,
 		TagIDs:         d.TagIDs,
+		InboxItemID:    d.InboxItemID,
 	}
 
 	refs := catalogusecase.VerifyReferencesInput{TagIDs: d.TagIDs}
@@ -267,6 +289,7 @@ func (s *Service) header(ctx context.Context, id uuid.UUID, key string, d usecas
 	}
 
 	switch {
+	case d.NoProject:
 	case d.ProjectID == nil:
 		projectID, areaID, err := s.projectOf(ctx, d.OccurredOn)
 		if err != nil {

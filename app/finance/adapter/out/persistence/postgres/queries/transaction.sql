@@ -11,11 +11,11 @@
 -- being before occurred_on and from being on a transaction of an instalment plan.
 INSERT INTO fin_transaction (
     id, kind, status, occurred_on, occurred_at, description, merchant,
-    project_id, area_id, idempotency_key, plan_id, plan_seq, posted_on
+    project_id, area_id, idempotency_key, plan_id, plan_seq, posted_on, inbox_item_id
 )
 VALUES (
     @id, @kind, @status, @occurred_on, @occurred_at, @description, @merchant,
-    @project_id, @area_id, @idempotency_key, @plan_id, @plan_seq, @posted_on
+    @project_id, @area_id, @idempotency_key, @plan_id, @plan_seq, @posted_on, @inbox_item_id
 )
 ON CONFLICT (idempotency_key) DO NOTHING
 RETURNING *;
@@ -67,9 +67,24 @@ SET status = @status::text,
 WHERE id = @id
 RETURNING *;
 
--- name: DeleteTransaction :execrows
--- Its postings and tags go with it.
-DELETE FROM fin_transaction WHERE id = $1;
+-- name: DeleteTransaction :one
+-- Its postings and tags go with it. The inbox item it was recorded from, when it has
+-- one, is remembered as discarded. Returns how many were deleted, none or one.
+WITH gone AS (
+    DELETE FROM fin_transaction WHERE id = $1 RETURNING inbox_item_id
+), remembered AS (
+    INSERT INTO fin_discarded_inbox_item (inbox_item_id)
+    SELECT inbox_item_id FROM gone WHERE inbox_item_id IS NOT NULL
+    ON CONFLICT DO NOTHING
+)
+SELECT count(*) FROM gone;
+
+-- name: LockInboxItem :exec
+-- An advisory lock, let go at the end of the database transaction.
+SELECT pg_advisory_xact_lock(hashtextextended('fin_inbox_item:' || @inbox_item_id::uuid, 0));
+
+-- name: IsInboxItemDiscarded :one
+SELECT EXISTS (SELECT 1 FROM fin_discarded_inbox_item WHERE inbox_item_id = $1);
 
 -- name: ListBalances :many
 -- What each account holds of each instrument on a day: the quantities of its

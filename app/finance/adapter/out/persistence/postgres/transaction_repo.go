@@ -71,6 +71,7 @@ func (r *TransactionRepo) Insert(ctx context.Context, txn model.Transaction) (mo
 		PlanID:         nullUUID(txn.PlanID),
 		PlanSeq:        planSeqColumn(txn.PlanSeq),
 		PostedOn:       txn.PostedOn,
+		InboxItemID:    nullUUID(txn.InboxItemID),
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return model.Transaction{}, repo.ErrDuplicateKey
@@ -189,6 +190,16 @@ func (r *TransactionRepo) SetPostedOn(ctx context.Context, id uuid.UUID, postedO
 		return model.Transaction{}, mapError(err)
 	}
 	return r.loadOne(ctx, row)
+}
+
+// LockInboxItem takes an advisory lock on the item, whose row is another context's.
+func (r *TransactionRepo) LockInboxItem(ctx context.Context, itemID uuid.UUID) error {
+	return r.q.LockInboxItem(ctx, itemID)
+}
+
+// InboxItemDiscarded reports whether a transaction recorded from the item was deleted.
+func (r *TransactionRepo) InboxItemDiscarded(ctx context.Context, itemID uuid.UUID) (bool, error) {
+	return r.q.IsInboxItemDiscarded(ctx, itemID)
 }
 
 // Delete deletes the transaction; its postings and tags go with it.
@@ -553,6 +564,7 @@ func toTransaction(row dbgen.FinTransaction) model.Transaction {
 		PlanID:         optionalUUID(row.PlanID),
 		PlanSeq:        planSeq(row.PlanSeq),
 		PostedOn:       row.PostedOn,
+		InboxItemID:    optionalUUID(row.InboxItemID),
 		CreatedAt:      row.CreatedAt,
 		ConfirmedAt:    row.ConfirmedAt,
 		VoidedAt:       row.VoidedAt,

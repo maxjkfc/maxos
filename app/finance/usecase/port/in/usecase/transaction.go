@@ -37,7 +37,10 @@ type Transaction struct {
 	AreaID    *uuid.UUID
 	// IdempotencyKey is the key of the request that made it.
 	IdempotencyKey string
-	TagIDs         []uuid.UUID
+	// InboxItemID is the inbox item that holds the words it was recorded from; nil
+	// for one that came another way, such as an import.
+	InboxItemID *uuid.UUID
+	TagIDs      []uuid.UUID
 	// Postings are its movements, in order; they add up to zero in each
 	// instrument.
 	Postings []Posting
@@ -113,6 +116,14 @@ type RecordDetails struct {
 	// unless AreaID is set; a project with no default area, or whose default area
 	// has been archived, leaves the area empty.
 	ProjectID *uuid.UUID
+	// NoProject says that it belongs to no project, whatever day it happened on: a
+	// fixed charge, such as the rent, during a trip. It does not go with ProjectID
+	// (ErrProjectConflict).
+	NoProject bool
+	// InboxItemID is the inbox item it is recorded from, when there is one. It is
+	// stored as it is given: whoever gives it has just stored the item. One whose
+	// transaction was discarded cannot be recorded from again (ErrDiscarded).
+	InboxItemID *uuid.UUID
 	// AreaID, when set, must be an area that exists and is not archived. It always
 	// wins over the default area of a project.
 	AreaID *uuid.UUID
@@ -507,6 +518,9 @@ type ListTransactionsInput struct {
 	// GetDraftSummary counts, which Status "draft" alone is not: the periods of a
 	// draft plan are drafts too, and are listed with it unless this is set.
 	ExcludePlanPeriods bool
+	// FromInbox lists only the transactions that were recorded from an inbox item,
+	// which leaves out those of an import.
+	FromInbox bool
 	// ProjectID and AreaID list the transactions of that project and of that area.
 	ProjectID *uuid.UUID
 	AreaID    *uuid.UUID

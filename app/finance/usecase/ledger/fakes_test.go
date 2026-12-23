@@ -265,6 +265,12 @@ func (f *fakeTransactions) Delete(ctx context.Context, id uuid.UUID) error {
 	return nil
 }
 
+// LockInboxItem and InboxItemDiscarded: no test here records from an inbox item.
+func (f *fakeTransactions) LockInboxItem(context.Context, uuid.UUID) error { return nil }
+func (f *fakeTransactions) InboxItemDiscarded(context.Context, uuid.UUID) (bool, error) {
+	return false, nil
+}
+
 // List records the filter and returns listResult, as the test set it, whatever the
 // filter says: which transactions a filter matches is what the repo's tests show,
 // and a test of the use case only needs to see what it was asked with (listed).

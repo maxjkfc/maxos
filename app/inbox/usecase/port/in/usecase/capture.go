@@ -7,7 +7,12 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/maxjkfc/maxos/app/inbox/domain/model"
 )
+
+// MaxTextRunes is the longest text that Capture stores, in characters.
+const MaxTextRunes = model.MaxTextRunes
 
 // Capture stores a raw note once per idempotency key.
 type Capture interface {

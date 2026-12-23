@@ -1,0 +1,187 @@
+// Package mcp exposes the bookkeeping use cases as MCP tools. It only converts between
+// the tool formats and the use case inputs and outputs, and maps errors to messages a
+// model can act on.
+package mcp
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/shopspring/decimal"
+
+	catalogusecase "github.com/maxjkfc/maxos/app/catalog/usecase/port/in/usecase"
+	"github.com/maxjkfc/maxos/app/finance/domain/model"
+	"github.com/maxjkfc/maxos/app/finance/usecase/port/in/usecase"
+	"github.com/maxjkfc/maxos/pkg/mcpserver"
+)
+
+// NewRegistrar returns the registrar that adds the bookkeeping tools to an MCP server.
+func NewRegistrar(
+	getContext usecase.GetBookkeepingContext,
+	note usecase.NoteExpense,
+	list usecase.ListNotedDrafts,
+	confirm usecase.ConfirmNotedDrafts,
+	discard usecase.DiscardNotedDraft,
+) mcpserver.Registrar {
+	return func(s *sdk.Server, caller mcpserver.Caller) {
+		addContextTool(s, getContext)
+		addRecordExpenseTool(s, caller, note)
+		addListDraftsTool(s, list)
+		addConfirmDraftsTool(s, confirm)
+		addDiscardDraftTool(s, discard)
+	}
+}
+
+// transaction is a transaction as the tools show it.
+type transaction struct {
+	ID          string    `json:"id" jsonschema:"Id of the transaction, for confirm_drafts and discard_draft."`
+	Status      string    `json:"status" jsonschema:"draft until the owner confirms it, then confirmed."`
+	Kind        string    `json:"kind"`
+	Date        string    `json:"date" jsonschema:"The day it happened, YYYY-MM-DD."`
+	Description string    `json:"description,omitempty"`
+	Merchant    string    `json:"merchant,omitempty"`
+	Project     string    `json:"project,omitempty"`
+	Area        string    `json:"area,omitempty"`
+	Tags        []string  `json:"tags,omitempty"`
+	Postings    []posting `json:"postings" jsonschema:"Where the money moved. Negative leaves an account, positive in book expense is spent, positive in book dealing is owed to the owner by that party and negative is owed by the owner."`
+}
+
+type posting struct {
+	Book      string `json:"book" jsonschema:"account, expense or dealing, among others."`
+	Name      string `json:"name,omitempty" jsonschema:"The account, category or party."`
+	Amount    string `json:"amount"`
+	Currency  string `json:"currency"`
+	AmountTWD string `json:"amount_twd,omitempty" jsonschema:"The amount in TWD, fixed once confirmed."`
+	Discount  string `json:"discount,omitempty"`
+	Memo      string `json:"memo,omitempty"`
+}
+
+func toTransaction(t usecase.NamedTransaction) transaction {
+	out := transaction{
+		ID:          t.ID.String(),
+		Status:      t.Status,
+		Kind:        t.Kind,
+		Date:        t.OccurredOn.Format(time.DateOnly),
+		Description: t.Description,
+		Merchant:    t.Merchant,
+		Project:     t.Project,
+		Area:        t.Area,
+		Tags:        t.Tags,
+		Postings:    make([]posting, len(t.Postings)),
+	}
+	for i, p := range t.Postings {
+		out.Postings[i] = posting{
+			Book: p.Book, Name: p.Name, Amount: p.Quantity.String(), Currency: p.Currency,
+			AmountTWD: optionalString(p.BaseAmount), Discount: optionalString(p.Discount), Memo: p.Memo,
+		}
+	}
+	return out
+}
+
+func toTransactions(ts []usecase.NamedTransaction) []transaction {
+	out := make([]transaction, len(ts))
+	for i, t := range ts {
+		out[i] = toTransaction(t)
+	}
+	return out
+}
+
+func optionalString(d *decimal.Decimal) string {
+	if d == nil {
+		return ""
+	}
+	return d.String()
+}
+
+// unreadableError is what could not be read of a request.
+type unreadableError struct{ problems []error }
+
+func (e *unreadableError) Error() string { return errors.Join(e.problems...).Error() }
+
+// parseAmount reads a decimal number. An exponent is refused: nobody writes an amount
+// with one, and a short text with one can stand for a number of a million digits.
+func parseAmount(field, s string) (decimal.Decimal, error) {
+	s = strings.TrimSpace(s)
+	d, err := decimal.NewFromString(s)
+	if err != nil || len(s) > 40 || strings.ContainsAny(s, "eE") {
+		return decimal.Zero, fmt.Errorf("%s must be a plain decimal number such as 120 or 12.50, without a currency or thousands separators", field)
+	}
+	return d, nil
+}
+
+// parseOptionalAmount is parseAmount for a field that may be left out.
+func parseOptionalAmount(field, s string) (*decimal.Decimal, error) {
+	if strings.TrimSpace(s) == "" {
+		return nil, nil
+	}
+	d, err := parseAmount(field, s)
+	if err != nil {
+		return nil, err
+	}
+	return &d, nil
+}
+
+func parseDate(field, s string) (time.Time, error) {
+	d, err := time.Parse(time.DateOnly, strings.TrimSpace(s))
+	if err != nil {
+		return time.Time{}, fmt.Errorf("%s must be a date written YYYY-MM-DD", field)
+	}
+	return d, nil
+}
+
+func parseID(field, s string) (uuid.UUID, error) {
+	id, err := uuid.Parse(strings.TrimSpace(s))
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("%s must be the id of a draft as list_drafts gives it", field)
+	}
+	return id, nil
+}
+
+// refusals are the errors that asking again the same way meets again.
+var refusals = []error{
+	model.ErrDateRequired, model.ErrNoLines, model.ErrAmountNotPositive, model.ErrBaseAmountNotPositive, model.ErrTooManyDecimals,
+	model.ErrBaseAmountMismatch, model.ErrNoPayer, model.ErrTwoPayers, model.ErrSharesWithPaidBy,
+	model.ErrDuplicateParty, model.ErrProjectConflict, model.ErrReservedIdempotencyKey, model.ErrIdempotencyKeyHasNUL,
+	model.ErrTextHasNUL, model.ErrWordsEmpty, model.ErrWordsTooLong, model.ErrArchived, model.ErrNotFound,
+	model.ErrNotDraft, model.ErrPartOfPlan, model.ErrNoTransactions, model.ErrInvalidPage,
+}
+
+// noDraft is what a refused expense left behind. The words may have been kept, so it
+// does not say that nothing was stored.
+const noDraft = "No draft was made"
+
+// explain turns a failure into the message the model sees: what to put right when the
+// request was refused, with the outcome it left, and otherwise that asking again is safe.
+func explain(err error, outcome string) error {
+	var (
+		name      *usecase.UnknownNameError
+		noRate    *usecase.RateUnavailableError
+		notNoted  *usecase.NotNotedError
+		keyLength *model.IdempotencyKeyLengthError
+		reference *catalogusecase.ReferenceError
+	)
+	switch {
+	case errors.Is(err, model.ErrWordsDiffer):
+		return fmt.Errorf("refused: %w, and may have recorded an expense then. To retry the same expense, call again with exactly the original_text of the first call, or look for its draft in list_drafts. Only for another expense use a new idempotency_key", err)
+	case errors.Is(err, model.ErrDiscarded):
+		return fmt.Errorf("refused: %w. %s. If the owner wants this expense recorded, call again with a new idempotency_key", err, outcome)
+	case errors.As(err, &name):
+		return fmt.Errorf("%w. %s. Use a name exactly as bookkeeping_context gives it, or ask the owner, and call again with the same idempotency_key and original_text", err, outcome)
+	case errors.As(err, &noRate):
+		return fmt.Errorf("%w. %s. Ask the owner for the amount in TWD and give it in amount_twd of every line, or try again later; do not guess it", err, outcome)
+	case errors.As(err, &notNoted):
+		return fmt.Errorf("%w, so they cannot change it. Leave it to the owner", err)
+	case errors.As(err, &keyLength), errors.As(err, &reference):
+		return fmt.Errorf("refused: %w. %s: put it right and call again", err, outcome)
+	}
+	for _, refusal := range refusals {
+		if errors.Is(err, refusal) {
+			return fmt.Errorf("refused: %w. %s: put it right and call again", err, outcome)
+		}
+	}
+	return fmt.Errorf("it failed, and calling again with the same arguments is safe: %w", err)
+}

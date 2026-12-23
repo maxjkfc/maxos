@@ -258,6 +258,27 @@ var (
 	// the amount of its interest in the base currency and has no interest.
 	ErrInterestBaseAmountWithoutInterest = errors.New("the interest in the base currency is for a period that has interest")
 
+	// ErrIdempotencyKeyHasNUL and ErrTextHasNUL are returned for a key and for a text
+	// with a NUL character, which the database cannot store.
+	ErrIdempotencyKeyHasNUL = errors.New("the idempotency key contains a NUL character")
+	ErrTextHasNUL           = errors.New("the text contains a NUL character")
+
+	// ErrDiscarded is returned for recording again, from the same inbox item, what was
+	// recorded and then discarded.
+	ErrDiscarded = errors.New("it was recorded before and then discarded")
+
+	// ErrWordsDiffer is returned for an idempotency key that was used with other words.
+	ErrWordsDiffer = errors.New("the idempotency key was used before with another original text")
+
+	// ErrWordsEmpty and ErrWordsTooLong are returned for the words of the owner that a
+	// transaction is recorded from.
+	ErrWordsEmpty   = errors.New("the original text is empty")
+	ErrWordsTooLong = errors.New("the original text is too long")
+
+	// ErrProjectConflict is returned for a transaction that names a project and says
+	// that it belongs to none.
+	ErrProjectConflict = errors.New("a transaction is of a project or of no project, not both")
+
 	// ErrReservedIdempotencyKey is returned for an idempotency key in the form the
 	// keys of the periods of an instalment plan are made in. The ledger makes those,
 	// one for each period, so a request that gave one would be answered with that

@@ -254,6 +254,9 @@ type Transaction struct {
 	// IdempotencyKey identifies the request that made the transaction: asking
 	// again with the same key returns the transaction made the first time.
 	IdempotencyKey string
+	// InboxItemID is the inbox item that holds the words it was recorded from; nil
+	// for one that came another way, such as an import.
+	InboxItemID *uuid.UUID
 	// TagIDs are ids of catalog tags, without repeats and ordered by id.
 	TagIDs   []uuid.UUID
 	Postings []Posting
@@ -845,6 +848,9 @@ func NormalizeIdempotencyKey(key string) (string, error) {
 	key = strings.TrimSpace(key)
 	if n := utf8.RuneCountInString(key); n < MinKeyRunes || n > MaxKeyRunes {
 		return "", &IdempotencyKeyLengthError{Runes: n, Min: MinKeyRunes, Max: MaxKeyRunes}
+	}
+	if strings.ContainsRune(key, 0) {
+		return "", ErrIdempotencyKeyHasNUL
 	}
 	if strings.HasPrefix(key, periodKeyPrefix) {
 		return "", fmt.Errorf("%w: a key that starts with %q is made by the ledger", ErrReservedIdempotencyKey, periodKeyPrefix)

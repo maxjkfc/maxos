@@ -271,7 +271,7 @@ linters:
             - github.com/shopspring/decimal
             - github.com/maxjkfc/maxos/app/finance/domain/
         # Besides its own domain and ports, a finance use case may call the
-        # catalog through its in-ports (conventions section 4, rule 4).
+        # catalog and the inbox through their in-ports (conventions section 4, rule 4).
         finance-usecase-allowlist:
           list-mode: strict
           files:
@@ -285,6 +285,7 @@ linters:
             - github.com/maxjkfc/maxos/app/finance/domain/
             - github.com/maxjkfc/maxos/app/finance/usecase/port/
             - github.com/maxjkfc/maxos/app/catalog/usecase/port/in/
+            - github.com/maxjkfc/maxos/app/inbox/usecase/port/in/
         finance-usecase:
           list-mode: lax
           files:

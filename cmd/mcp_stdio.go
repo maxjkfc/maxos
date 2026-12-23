@@ -27,6 +27,8 @@ func newMCPStdioCmd() *cobra.Command {
 				InboxModule(),
 				CatalogModule(),
 				FinanceModule(),
+				BookkeepingModule(),
+				RateModule(),
 				MCPModule(),
 				fx.Invoke(serveStdio),
 			))
