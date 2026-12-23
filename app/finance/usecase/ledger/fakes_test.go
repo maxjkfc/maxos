@@ -352,6 +352,10 @@ func (f *fakeTransactions) PendingDrafts(_ context.Context, accountID, instrumen
 	return pending, nil
 }
 
+func (f *fakeTransactions) Flows(context.Context, time.Time) ([]model.Flow, error) {
+	return nil, f.readErr
+}
+
 func (f *fakeTransactions) Rewards(context.Context, time.Time) ([]model.RewardRow, error) {
 	return nil, f.readErr
 }

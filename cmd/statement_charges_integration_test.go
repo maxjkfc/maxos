@@ -24,7 +24,7 @@ import (
 
 func TestTheChargesOfAStatementAreForTheCategoriesThatTheMonthSpentOn(t *testing.T) {
 	ctx := context.Background()
-	w := newSpendingWorld(t) // it is the 14th of November 2026
+	w := newSpendingWorld(t, nil) // it is the 14th of November 2026
 	w.cardDays(new(5), new(20))
 	alice, err := w.CreateParty.CreateParty(ctx, catalogusecase.CreatePartyInput{Name: "Alice"})
 	if err != nil {

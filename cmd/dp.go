@@ -26,6 +26,7 @@ import (
 	financeinstitution "github.com/maxjkfc/maxos/app/finance/usecase/institution"
 	financeinstrument "github.com/maxjkfc/maxos/app/finance/usecase/instrument"
 	financeledger "github.com/maxjkfc/maxos/app/finance/usecase/ledger"
+	financenetworth "github.com/maxjkfc/maxos/app/finance/usecase/networth"
 	financeusecase "github.com/maxjkfc/maxos/app/finance/usecase/port/in/usecase"
 	financeclock "github.com/maxjkfc/maxos/app/finance/usecase/port/out/clock"
 	financerate "github.com/maxjkfc/maxos/app/finance/usecase/port/out/rate"
@@ -159,6 +160,7 @@ func FinanceModule() fx.Option {
 		financecategory.Module(),
 		financeledger.Module(),
 		financebudget.Module(),
+		financenetworth.Module(),
 	)
 }
 
@@ -208,12 +210,17 @@ func newBookkeepingRegistrar(p bookkeepingPorts) mcpserver.Registrar {
 	})
 }
 
-// RateModule provides the exchange rates: those of the central bank of Taiwan, over
-// the internet. A test supplies a source of its own instead.
+// RateModule provides the exchange rates and the prices, which come over the internet:
+// those of the central bank of Taiwan, and those of Binance for crypto. The prices are kept
+// in memory for a while. A test supplies sources of its own instead.
 func RateModule() fx.Option {
-	return fx.Provide(func() financerate.Source {
-		return financerateout.NewFrankfurter(financerateout.FrankfurterURL)
-	})
+	bank := financerateout.NewFrankfurter(financerateout.FrankfurterURL)
+	return fx.Provide(
+		func() financerate.Source { return bank },
+		func(clk financeclock.Clock) financerate.History {
+			return financerateout.NewCached(financerateout.NewMarket(bank, financerateout.BinanceURL), clk.Now)
+		},
+	)
 }
 
 // ImporterModule wires the importer context: the adapters that read the MOZE export,

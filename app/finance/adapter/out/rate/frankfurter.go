@@ -3,9 +3,7 @@ package rate
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"time"
@@ -48,40 +46,38 @@ func (f *Frankfurter) Rate(ctx context.Context, currency string, day time.Time) 
 		"quotes":    {"TWD"},
 		"providers": {"CBC"},
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, f.baseURL+"/v2/rates?"+query.Encode(), nil)
-	if err != nil {
-		return rate.Rate{}, err
-	}
-	resp, err := f.client.Do(req)
-	if err != nil {
+	var rates []bankRate
+	if err := getJSON(ctx, f.client, f.baseURL+"/v2/rates?"+query.Encode(), &rates); err != nil {
 		return rate.Rate{}, fmt.Errorf("get the rate of %s: %w", currency, err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
-		return rate.Rate{}, fmt.Errorf("get the rate of %s: %s", currency, resp.Status)
-	}
-
-	var rates []struct {
-		Date  string          `json:"date"`
-		Base  string          `json:"base"`
-		Quote string          `json:"quote"`
-		Rate  decimal.Decimal `json:"rate"`
-	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, maxBody)).Decode(&rates); err != nil {
-		return rate.Rate{}, fmt.Errorf("read the rate of %s: %w", currency, err)
 	}
 	for _, r := range rates {
 		if r.Base != currency || r.Quote != "TWD" {
 			continue
 		}
-		on, err := time.Parse(time.DateOnly, r.Date)
+		parsed, err := r.parse()
 		if err != nil {
-			return rate.Rate{}, fmt.Errorf("read the day of the rate of %s: %w", currency, err)
+			return rate.Rate{}, fmt.Errorf("read the rate of %s: %w", currency, err)
 		}
-		if !r.Rate.IsPositive() {
-			return rate.Rate{}, fmt.Errorf("the rate of %s is %s", currency, r.Rate)
-		}
-		return rate.Rate{Value: r.Rate, On: on}, nil
+		return parsed, nil
 	}
 	return rate.Rate{}, fmt.Errorf("%w of %s on %s", rate.ErrNotFound, currency, day.Format(time.DateOnly))
+}
+
+// bankRate is a rate as the API writes it.
+type bankRate struct {
+	Date  string          `json:"date"`
+	Base  string          `json:"base"`
+	Quote string          `json:"quote"`
+	Rate  decimal.Decimal `json:"rate"`
+}
+
+func (r bankRate) parse() (rate.Rate, error) {
+	on, err := time.Parse(time.DateOnly, r.Date)
+	if err != nil {
+		return rate.Rate{}, err
+	}
+	if !r.Rate.IsPositive() {
+		return rate.Rate{}, fmt.Errorf("the rate of %s is %s", r.Date, r.Rate)
+	}
+	return rate.Rate{Value: r.Rate, On: on}, nil
 }

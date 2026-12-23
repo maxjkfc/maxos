@@ -14,7 +14,7 @@ import (
 )
 
 func TestAMonthIsComparedWithTheSameDaysOfTheOnesBeforeThroughTheRealUseCases(t *testing.T) {
-	w := newSpendingWorld(t) // today is the 14th of November 2026
+	w := newSpendingWorld(t, nil) // today is the 14th of November 2026
 	compare := func(month time.Time) (usecase.GetSpendingComparisonOutput, []string) {
 		t.Helper()
 		out, err := w.GetSpendingComparison.GetSpendingComparison(context.Background(), usecase.GetSpendingComparisonInput{Month: month})
@@ -73,7 +73,7 @@ func TestAMonthIsComparedWithTheSameDaysOfTheOnesBeforeThroughTheRealUseCases(t 
 }
 
 func TestRewardsAreAddedUpByYearAndAccountThroughTheRealUseCases(t *testing.T) {
-	w := newSpendingWorld(t)
+	w := newSpendingWorld(t, nil)
 	reward := func(on time.Time, account, instrument uuid.UUID, amount, base string, feeFrom ...uuid.UUID) usecase.Transaction {
 		t.Helper()
 		d := w.details(w.key())

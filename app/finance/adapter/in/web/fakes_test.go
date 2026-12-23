@@ -76,6 +76,7 @@ type fake struct {
 
 	compared usecase.GetSpendingComparisonOutput
 	rewards  usecase.GetRewardsOutput
+	worth    usecase.GetNetWorthOutput
 
 	comparedIn usecase.GetSpendingComparisonInput
 }
@@ -239,6 +240,10 @@ func (f *fake) GetSpendingComparison(_ context.Context, in usecase.GetSpendingCo
 	return f.compared, f.call("GetSpendingComparison")
 }
 
+func (f *fake) GetNetWorth(context.Context, usecase.GetNetWorthInput) (usecase.GetNetWorthOutput, error) {
+	return f.worth, f.call("GetNetWorth")
+}
+
 func (f *fake) GetRewards(context.Context) (usecase.GetRewardsOutput, error) {
 	return f.rewards, f.call("GetRewards")
 }
@@ -292,6 +297,7 @@ func (f *fake) ports() Ports {
 		GetSpending:           f,
 		GetSpendingTrend:      f,
 		GetRewards:            f,
+		GetNetWorth:           f,
 		GetSpendingComparison: f,
 		GetDraftSummary:       f,
 		ListAccounts:          f,

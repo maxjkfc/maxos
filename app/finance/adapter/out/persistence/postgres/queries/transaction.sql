@@ -324,3 +324,13 @@ JOIN fin_transaction t ON t.id = r.transaction_id
 JOIN fin_posting a ON a.transaction_id = t.id AND a.book = 'account' AND a.quantity > 0
 WHERE t.status = 'confirmed' AND r.book = 'reward' AND t.occurred_on <= @day
 GROUP BY 1, a.account_id;
+
+-- name: ListFlows :many
+-- What the confirmed transactions up to and including the day added to each book, for each
+-- day, kind of transaction and instrument. base_amount is zero for the books that have none.
+SELECT t.occurred_on, t.kind, p.book, p.instrument_id,
+       sum(p.quantity)::numeric AS quantity, COALESCE(sum(p.base_amount), 0)::numeric AS base_amount
+FROM fin_posting p
+JOIN fin_transaction t ON t.id = p.transaction_id
+WHERE t.status = 'confirmed' AND t.occurred_on <= @day
+GROUP BY t.occurred_on, t.kind, p.book, p.instrument_id;

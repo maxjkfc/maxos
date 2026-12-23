@@ -1,0 +1,26 @@
+package rate
+
+import (
+	"context"
+	"errors"
+	"time"
+)
+
+// ErrNoSource is returned for an instrument that no source has prices of.
+var ErrNoSource = errors.New("no source of prices for the instrument")
+
+// Instrument is what a price is asked of: a code, what kind of thing it is ("fiat", "crypto",
+// "stock" or "fund"), and whether it is a currency.
+type Instrument struct {
+	Code       string
+	Kind       string
+	IsCurrency bool
+}
+
+// History gives what one unit of an instrument was worth in the base currency (TWD).
+type History interface {
+	// Prices returns the prices of the days from the first to the last, both included, oldest
+	// first. A day that has none, such as a Sunday, is not in it. The price of today may be
+	// that of now. The error is ErrNoSource for an instrument that no source has.
+	Prices(ctx context.Context, instrument Instrument, from, to time.Time) ([]Rate, error)
+}

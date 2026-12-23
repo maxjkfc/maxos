@@ -45,6 +45,7 @@ type Ports struct {
 	GetSpending           usecase.GetSpending
 	GetSpendingTrend      usecase.GetSpendingTrend
 	GetRewards            usecase.GetRewards
+	GetNetWorth           usecase.GetNetWorth
 	GetSpendingComparison usecase.GetSpendingComparison
 	GetDraftSummary       usecase.GetDraftSummary
 
@@ -66,13 +67,14 @@ type handlers struct {
 
 // NewRegistrar returns the registrar that adds the pages of the finance context to
 // the site: the overview, the transactions, the drafts, the statements of cards, the
-// budgets, the spending and the rewards.
+// budgets, the spending, the rewards and the net worth.
 func NewRegistrar(p Ports) webserver.Registrar {
 	h := &handlers{p: p}
 	return func(site *webserver.Site) {
 		site.Templates(templateFS, "templates/*.gohtml")
 
 		site.Nav(webserver.NavItem{Order: 10, Key: navOverview, Label: "總覽", Href: "/app/"})
+		site.Nav(webserver.NavItem{Order: 15, Key: navNetWorth, Label: "淨資產", Href: "/app/networth"})
 		site.Nav(webserver.NavItem{Order: 20, Key: navTransactions, Label: "交易", Href: "/app/transactions"})
 		site.Nav(webserver.NavItem{Order: 30, Key: navDrafts, Label: "草稿", Href: "/app/drafts"})
 		site.Nav(webserver.NavItem{Order: 40, Key: navCards, Label: "信用卡帳單", Href: "/app/cards"})
@@ -89,6 +91,7 @@ func NewRegistrar(p Ports) webserver.Registrar {
 		site.Get("/app/budgets", h.budgets)
 		site.Get("/app/spending", h.spending)
 		site.Get("/app/rewards", h.rewards)
+		site.Get("/app/networth", h.netWorth)
 	}
 }
 
@@ -100,6 +103,7 @@ const (
 	navCards        = "cards"
 	navBudgets      = "budgets"
 	navSpending     = "spending"
+	navNetWorth     = "networth"
 	navRewards      = "rewards"
 )
 

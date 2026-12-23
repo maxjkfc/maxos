@@ -560,6 +560,53 @@ func (q *Queries) ListDraftPostings(ctx context.Context) ([]ListDraftPostingsRow
 	return items, nil
 }
 
+const listFlows = `-- name: ListFlows :many
+SELECT t.occurred_on, t.kind, p.book, p.instrument_id,
+       sum(p.quantity)::numeric AS quantity, COALESCE(sum(p.base_amount), 0)::numeric AS base_amount
+FROM fin_posting p
+JOIN fin_transaction t ON t.id = p.transaction_id
+WHERE t.status = 'confirmed' AND t.occurred_on <= $1
+GROUP BY t.occurred_on, t.kind, p.book, p.instrument_id
+`
+
+type ListFlowsRow struct {
+	OccurredOn   time.Time
+	Kind         string
+	Book         string
+	InstrumentID uuid.UUID
+	Quantity     decimal.Decimal
+	BaseAmount   decimal.Decimal
+}
+
+// What the confirmed transactions up to and including the day added to each book, for each
+// day, kind of transaction and instrument. base_amount is zero for the books that have none.
+func (q *Queries) ListFlows(ctx context.Context, day time.Time) ([]ListFlowsRow, error) {
+	rows, err := q.db.Query(ctx, listFlows, day)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListFlowsRow
+	for rows.Next() {
+		var i ListFlowsRow
+		if err := rows.Scan(
+			&i.OccurredOn,
+			&i.Kind,
+			&i.Book,
+			&i.InstrumentID,
+			&i.Quantity,
+			&i.BaseAmount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listInstalmentPlans = `-- name: ListInstalmentPlans :many
 SELECT o.id AS plan_id,
        op.account_id::uuid AS account_id,
