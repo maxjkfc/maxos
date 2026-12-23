@@ -75,7 +75,7 @@ func (s *Service) SaveRecurringCharge(ctx context.Context, in usecase.SaveRecurr
 	started := false
 	if i := slices.IndexFunc(all, func(o model.RecurringCharge) bool { return fold(o.Name) == fold(c.Name) }); i >= 0 {
 		c.ID, started = all[i].ID, all[i].StartsOn.Equal(c.StartsOn)
-		if err := s.checkKeepsDue(ctx, c); err != nil {
+		if err := s.prepareChange(ctx, c); err != nil {
 			return usecase.RecurringCharge{}, err
 		}
 	}
@@ -88,8 +88,11 @@ func (s *Service) SaveRecurringCharge(ctx context.Context, in usecase.SaveRecurr
 	return toCharge(c, s.today()), nil
 }
 
-// checkKeepsDue refuses a change to c that would leave out a day that is due.
-func (s *Service) checkKeepsDue(ctx context.Context, c model.RecurringCharge) error {
+// prepareChange refuses a change to c that would leave out a day that is due. It settles the
+// days that are recorded, which were only worked out so far, with the charge as it was: with
+// another amount or account they would not be found again. That is so whatever becomes of the
+// change.
+func (s *Service) prepareChange(ctx context.Context, c model.RecurringCharge) error {
 	now, err := s.GetRecurringCharges(ctx)
 	if err != nil {
 		return err
@@ -104,6 +107,14 @@ func (s *Service) checkKeepsDue(ctx context.Context, c model.RecurringCharge) er
 	if len(dropped) > 0 {
 		return fmt.Errorf("%w: %s", usecase.ErrDueDaysDropped, strings.Join(dropped, ", "))
 	}
+	for _, r := range now.Recorded {
+		if r.ChargeID != c.ID || r.TransactionID == nil {
+			continue
+		}
+		if err := s.charges.Settle(ctx, model.RecurringSettled{ChargeID: c.ID, DueOn: r.DueOn, TransactionID: r.TransactionID}); err != nil {
+			return fmt.Errorf("settle %s of the recurring charge %q: %w", r.DueOn.Format(time.DateOnly), c.Name, err)
+		}
+	}
 	return nil
 }
 
@@ -113,9 +124,12 @@ func (s *Service) StopRecurringCharge(ctx context.Context, id uuid.UUID) (usecas
 	if err != nil {
 		return usecase.RecurringCharge{}, err
 	}
-	yesterday := s.today().AddDate(0, 0, -1)
-	if c.EndsOn == nil || c.EndsOn.After(yesterday) {
-		c.EndsOn = &yesterday
+	end := s.today()
+	if !slices.ContainsFunc(c.DueUpTo(end), end.Equal) {
+		end = end.AddDate(0, 0, -1)
+	}
+	if c.EndsOn == nil || c.EndsOn.After(end) {
+		c.EndsOn = &end
 		if err := s.charges.Save(ctx, c); err != nil {
 			return usecase.RecurringCharge{}, fmt.Errorf("stop the recurring charge %q: %w", c.Name, err)
 		}
@@ -128,6 +142,10 @@ func (s *Service) charge(ctx context.Context, id uuid.UUID) (model.RecurringChar
 	if err != nil {
 		return model.RecurringCharge{}, err
 	}
+	return chargeOf(id, all)
+}
+
+func chargeOf(id uuid.UUID, all []model.RecurringCharge) (model.RecurringCharge, error) {
 	i := slices.IndexFunc(all, func(c model.RecurringCharge) bool { return c.ID == id })
 	if i < 0 {
 		return model.RecurringCharge{}, fmt.Errorf("recurring charge %s: %w", id, model.ErrNotFound)
@@ -135,9 +153,19 @@ func (s *Service) charge(ctx context.Context, id uuid.UUID) (model.RecurringChar
 	return all[i], nil
 }
 
+// fallsDue reports whether the day that was settled is still one of its charge.
+func fallsDue(all []model.RecurringCharge, s model.RecurringSettled, today time.Time) bool {
+	c, err := chargeOf(s.ChargeID, all)
+	return err == nil && slices.ContainsFunc(c.DueUpTo(today), s.DueOn.Equal)
+}
+
 // SettleRecurringCharge implements usecase.SettleRecurringCharge.
 func (s *Service) SettleRecurringCharge(ctx context.Context, in usecase.SettleRecurringChargeInput) (*usecase.Transaction, error) {
-	c, err := s.charge(ctx, in.ChargeID)
+	all, err := s.charges.List(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list the recurring charges: %w", err)
+	}
+	c, err := chargeOf(in.ChargeID, all)
 	if err != nil {
 		return nil, err
 	}
@@ -161,16 +189,16 @@ func (s *Service) SettleRecurringCharge(ctx context.Context, in usecase.SettleRe
 	var before *usecase.Transaction
 	for _, was := range settled {
 		switch {
-		case was.ChargeID != c.ID || was.TransactionID == nil:
-		case was.DueOn.Equal(due) && !was.Void && (in.TransactionID == nil || *in.TransactionID != *was.TransactionID):
+		case was.TransactionID == nil:
+		case was.ChargeID == c.ID && was.DueOn.Equal(due) && !was.Void && (in.TransactionID == nil || *in.TransactionID != *was.TransactionID):
 			t, err := s.transaction.GetTransaction(ctx, *was.TransactionID)
 			if err != nil {
 				return nil, err
 			}
 			before = &t
-		case in.TransactionID != nil && *in.TransactionID == *was.TransactionID && !slices.ContainsFunc(days, was.DueOn.Equal):
-			// It was the charge of a day that is none any more, since the charge was changed.
-			if err := s.charges.Unsettle(ctx, c.ID, was.DueOn); err != nil {
+		case in.TransactionID != nil && *in.TransactionID == *was.TransactionID && !fallsDue(all, was, s.today()):
+			// It was of a day that is none any more, since that charge was changed or stopped.
+			if err := s.charges.Unsettle(ctx, was.ChargeID, was.DueOn); err != nil {
 				return nil, err
 			}
 		}
@@ -185,13 +213,16 @@ func (s *Service) SettleRecurringCharge(ctx context.Context, in usecase.SettleRe
 	return before, nil
 }
 
-// expense is an expense that no charge is yet. Its quantity is what it took of the account.
+// expense is an expense that no charge is, on a day that is due. Its quantity is what it took
+// of the account. was is the charge that it was settled for on a day that is none any more:
+// it is surely no other one, though it may be.
 type expense struct {
 	usecase.Transaction
 	accountID  uuid.UUID
 	instrument uuid.UUID
 	quantity   decimal.Decimal
 	taken      bool
+	was        *uuid.UUID
 }
 
 func (e expense) isFor(category uuid.UUID) bool {
@@ -213,14 +244,10 @@ func (s *Service) GetRecurringCharges(ctx context.Context) (usecase.GetRecurring
 
 	open := make([][]usecase.DueCharge, len(charges)) // of each charge
 	first := today
-	known := make(map[uuid.UUID]bool, len(settled)) // the transactions that are a charge
 	for i, c := range charges {
 		for _, day := range c.DueUpTo(today) {
 			if j := slices.IndexFunc(settled, func(s model.RecurringSettled) bool { return s.ChargeID == c.ID && s.DueOn.Equal(day) }); j >= 0 && !settled[j].Void {
 				out.Recorded = append(out.Recorded, usecase.RecordedCharge{ChargeID: c.ID, DueOn: day, TransactionID: settled[j].TransactionID})
-				if id := settled[j].TransactionID; id != nil {
-					known[*id] = true
-				}
 				continue
 			}
 			if day.Before(s.yearAgo()) {
@@ -233,7 +260,7 @@ func (s *Service) GetRecurringCharges(ctx context.Context) (usecase.GetRecurring
 		}
 	}
 	if slices.ContainsFunc(open, func(d []usecase.DueCharge) bool { return len(d) > 0 }) {
-		expenses, err := s.expenses(ctx, first.AddDate(0, 0, -usecase.MaybeDays), known)
+		expenses, err := s.expenses(ctx, first.AddDate(0, 0, -usecase.MaybeDays), charges, settled)
 		if err != nil {
 			return usecase.GetRecurringChargesOutput{}, err
 		}
@@ -291,7 +318,13 @@ func (s *Service) GetRecurringCharges(ctx context.Context) (usecase.GetRecurring
 }
 
 // expenses reads those from the day on, up to MaybeDays after today, that are no charge yet.
-func (s *Service) expenses(ctx context.Context, from time.Time, known map[uuid.UUID]bool) ([]expense, error) {
+func (s *Service) expenses(ctx context.Context, from time.Time, charges []model.RecurringCharge, settled []model.RecurringSettled) ([]expense, error) {
+	known := make(map[uuid.UUID]model.RecurringSettled, len(settled))
+	for _, r := range settled {
+		if r.TransactionID != nil {
+			known[*r.TransactionID] = r
+		}
+	}
 	to := s.today().AddDate(0, 0, usecase.MaybeDays)
 	var out []expense
 	for offset := 0; ; offset += usecase.MaxListLimit {
@@ -302,12 +335,19 @@ func (s *Service) expenses(ctx context.Context, from time.Time, known map[uuid.U
 			return nil, err
 		}
 		for _, t := range page.Transactions {
-			if known[t.ID] || t.Status == string(model.StatusVoid) {
+			if t.Status == string(model.StatusVoid) {
 				continue
+			}
+			var was *uuid.UUID
+			if r, ok := known[t.ID]; ok {
+				if fallsDue(charges, r, s.today()) {
+					continue
+				}
+				was = &r.ChargeID
 			}
 			for _, p := range t.Postings {
 				if p.AccountID != nil && p.Book == string(model.BookAccount) {
-					out = append(out, expense{Transaction: t, accountID: *p.AccountID, instrument: p.InstrumentID, quantity: p.Quantity.Neg()})
+					out = append(out, expense{Transaction: t, accountID: *p.AccountID, instrument: p.InstrumentID, quantity: p.Quantity.Neg(), was: was})
 					break
 				}
 			}
@@ -327,7 +367,7 @@ func match(c model.RecurringCharge, open []usecase.DueCharge, expenses []expense
 		days = append(days, model.Movement{On: due.DueOn})
 	}
 	for i, e := range expenses {
-		if !e.taken && e.instrument == c.InstrumentID && is(e, c) {
+		if !e.taken && (e.was == nil || *e.was == c.ID) && e.instrument == c.InstrumentID && is(e, c) {
 			entries, indexes = append(entries, model.Movement{On: e.OccurredOn}), append(indexes, i)
 		}
 	}

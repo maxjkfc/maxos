@@ -54,7 +54,7 @@ func addSetChargeTool(s *sdk.Server, uc usecase.SetNamedCharge) {
 		Name: "set_recurring_charge",
 		Description: "Add an expense that comes back every so many months, such as a subscription, an insurance or rent, or change one. " +
 			"It takes effect at once and records nothing: once a day it is charged on has come, get_recurring_charges has it as due. " +
-			"To change it, give all of it again; a new amount goes for every day that is not recorded, so record what is due at the old one first. A purchase paid in instalments is not one, and neither is a transfer or a trade.",
+			"To change it, give all of it again; a new amount or account goes for every day that is not recorded, so record what is due at the old one first; what is recorded stays so. A purchase paid in instalments is not one, and neither is a transfer or a trade.",
 		Annotations: setAnnotations("Set a recurring charge"),
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, in chargeInput) (*sdk.CallToolResult, chargeOutput, error) {
 		r := &reader{}
@@ -88,7 +88,7 @@ type stopChargeInput struct {
 func addStopChargeTool(s *sdk.Server, uc usecase.StopNamedCharge) {
 	sdk.AddTool(s, &sdk.Tool{
 		Name: "stop_recurring_charge",
-		Description: "End a recurring charge that the owner has cancelled: it is charged no more from today on. What is due from before today stays due, and what is recorded stays. " +
+		Description: "End a recurring charge that the owner has cancelled: it is charged no more after today. What is due by now stays due: skip it when it was not charged. What is recorded stays. " +
 			"To take it up again, set it again.",
 		Annotations: setAnnotations("Stop a recurring charge"),
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, in stopChargeInput) (*sdk.CallToolResult, chargeOutput, error) {

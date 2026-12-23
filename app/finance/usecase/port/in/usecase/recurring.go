@@ -128,8 +128,8 @@ type RecordedCharge struct {
 	TransactionID *uuid.UUID
 }
 
-// StopRecurringCharge ends a charge: it falls due no more after yesterday. Days before that
-// stay due. Stopping one that has ended changes nothing.
+// StopRecurringCharge ends a charge: it falls due no more after today. Today, when it does,
+// and days before that stay due. Stopping one that has ended changes nothing.
 type StopRecurringCharge interface {
 	StopRecurringCharge(ctx context.Context, id uuid.UUID) (RecurringCharge, error)
 }

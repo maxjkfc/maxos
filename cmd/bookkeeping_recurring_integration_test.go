@@ -364,3 +364,53 @@ func TestAChargeOfWhatIsNoLongerInUse(t *testing.T) {
 		t.Errorf("recorded %+v", r)
 	}
 }
+
+// TestAChangeDoesNotForgetWhatWasRecorded: the expenses have other names, so that only their
+// amount and account say that they are the charge.
+func TestAChangeDoesNotForgetWhatWasRecorded(t *testing.T) {
+	b := newBooksOfAllKinds(t)
+	for _, day := range []string{"2026-08-10", "2026-09-10", "2026-10-10", "2026-11-10"} {
+		b.ok("record_expense", expense(map[string]any{"date": day, "lines": lunchOf("390"), "description": "媽媽"}), &struct{}{})
+	}
+	b.charge("孝親費", "2026-08-10", nil)
+	for _, more := range []map[string]any{{"amount": "500"}, {"amount": "500", "account": "國泰銀行"}} {
+		b.charge("孝親費", "2026-08-10", more)
+		if got := b.due(); got != "" {
+			t.Errorf("after %v, due %q", more, got)
+		}
+	}
+}
+
+func TestAStoppedChargeKeepsItsDaysAndItsExpenses(t *testing.T) {
+	b := newBooks(t)
+	b.charge("One", "2026-11-14", nil)
+	b.ok("stop_recurring_charge", map[string]any{"name": "One"}, &struct{}{})
+	if got := b.due(); got != "One 2026-11-14" {
+		t.Fatalf("stopped on the day it is due: %q", got)
+	}
+	was := b.settle("One", "2026-11-14", "record", nil).Transaction.ID
+	b.charge("Two", "2026-11-14", nil)
+	if got := b.due(); got != "Two 2026-11-14" {
+		t.Errorf("the expense of One is not Two: due %q", got)
+	}
+	// Even when One is on other days now; but then it may be.
+	b.charge("One", "2026-12-14", nil)
+	if got := b.due(); got != "Two 2026-11-14?" {
+		t.Errorf("then due %q", got)
+	}
+	if r := b.settle("Two", "2026-11-14", "link", map[string]any{"transaction_id": was}); r.Problem != "" || b.due() != "" {
+		t.Errorf("linked to what One was: %+v, due %q", r, b.due())
+	}
+}
+
+func TestAChargeOfManyYears(t *testing.T) {
+	b := newBooks(t)
+	b.charge("Rent", "2025-11-14", nil)
+	if _, err := b.pool.Exec(context.Background(), `UPDATE fin_recurring_charge SET starts_on = '2023-01-13'`); err != nil {
+		t.Fatal(err)
+	}
+	b.charge("Rent", "2023-01-13", map[string]any{"amount": "500"}) // it has that first day already
+	if got := strings.Split(b.due(), ", "); len(got) != 12 || got[0] != "Rent 2025-12-13" {
+		t.Errorf("due %q, want those of a year", got)
+	}
+}
