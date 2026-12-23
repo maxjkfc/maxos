@@ -112,7 +112,7 @@ type SetProjectPeriodInput struct {
 
 // SetProjectActivePeriod sets, or clears, the days a project is under way. The
 // end may not be before the start, and when the project has a period, the active
-// period must lie within it.
+// period must lie within it (an *OutsidePeriodError otherwise).
 type SetProjectActivePeriod interface {
 	SetProjectActivePeriod(ctx context.Context, in SetProjectActivePeriodInput) (Project, error)
 }

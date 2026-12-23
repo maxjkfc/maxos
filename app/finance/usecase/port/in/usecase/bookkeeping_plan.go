@@ -17,6 +17,9 @@ var (
 	// ErrOutsidePeriod is returned for an active period that is not within the period of
 	// its project.
 	ErrOutsidePeriod = errors.New("the days are not all within the period of the project")
+	// ErrProjectHasArea is returned for a default area given for a project that is there
+	// already and has another one, or none.
+	ErrProjectHasArea = errors.New("a default area can only be given for a new project, and this one is there already without it: leave default_area out")
 )
 
 // NoteReconciliation notes what an account really holds, and drafts the difference from
@@ -145,9 +148,9 @@ type NamedShare struct {
 }
 
 // SetNamedAreaBudget is SetAreaBudget by names. An amount of zero ends the budget from the
-// month on.
+// month on. It returns the later months that a budget is set for (see AreaBudget).
 type SetNamedAreaBudget interface {
-	SetNamedAreaBudget(ctx context.Context, in SetNamedAreaBudgetInput) error
+	SetNamedAreaBudget(ctx context.Context, in SetNamedAreaBudgetInput) ([]time.Time, error)
 }
 
 // SetNamedAreaBudgetInput is the budget.

@@ -37,7 +37,7 @@ func (b *books) spend(amount string, changes map[string]any) {
 func TestReconcilingRecordsWhatIsMissing(t *testing.T) {
 	b := newBooksOfAllKinds(t)
 	count := func(balance, currency string, more map[string]any) map[string]any {
-		args := asked(map[string]any{"account": "國泰銀行", "currency": currency, "actual_balance": balance})
+		args := asked(map[string]any{"account": "國泰銀行", "currency": currency, "actual_balance": balance, "no_project": false})
 		for k, v := range more {
 			args[k] = v
 		}
@@ -63,6 +63,10 @@ func TestReconcilingRecordsWhatIsMissing(t *testing.T) {
 	}
 	if m := moves(*got.Draft); !slices.Equal(m, []string{"account(國泰銀行) -30.5 TWD", "expense(未記錄) 30.5 TWD =30.5"}) {
 		t.Errorf("postings %q", m)
+	}
+	// What was missed since the last time is not of the trip that is under way.
+	if got.Draft.Project != "" || got.Draft.Area != "" {
+		t.Errorf("the difference went to %q and %q", got.Draft.Project, got.Draft.Area)
 	}
 	var again reconciled
 	b.ok("reconcile_account", args, &again)
@@ -115,7 +119,28 @@ func TestReconcilingAnotherCurrencyWorksTheDifferenceOut(t *testing.T) {
 
 	b.ok("discard_draft", map[string]any{"id": b.drafts()[2].ID}, &struct{}{}) // the USD
 	b.rates.err = errors.New("connection refused")
-	b.refused("reconcile_account", args("USD", "20", ""), "no exchange rate of USD", "difference_twd")
+	b.refused("reconcile_account", args("USD", "20", ""), "the difference is 20", "no exchange rate of USD", "difference_twd")
+	named := args("TWD", "-7", "")
+	named["project"], named["no_project"] = "沖繩", false
+	b.ok("reconcile_account", named, &got)
+	if got.Draft.Project != "沖繩" {
+		t.Errorf("the difference went to %q, want the project that was named", got.Draft.Project)
+	}
+}
+
+func TestTheDifferenceIsWorthWhatItIsWhenItIsRecorded(t *testing.T) {
+	b := newBooksOfAllKinds(t)
+	b.rates.meanwhile = func() {
+		b.rates.meanwhile = nil
+		var other reconciled
+		b.ok("reconcile_account", asked(map[string]any{"account": "海妖", "currency": "USD", "actual_balance": "4", "difference_twd": "100"}), &other)
+		b.confirm(other.Draft.ID)
+	}
+	var got reconciled
+	b.ok("reconcile_account", asked(map[string]any{"account": "海妖", "currency": "USD", "actual_balance": "10"}), &got)
+	if m := moves(*got.Draft); !slices.Equal(m, []string{"account(海妖) 6 USD", "income(未記錄) -6 USD =-198.63"}) {
+		t.Errorf("reconciled %q, want the 6 USD that are left at the rate", m)
+	}
 }
 
 func TestBalancesAndDealingsCountWhatIsConfirmed(t *testing.T) {
@@ -141,6 +166,10 @@ func TestBalancesAndDealingsCountWhatIsConfirmed(t *testing.T) {
 	b.ok("get_dealings", map[string]any{"party": "joyce"}, &got)
 	if want := []row{{"", "Joyce", "TWD", "80"}}; !slices.Equal(got.Dealings, want) {
 		t.Errorf("dealings %+v, want %+v", got.Dealings, want)
+	}
+	b.ok("get_dealings", map[string]any{"date": "2026-11-13"}, &got)
+	if len(got.Dealings) != 0 {
+		t.Errorf("dealings before anything happened: %+v", got.Dealings)
 	}
 	b.refused("get_balances", map[string]any{"account": "國泰"}, `no account is called "國泰"`)
 	b.refused("get_dealings", map[string]any{"date": "昨天"}, "YYYY-MM-DD")
@@ -206,12 +235,40 @@ func TestBudgetsAreSetComparedAndTakenAway(t *testing.T) {
 		t.Errorf("budgets %+v, want none left", got)
 	}
 
+	// A month to come has a budget already, which this one does not touch.
+	set("set_area_budget", map[string]any{"area": "旅遊", "from_month": "2027-01", "amount": "9000"})
+	var out struct {
+		Later []string `json:"later_months"`
+	}
+	b.ok("set_area_budget", map[string]any{"area": "旅遊", "from_month": "2026-11", "amount": "0"}, &out)
+	if !slices.Equal(out.Later, []string{"2027-01"}) {
+		t.Errorf("later months %q, want the one that takes over", out.Later)
+	}
+	var january budgets
+	b.ok("get_budgets", map[string]any{"month": "2027-01"}, &january)
+	if january.Month != "2027-01" || len(january.Areas) != 1 || january.Areas[0].Budget != "9000" || january.Areas[0].Spent != "0" {
+		t.Errorf("January %+v", january)
+	}
+
 	b.refused("set_area_budget", map[string]any{"area": "旅遊", "from_month": "11 月", "amount": "x"}, "from_month must be", "amount must be")
 	b.refused("set_area_budget", map[string]any{"area": "旅行", "from_month": "2026-11", "amount": "1"}, `no area is called "旅行"`, "旅遊", "Nothing was changed")
 	b.refused("set_project_budget", map[string]any{"project": "沖繩", "amount": "100", "allocations": []map[string]any{{"category": "飲食", "amount": "101"}}}, "refused", "more than the budget")
 	b.refused("set_project_budget", map[string]any{"project": "沖繩", "amount": "100", "allocations": []map[string]any{{"category": "飲食", "amount": "1"}, {"category": "午餐", "amount": "1"}}}, "refused", "parent")
 	b.refused("set_project_budget", map[string]any{"project": "沖繩", "amount": "1", "remove": true}, "not both")
 	b.refused("set_project_budget", map[string]any{"project": "沖繩"}, "amount must be")
+
+	// What is archived can lose its budget, and not get one.
+	set("set_project_budget", map[string]any{"project": "沖繩", "amount": "100"})
+	for _, table := range []string{"catalog_project", "catalog_area"} {
+		if _, err := b.pool.Exec(t.Context(), `UPDATE `+table+` SET archived_at = now()`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b.refused("set_project_budget", map[string]any{"project": "沖繩", "amount": "200"}, "no project")
+	set("set_project_budget", map[string]any{"project": "沖繩", "remove": true})
+	b.refused("set_project_budget", map[string]any{"remove": true, "project": " "}, "no project")
+	b.refused("set_area_budget", map[string]any{"area": "旅遊", "from_month": "2027-01", "amount": "1"}, "no area")
+	set("set_area_budget", map[string]any{"area": "旅遊", "from_month": "2027-01", "amount": "0"})
 }
 
 type project struct {
@@ -279,6 +336,13 @@ func TestATripIsStartedEndedAndTakenAway(t *testing.T) {
 	b.refused("set_active_project", map[string]any{"name": "福岡"}, "clear_active_days")
 	b.refused("set_active_project", map[string]any{"name": "福岡", "active_from": "2026-12-05", "active_to": "2026-12-06", "clear_active_days": true}, "not both")
 	b.refused("set_active_project", map[string]any{"name": " ", "create": true}, "no project")
+	b.refused("set_active_project", map[string]any{"name": "東\x00京", "create": true}, "refused", "NUL")
+	b.refused("set_active_project", map[string]any{"name": "福岡", "clear_active_days": true, "default_area": "旅行"}, `no area is called "旅行"`)
+	other := set(map[string]any{"name": "台中", "create": true})
+	if !other.Created || other.DefaultArea != "" {
+		t.Errorf("created %+v", other)
+	}
+	b.refused("set_active_project", map[string]any{"name": "台中", "clear_active_days": true, "default_area": "旅遊"}, "refused", "leave default_area out")
 	b.refused("set_active_project", map[string]any{"name": "東京", "create": true, "default_area": "旅行"}, `no area is called "旅行"`)
 
 	// Within the period of the project, when it has one; and an archived one is not made again.

@@ -130,6 +130,7 @@ func (s *Service) Reconcile(ctx context.Context, in usecase.ReconcileInput) (use
 			RecordedBalance:      recorded,
 			ActualBalance:        in.ActualBalance,
 			DifferenceBaseAmount: in.DifferenceBaseAmount,
+			DifferenceBaseRate:   in.DifferenceBaseRate,
 		})
 		if err != nil {
 			return err

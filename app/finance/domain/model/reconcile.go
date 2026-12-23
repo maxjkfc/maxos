@@ -32,6 +32,10 @@ type ReconcileParams struct {
 	// currency it must be left out (ErrBaseAmountNotAllowed). It is not looked at
 	// when there is no difference.
 	DifferenceBaseAmount *decimal.Decimal
+	// DifferenceBaseRate is what one unit of the instrument is worth in the base currency.
+	// The base amount is the difference at it, where one is required and
+	// DifferenceBaseAmount is nil.
+	DifferenceBaseRate *decimal.Decimal
 }
 
 // Reconciliation is what comes of reconciling an account.
@@ -115,11 +119,15 @@ func Reconcile(p ReconcileParams) (Reconciliation, error) {
 // currency: an expense of the system category of expenses when the account holds
 // less, an income of the one of incomes when it holds more.
 func unrecordedPosting(p ReconcileParams, difference decimal.Decimal) (Posting, error) {
-	if p.Instrument.ID != BaseCurrencyID && p.DifferenceBaseAmount == nil {
-		return Posting{}, &DifferenceBaseAmountRequiredError{InstrumentCode: p.Instrument.Code, Difference: difference}
-	}
 	magnitude := difference.Abs()
-	baseAmount, err := baseAmountOf(p.Instrument, p.BaseCurrency, magnitude, p.DifferenceBaseAmount)
+	given := p.DifferenceBaseAmount
+	if p.Instrument.ID != BaseCurrencyID && given == nil {
+		if p.DifferenceBaseRate == nil {
+			return Posting{}, &DifferenceBaseAmountRequiredError{InstrumentCode: p.Instrument.Code, Difference: difference}
+		}
+		given = new(magnitude.Mul(*p.DifferenceBaseRate).Round(int32(p.BaseCurrency.Decimals)))
+	}
+	baseAmount, err := baseAmountOf(p.Instrument, p.BaseCurrency, magnitude, given)
 	if err != nil {
 		return Posting{}, fmt.Errorf("difference: %w", err)
 	}

@@ -25,15 +25,19 @@ import (
 )
 
 // fakeRates answers every currency with one rate, or with an error, and keeps what it
-// was asked.
+// was asked. meanwhile is what else happens while it is asked.
 type fakeRates struct {
-	rate  financerate.Rate
-	err   error
-	asked []string
+	rate      financerate.Rate
+	err       error
+	asked     []string
+	meanwhile func()
 }
 
 func (f *fakeRates) Rate(_ context.Context, currency string, day time.Time) (financerate.Rate, error) {
 	f.asked = append(f.asked, currency+" "+day.Format(time.DateOnly))
+	if f.meanwhile != nil {
+		f.meanwhile()
+	}
 	return f.rate, f.err
 }
 
@@ -407,10 +411,20 @@ func TestCallsAtTheSameTimeWithOneKeyRecordOneExpense(t *testing.T) {
 // recording the expense holds, and has the draft of that call discarded, while a repeat
 // of it waits.
 func TestACallUnderWayDoesNotBringADiscardedDraftBack(t *testing.T) {
-	b := newBooks(t)
+	t.Run("record_expense", func(t *testing.T) {
+		b := newBooks(t)
+		b.discardedUnderWay("record_expense", expense(map[string]any{"date": "昨天"}))
+	})
+	t.Run("reconcile_account", func(t *testing.T) {
+		b := newBooks(t)
+		b.discardedUnderWay("reconcile_account", asked(map[string]any{"date": "昨天", "account": "國泰Cube 信用卡", "currency": "TWD", "actual_balance": "-5"}))
+	})
+}
+
+func (b *books) discardedUnderWay(tool string, args map[string]any) {
+	t := b.t
 	ctx := context.Background()
-	args := expense(map[string]any{"date": "昨天"})
-	b.refused("record_expense", args) // leaves the inbox item, and no more
+	b.refused(tool, args) // leaves the inbox item, and no more
 	args["date"] = "2026-11-14"
 	var item uuid.UUID
 	if err := b.pool.QueryRow(ctx, `SELECT id FROM inbox_item`).Scan(&item); err != nil {
@@ -424,7 +438,7 @@ func TestACallUnderWayDoesNotBringADiscardedDraftBack(t *testing.T) {
 	}
 	done := make(chan *mcp.CallToolResult, 1)
 	go func() {
-		res, _ := b.session.CallTool(ctx, &mcp.CallToolParams{Name: "record_expense", Arguments: args})
+		res, _ := b.session.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: args})
 		done <- res
 	}()
 	waiting := `SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted
@@ -524,12 +538,14 @@ func TestTheContextNamesWhatAnExpenseCanUse(t *testing.T) {
 		ExpenseCategories []string `json:"expense_categories"`
 		Projects          []struct {
 			Name        string
-			ActiveToday bool `json:"active_today"`
+			ActiveToday bool   `json:"active_today"`
+			From        string `json:"active_from"`
+			To          string `json:"active_to"`
 		}
 	}
 	b.ok("bookkeeping_context", map[string]any{}, &c)
 
-	if c.Today != "2026-11-14" || len(c.Accounts) != 1 || len(c.Projects) != 1 || !c.Projects[0].ActiveToday {
+	if c.Today != "2026-11-14" || len(c.Accounts) != 1 || len(c.Projects) != 1 || !c.Projects[0].ActiveToday || c.Projects[0].From == "" || c.Projects[0].To == "" {
 		t.Errorf("context = %+v", c)
 	}
 	if got, want := strings.Join(c.ExpenseCategories, " "), "娛樂 娛樂/其他 飲食 飲食/其他 飲食/午餐"; got != want {

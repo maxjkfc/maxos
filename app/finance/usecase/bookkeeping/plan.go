@@ -26,9 +26,11 @@ var (
 
 // NoteReconciliation is one of the notes, except that there may be nothing to record.
 //
-// How much the difference is only the ledger knows. When it asks for the amount of it in
-// the base currency, that is worked out and the ledger is asked again.
+// Whether there is a difference only the ledger knows. When it asks for what it is worth in
+// the base currency, it is asked again with the rate of the day. The difference is what was
+// missed since the last reconciliation, on whatever day, so it goes to no project by itself.
 func (s *Service) NoteReconciliation(ctx context.Context, in usecase.NoteReconciliationInput) (usecase.NoteReconciliationOutput, error) {
+	in.NoProject = in.NoProject || strings.TrimSpace(in.Project) == ""
 	var found usecase.ReconcileOutput
 	noted, err := s.note(ctx, model.KindReconciliation, in.NoteDetails, nil, func(_ context.Context, dir *directory, look *lookUp, conv *converter) (recorder, error) {
 		request := usecase.ReconcileInput{
@@ -46,10 +48,11 @@ func (s *Service) NoteReconciliation(ctx context.Context, in usecase.NoteReconci
 			found, err = s.d.Reconcile.Reconcile(ctx, request)
 			var lacks *model.DifferenceBaseAmountRequiredError
 			if errors.As(err, &lacks) {
-				request.DifferenceBaseAmount, err = conv.base(ctx, "the difference", request.InstrumentID, lacks.Difference.Abs(), nil)
-				if err != nil {
-					return usecase.RecordOutput{}, err
+				rate, rateErr := conv.rate(ctx, nameOf(request.InstrumentID, dir.instruments))
+				if rateErr != nil {
+					return usecase.RecordOutput{}, fmt.Errorf("the difference is %s: %w", lacks.Difference, rateErr)
 				}
+				request.DifferenceBaseRate = &rate
 				found, err = s.d.Reconcile.Reconcile(ctx, request)
 			}
 			if err != nil || found.Transaction == nil {
@@ -183,10 +186,10 @@ func (l *lookUp) shares(dir *directory, shares []usecase.NamedShare) []usecase.A
 }
 
 // SetNamedAreaBudget sets the budget. That of an archived area can be ended.
-func (s *Service) SetNamedAreaBudget(ctx context.Context, in usecase.SetNamedAreaBudgetInput) error {
+func (s *Service) SetNamedAreaBudget(ctx context.Context, in usecase.SetNamedAreaBudgetInput) ([]time.Time, error) {
 	dir, err := s.directory(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	var look lookUp
 	request := usecase.SetAreaBudgetInput{Month: in.Month, Amount: in.Amount, Allocations: look.shares(dir, in.Allocations)}
@@ -198,10 +201,10 @@ func (s *Service) SetNamedAreaBudget(ctx context.Context, in usecase.SetNamedAre
 		request.AreaID = look.id("area", in.Area, dir.areas)
 	}
 	if err := look.err(); err != nil {
-		return err
+		return nil, err
 	}
-	_, err = s.d.SetAreaBudget.SetAreaBudget(ctx, request)
-	return err
+	set, err := s.d.SetAreaBudget.SetAreaBudget(ctx, request)
+	return set.LaterMonths, err
 }
 
 // SetNamedProjectBudget sets the budget, or takes it away.
@@ -212,7 +215,12 @@ func (s *Service) SetNamedProjectBudget(ctx context.Context, in usecase.SetNamed
 	}
 	var look lookUp
 	shares := look.shares(dir, in.Allocations)
-	project := look.id("project", in.Project, dir.projects)
+	// The budget of an archived project can be taken away, as get_budgets still lists it.
+	projects := dir.projects
+	if in.Amount == nil {
+		projects = anyOf(projects)
+	}
+	project := look.id("project", in.Project, projects)
 	if err := look.err(); err != nil {
 		return err
 	}
@@ -238,6 +246,14 @@ func (s *Service) StartProject(ctx context.Context, in usecase.StartProjectInput
 	if err != nil {
 		return usecase.StartProjectOutput{}, err
 	}
+	if strings.ContainsRune(in.Name, 0) {
+		return usecase.StartProjectOutput{}, model.ErrTextHasNUL
+	}
+	var look lookUp
+	area := look.optional("area", in.DefaultArea, dir.areas)
+	if err := look.err(); err != nil {
+		return usecase.StartProjectOutput{}, err
+	}
 
 	var project catalogusecase.Project
 	id, err := find("project", in.Name, dir.projects)
@@ -249,20 +265,18 @@ func (s *Service) StartProject(ctx context.Context, in usecase.StartProjectInput
 				project = p
 			}
 		}
-		if period != nil && project.Period != nil &&
-			(period.From.Before(model.DateOf(project.Period.From)) || period.To.After(model.DateOf(project.Period.To))) {
-			return usecase.StartProjectOutput{}, fmt.Errorf("%w, which is %s to %s", usecase.ErrOutsidePeriod,
-				project.Period.From.Format(time.DateOnly), project.Period.To.Format(time.DateOnly))
+		if area != nil && (project.DefaultAreaID == nil || *project.DefaultAreaID != *area) {
+			return usecase.StartProjectOutput{}, usecase.ErrProjectHasArea
 		}
 		if period != nil || in.Clear {
 			project, err = s.d.SetProjectActivePeriod.SetProjectActivePeriod(ctx, catalogusecase.SetProjectActivePeriodInput{ID: id, ActivePeriod: period})
+			var outside *catalogusecase.OutsidePeriodError
+			if errors.As(err, &outside) {
+				return usecase.StartProjectOutput{}, fmt.Errorf("%w, which is %s to %s", usecase.ErrOutsidePeriod,
+					outside.Period.From.Format(time.DateOnly), outside.Period.To.Format(time.DateOnly))
+			}
 		}
 	case errors.As(err, &unknown) && !unknown.Ambiguous && in.Create && strings.TrimSpace(in.Name) != "":
-		var look lookUp
-		area := look.optional("area", in.DefaultArea, dir.areas)
-		if err := look.err(); err != nil {
-			return usecase.StartProjectOutput{}, err
-		}
 		// The names of archived projects are taken too.
 		if _, taken := find("project", in.Name, anyOf(dir.projects)); taken == nil {
 			return usecase.StartProjectOutput{}, fmt.Errorf("project %q: %w", in.Name, model.ErrArchived)

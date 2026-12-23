@@ -17,7 +17,7 @@ type reconcileInput struct {
 	detailsInput
 	Account       string `json:"account"`
 	Currency      string `json:"currency" jsonschema:"The code of what was counted: a currency, or another instrument such as BTC."`
-	ActualBalance string `json:"actual_balance" jsonschema:"What the account really holds at the end of date, as a plain number. What a credit card or a loan owes is negative: a card with 3000 to pay is -3000."`
+	ActualBalance string `json:"actual_balance" jsonschema:"What the account really holds at the end of date, as a plain number. What a credit card or a loan owes is negative, and is all that is owed now, what is not billed yet included: a card that owes 3000 in all is -3000. The amount of a bill is not a balance: do not use it. Instalments that are not due yet are not part of it, though some banks count them in the credit used."`
 	DifferenceTWD string `json:"difference_twd,omitempty" jsonschema:"Only for another currency than TWD, and only when the owner says what the difference is worth in TWD, without a sign. Otherwise leave it out: the server uses the exchange rate of the day."`
 }
 
@@ -34,6 +34,7 @@ func addReconcileTool(s *sdk.Server, caller mcpserver.Caller, uc usecase.NoteRec
 		Name: "reconcile_account",
 		Description: "Compare what the owner says an account really holds with what the ledger says, and record the difference as a draft: money that was spent or received and never recorded. " +
 			"Use it only when the owner tells you a balance they have just looked at. First ask whether something they remember is missing, and record that instead: the difference is what is left. " +
+			"The difference goes to no project, trips under way included, unless the owner names one in project. " +
 			"Afterwards show the owner both balances and the difference, and ask whether to confirm it.",
 		Annotations: &sdk.ToolAnnotations{
 			Title: "Reconcile account", IdempotentHint: true, DestructiveHint: new(false), OpenWorldHint: new(false),
@@ -239,29 +240,39 @@ func setAnnotations(title string) *sdk.ToolAnnotations {
 
 type areaBudgetInput struct {
 	Area        string       `json:"area"`
-	FromMonth   string       `json:"from_month" jsonschema:"The month it takes effect in, YYYY-MM. It stays in force for the months after it."`
-	Amount      string       `json:"amount" jsonschema:"In TWD, for each month. 0 means no budget from that month on."`
+	FromMonth   string       `json:"from_month" jsonschema:"The month it takes effect in, YYYY-MM. It stays in force until the next month that a budget was set for."`
+	Amount      string       `json:"amount" jsonschema:"In TWD, for each month. 0 means no budget, from that month until the next one that a budget was set for."`
 	Allocations []shareInput `json:"allocations,omitempty" jsonschema:"The whole division among categories, at most the amount in all. It replaces the one there was: leave it out only when there is to be none."`
+}
+
+type areaBudgetOutput struct {
+	Done        bool     `json:"done"`
+	LaterMonths []string `json:"later_months,omitempty" jsonschema:"Months after from_month that a budget was set for already: it takes over from the first of them on. To change those too, set them as well."`
 }
 
 func addAreaBudgetTool(s *sdk.Server, uc usecase.SetNamedAreaBudget) {
 	sdk.AddTool(s, &sdk.Tool{
 		Name: "set_area_budget",
 		Description: "Set what an area may spend each month, from a month on, when the owner asks for it. It replaces the budget set for that month, its allocations included: " +
-			"read get_budgets first, and repeat the allocations that are to stay.",
+			"read get_budgets of from_month first, and repeat the allocations that are to stay. When the answer has later_months, tell the owner that other budgets take over then.",
 		Annotations: setAnnotations("Set area budget"),
-	}, func(ctx context.Context, _ *sdk.CallToolRequest, in areaBudgetInput) (*sdk.CallToolResult, doneOutput, error) {
+	}, func(ctx context.Context, _ *sdk.CallToolRequest, in areaBudgetInput) (*sdk.CallToolResult, areaBudgetOutput, error) {
 		r := &reader{}
 		month, err := parseMonth("from_month", in.FromMonth)
 		r.check(err)
 		request := usecase.SetNamedAreaBudgetInput{Area: in.Area, Month: month, Amount: r.amount("amount", in.Amount), Allocations: r.shares(in.Allocations)}
 		if err := errors.Join(r.problems...); err != nil {
-			return nil, doneOutput{}, err
+			return nil, areaBudgetOutput{}, err
 		}
-		if err := uc.SetNamedAreaBudget(ctx, request); err != nil {
-			return nil, doneOutput{}, explainSet(err)
+		later, err := uc.SetNamedAreaBudget(ctx, request)
+		if err != nil {
+			return nil, areaBudgetOutput{}, explainSet(err)
 		}
-		return nil, doneOutput{Done: true}, nil
+		out := areaBudgetOutput{Done: true}
+		for _, m := range later {
+			out.LaterMonths = append(out.LaterMonths, m.Format("2006-01"))
+		}
+		return nil, out, nil
 	})
 }
 
@@ -303,8 +314,8 @@ type projectInput struct {
 	Create      bool   `json:"create,omitempty" jsonschema:"True to add the project when there is none of this name. Look at bookkeeping_context first, so as not to add one twice under another name."`
 	DefaultArea string `json:"default_area,omitempty" jsonschema:"Only for a new project: the area its transactions go to."`
 	ActiveFrom  string `json:"active_from,omitempty" jsonschema:"The first day it is under way, YYYY-MM-DD."`
-	ActiveTo    string `json:"active_to,omitempty" jsonschema:"The last day, YYYY-MM-DD, which is included. To end a trip today, give today and keep active_from."`
-	Clear       bool   `json:"clear_active_days,omitempty" jsonschema:"True to take the active days away, so that nothing goes to the project by itself."`
+	ActiveTo    string `json:"active_to,omitempty" jsonschema:"The last day, YYYY-MM-DD, which is included. To end a trip today, give today here and the active_from that bookkeeping_context has."`
+	Clear       bool   `json:"clear_active_days,omitempty" jsonschema:"True to take the active days away, so that nothing goes to the project by itself. Not for ending a trip: what is recorded late would miss it."`
 }
 
 type projectOutput struct {

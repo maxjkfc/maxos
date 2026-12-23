@@ -85,3 +85,15 @@ func (e *AmbiguousProjectsError) Error() string {
 	}
 	return fmt.Sprintf("%d projects are active on %s: %s", len(e.Projects), e.Date.Format(time.DateOnly), strings.Join(parts, ", "))
 }
+
+// OutsidePeriodError is what SetProjectActivePeriod returns when the active period is not
+// within the period of the project.
+type OutsidePeriodError struct {
+	// Period is the period of the project.
+	Period Period
+	Err    error
+}
+
+func (e *OutsidePeriodError) Error() string { return e.Err.Error() }
+
+func (e *OutsidePeriodError) Unwrap() error { return e.Err }

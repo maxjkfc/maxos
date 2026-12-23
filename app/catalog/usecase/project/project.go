@@ -158,6 +158,9 @@ func (s *Service) SetProjectActivePeriod(ctx context.Context, in usecase.SetProj
 		return usecase.Project{}, fmt.Errorf("active period: %w", err)
 	}
 	if err := project.SetActivePeriod(active); err != nil {
+		if errors.Is(err, model.ErrActivePeriodOutsidePeriod) {
+			err = &usecase.OutsidePeriodError{Period: *toProject(project).Period, Err: err}
+		}
 		return usecase.Project{}, err
 	}
 	stored, err := s.projects.SetActivePeriod(ctx, in.ID, project.ActivePeriod)

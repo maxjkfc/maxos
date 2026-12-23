@@ -50,6 +50,11 @@ type ReconcileInput struct {
 	// be left out, and must equal the difference if given. For an instrument that is
 	// not a currency it must be left out.
 	DifferenceBaseAmount *decimal.Decimal
+	// DifferenceBaseRate is what one unit of the instrument is worth in the base currency.
+	// It stands for DifferenceBaseAmount where that is required and left out: the amount
+	// is the difference there is at it, whatever another call has changed since the caller
+	// last asked.
+	DifferenceBaseRate *decimal.Decimal
 }
 
 // ReconcileOutput is the result of Reconcile.
