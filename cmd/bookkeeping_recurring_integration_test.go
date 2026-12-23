@@ -299,6 +299,7 @@ func TestAChangeKeepsWhatIsDueAndWhatIsRecorded(t *testing.T) {
 	b.charge("One", "2026-11-12", nil)
 	was := b.settle("One", "2026-11-12", "record", nil)
 	b.charge("One", "2026-11-13", nil)
+	b.charge("One", "2026-11-13", nil) // again, as after a timeout
 	if due := b.due(); strings.Contains(due, "One") {
 		t.Errorf("due %q", due)
 	}
@@ -388,17 +389,21 @@ func TestAStoppedChargeKeepsItsDaysAndItsExpenses(t *testing.T) {
 	if got := b.due(); got != "One 2026-11-14" {
 		t.Fatalf("stopped on the day it is due: %q", got)
 	}
-	was := b.settle("One", "2026-11-14", "record", nil).Transaction.ID
-	b.charge("Two", "2026-11-14", nil)
-	if got := b.due(); got != "Two 2026-11-14" {
+	// Only the owner knows that it is One.
+	var got recorded
+	b.ok("record_expense", expense(map[string]any{"date": "2026-11-10", "lines": lunchOf("390"), "description": "訂閱甲"}), &got)
+	was := got.Draft.ID
+	b.settle("One", "2026-11-14", "link", map[string]any{"transaction_id": was})
+	b.charge("Two", "2026-11-12", nil)
+	if got := b.due(); got != "Two 2026-11-12" {
 		t.Errorf("the expense of One is not Two: due %q", got)
 	}
 	// Even when One is on other days now; but then it may be.
 	b.charge("One", "2026-12-14", nil)
-	if got := b.due(); got != "Two 2026-11-14?" {
+	if got := b.due(); got != "Two 2026-11-12?" {
 		t.Errorf("then due %q", got)
 	}
-	if r := b.settle("Two", "2026-11-14", "link", map[string]any{"transaction_id": was}); r.Problem != "" || b.due() != "" {
+	if r := b.settle("Two", "2026-11-12", "link", map[string]any{"transaction_id": was}); r.Problem != "" || b.due() != "" {
 		t.Errorf("linked to what One was: %+v, due %q", r, b.due())
 	}
 }

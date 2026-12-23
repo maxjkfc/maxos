@@ -111,7 +111,7 @@ func (s *Service) prepareChange(ctx context.Context, c model.RecurringCharge) er
 		if r.ChargeID != c.ID || r.TransactionID == nil {
 			continue
 		}
-		if err := s.charges.Settle(ctx, model.RecurringSettled{ChargeID: c.ID, DueOn: r.DueOn, TransactionID: r.TransactionID}); err != nil {
+		if _, err := s.SettleRecurringCharge(ctx, usecase.SettleRecurringChargeInput{ChargeID: c.ID, DueOn: r.DueOn, TransactionID: r.TransactionID}); err != nil {
 			return fmt.Errorf("settle %s of the recurring charge %q: %w", r.DueOn.Format(time.DateOnly), c.Name, err)
 		}
 	}
