@@ -37,7 +37,7 @@ MOZE 匯入用的是聯準會 H.10，兩者同一天可能差千分之幾。
 
 ## 試用
 
-`make trial-db` 從正式資料庫複製出 `maxos_trial`，`.env` 設 `MAXOS_DB_NAME=maxos_trial` 後 compose 的服務就用它。試用資料不進正式帳本，因為同一批交易之後會由 MOZE 匯入。試用期間網頁看到的也是試用資料。
+`make trial-db` 從正式資料庫複製出 `maxos_trial`，`.env` 設 `MAXOS_DB_NAME=maxos_trial` 後 compose 的服務就用它。這個變數沒有預設值，沒設就不啟動：AI 記的交易若誤入正式帳本，會擋住 MOZE 匯入的餘額調整，並和之後匯入的同一筆重複。試用資料不進正式帳本，因為同一批交易之後會由 MOZE 匯入。試用期間網頁看到的也是試用資料。
 
 ## 資料庫
 

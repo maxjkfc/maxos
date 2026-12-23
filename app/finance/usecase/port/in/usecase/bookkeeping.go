@@ -111,7 +111,8 @@ type NoteExpenseInput struct {
 	// Words are what the owner said, or what was read off a picture, verbatim.
 	Words string
 	// Unreadable, when set, is what the caller could not read of the rest of the
-	// request, such as a date. The words are kept, and it is returned.
+	// request, such as a date. The words are kept, and it is returned, unless the key has
+	// recorded the expense already.
 	Unreadable error
 
 	OccurredOn time.Time

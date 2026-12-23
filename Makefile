@@ -45,7 +45,8 @@ test-db: up
 trial-db: up
 	docker compose exec -T postgres createdb -U maxos maxos_trial
 	docker compose exec -T postgres sh -c \
-		'set -o pipefail; pg_dump -U maxos -Fc maxos | pg_restore -U maxos -d maxos_trial --exit-on-error'
+		'set -o pipefail; pg_dump -U maxos -Fc maxos | pg_restore -U maxos -d maxos_trial --exit-on-error' \
+		|| { docker compose exec -T postgres dropdb -U maxos maxos_trial; exit 1; }
 
 check: test-db
 	go vet ./...

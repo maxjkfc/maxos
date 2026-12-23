@@ -345,6 +345,14 @@ func TestAKeyStandsForOneExpense(t *testing.T) {
 		t.Errorf("recorded %+v, want a new draft", got)
 	}
 
+	// Once recorded, it is what the key is answered with, even when the repeat is garbled.
+	first := got.Draft.ID
+	args["date"] = "昨天"
+	b.ok("record_expense", args, &got)
+	if !got.Duplicate || got.Draft.ID != first {
+		t.Errorf("a garbled repeat gave %+v, want the draft %s", got, first)
+	}
+
 	// With other words it is another expense, whichever tool used the key first.
 	args["original_text"] = "晚餐 500"
 	b.refused("record_expense", args, "another original text", "list_drafts", "new idempotency_key")

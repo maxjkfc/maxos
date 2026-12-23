@@ -56,9 +56,6 @@ func (s *Service) NoteExpense(ctx context.Context, in usecase.NoteExpenseInput) 
 	if item.Text != strings.TrimSpace(in.Words) {
 		return usecase.NoteExpenseOutput{}, model.ErrWordsDiffer
 	}
-	if in.Unreadable != nil {
-		return usecase.NoteExpenseOutput{}, in.Unreadable
-	}
 	// Made from the item, so that it is the key of no other transaction, such as one of
 	// an import, whatever key the caller chose.
 	key = "inbox:" + item.ID.String()
@@ -77,6 +74,9 @@ func (s *Service) NoteExpense(ctx context.Context, in usecase.NoteExpenseInput) 
 	}
 	if !errors.Is(err, model.ErrNotFound) {
 		return usecase.NoteExpenseOutput{}, fmt.Errorf("look up the idempotency key: %w", err)
+	}
+	if in.Unreadable != nil {
+		return usecase.NoteExpenseOutput{}, in.Unreadable
 	}
 
 	expense, err := dir.expense(in)
