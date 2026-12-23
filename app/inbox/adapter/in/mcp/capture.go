@@ -71,6 +71,10 @@ func captureError(err error) error {
 		return fmt.Errorf("text is empty: pass the owner's note verbatim in text (1 to %d characters)", model.MaxTextRunes)
 	case errors.As(err, &tooLong):
 		return fmt.Errorf("text is too long (%d characters, max %d): ask the owner to shorten it or split it into several notes, each with its own idempotency_key", tooLong.Runes, tooLong.Max)
+	case errors.Is(err, model.ErrTextHasNUL):
+		return errors.New("text contains a NUL character (U+0000), which cannot be stored, so the same text is refused every time: remove the character and call again")
+	case errors.Is(err, model.ErrIdempotencyKeyHasNUL):
+		return errors.New("idempotency_key contains a NUL character (U+0000), which cannot be stored, so the same key is refused every time: generate a new random string such as a UUID")
 	case errors.As(err, &badKey):
 		return fmt.Errorf("idempotency_key must be %d to %d characters (got %d): generate a random string such as a UUID", badKey.Min, badKey.Max, badKey.Runes)
 	default:

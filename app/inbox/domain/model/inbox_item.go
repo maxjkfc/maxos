@@ -69,11 +69,16 @@ func NewNote(p NewNoteParams) (InboxItem, error) {
 		return InboxItem{}, ErrTextEmpty
 	case n > MaxTextRunes:
 		return InboxItem{}, &TextTooLongError{Runes: n, Max: MaxTextRunes}
+	case strings.ContainsRune(text, 0):
+		return InboxItem{}, ErrTextHasNUL
 	}
 
 	key := strings.TrimSpace(p.IdempotencyKey)
 	if n := utf8.RuneCountInString(key); n < MinKeyRunes || n > MaxKeyRunes {
 		return InboxItem{}, &IdempotencyKeyLengthError{Runes: n, Min: MinKeyRunes, Max: MaxKeyRunes}
+	}
+	if strings.ContainsRune(key, 0) {
+		return InboxItem{}, ErrIdempotencyKeyHasNUL
 	}
 
 	payload, err := json.Marshal(notePayload{Text: text})

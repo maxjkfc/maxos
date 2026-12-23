@@ -102,6 +102,25 @@ func TestNewNoteIdempotencyKeyLength(t *testing.T) {
 	}
 }
 
+func TestNewNoteRejectsNUL(t *testing.T) {
+	tests := []struct {
+		name, text, key string
+		want            error
+	}{
+		{name: "inside the text", text: "午餐\x00120", key: "key-00000001", want: model.ErrTextHasNUL},
+		{name: "nothing but NUL", text: "\x00", key: "key-00000001", want: model.ErrTextHasNUL},
+		{name: "inside the key", text: "hello", key: "key-\x0000000001", want: model.ErrIdempotencyKeyHasNUL},
+		{name: "at the end of the key", text: "hello", key: "key-00000001\x00", want: model.ErrIdempotencyKeyHasNUL},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if _, err := newNote(tt.text, tt.key); !errors.Is(err, tt.want) {
+				t.Errorf("err = %v, want %v", err, tt.want)
+			}
+		})
+	}
+}
+
 func TestTextIsEmptyWhenPayloadHasNoNoteText(t *testing.T) {
 	for _, payload := range []string{``, `not json`, `{}`, `{"other":"x"}`, `{"text":42}`} {
 		item := model.InboxItem{Payload: json.RawMessage(payload)}
