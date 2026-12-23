@@ -21,3 +21,6 @@ ORDER BY s.charge_id, s.due_on;
 INSERT INTO fin_recurring_settled (charge_id, due_on, transaction_id)
 VALUES ($1, $2, $3)
 ON CONFLICT (charge_id, due_on) DO UPDATE SET transaction_id = EXCLUDED.transaction_id;
+
+-- name: DeleteRecurringSettled :exec
+DELETE FROM fin_recurring_settled WHERE charge_id = $1 AND due_on = $2;

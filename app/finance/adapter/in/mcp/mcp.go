@@ -263,7 +263,11 @@ func explain(err error, outcome string) error {
 	case errors.Is(err, usecase.ErrChargeMaybeRecorded):
 		return fmt.Errorf("refused: %w. %s. Show the owner what is in maybe_recorded_as of get_recurring_charges: link it when it is this charge, and record with not_recorded_yet when it is not", err, outcome)
 	case errors.Is(err, usecase.ErrChargeSettled):
-		return fmt.Errorf("refused: %w. %s. If the owner wants it recorded after all, use record_expense, and link it", err, outcome)
+		return fmt.Errorf("refused: %w. %s. If it was after all, use record_expense, and link it", err, outcome)
+	case errors.Is(err, usecase.ErrDueDaysDropped):
+		return fmt.Errorf("refused: %w. %s. Record, link or skip those with settle_recurring_charges first, as the owner says, or give the first_due that the charge has", err, outcome)
+	case errors.Is(err, usecase.ErrChargeOutdated):
+		return fmt.Errorf("refused: %w. %s. Ask the owner what is right now, change it with set_recurring_charge and the first_due it has, and call again; or stop it", err, outcome)
 	case errors.Is(err, usecase.ErrChargeAmountNeeded):
 		return fmt.Errorf("refused: %w. %s. Ask the owner what was charged and give it in amount", err, outcome)
 	case errors.As(err, &keyLength), errors.As(err, &reference):

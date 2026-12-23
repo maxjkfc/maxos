@@ -13,6 +13,20 @@ import (
 	"github.com/shopspring/decimal"
 )
 
+const deleteRecurringSettled = `-- name: DeleteRecurringSettled :exec
+DELETE FROM fin_recurring_settled WHERE charge_id = $1 AND due_on = $2
+`
+
+type DeleteRecurringSettledParams struct {
+	ChargeID uuid.UUID
+	DueOn    time.Time
+}
+
+func (q *Queries) DeleteRecurringSettled(ctx context.Context, arg DeleteRecurringSettledParams) error {
+	_, err := q.db.Exec(ctx, deleteRecurringSettled, arg.ChargeID, arg.DueOn)
+	return err
+}
+
 const listRecurringCharges = `-- name: ListRecurringCharges :many
 SELECT id, name, account_id, instrument_id, category_id, area_id, amount, every_months, starts_on, ends_on, created_at FROM fin_recurring_charge ORDER BY name
 `

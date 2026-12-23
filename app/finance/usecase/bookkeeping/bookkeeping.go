@@ -200,7 +200,7 @@ func (s *Service) GetBookkeepingContext(ctx context.Context) (usecase.Bookkeepin
 	if err != nil {
 		return usecase.BookkeepingContext{}, err
 	}
-	charges, err := s.GetNamedCharges(ctx)
+	charges, err := s.namedCharges(ctx, dir)
 	if err != nil {
 		return usecase.BookkeepingContext{}, err
 	}

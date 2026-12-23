@@ -14,8 +14,8 @@ var (
 	// has not yet.
 	ErrChargeNotDue = errors.New("the charge does not fall due on that day, or not yet")
 	// ErrChargeSettled is returned for recording a charge of a day that it was said not to
-	// have been charged on, or whose draft was discarded.
-	ErrChargeSettled = errors.New("the owner said that it was not charged that day, or discarded its draft")
+	// have been charged on.
+	ErrChargeSettled = errors.New("the owner said that it was not charged that day")
 	// ErrChargeAmountNeeded is returned for recording a charge whose amount differs every time
 	// without one.
 	ErrChargeAmountNeeded = errors.New("the amount of this charge differs every time, and none was given")
@@ -26,6 +26,12 @@ var (
 	// ErrFirstDueTooOld is returned for a recurring charge that would be due for more than a
 	// year of the past.
 	ErrFirstDueTooOld = errors.New("the first day to record it for is more than a year ago")
+	// ErrDueDaysDropped is returned for a change of a recurring charge that would leave out days
+	// that are due.
+	ErrDueDaysDropped = errors.New("the change would leave out days that are due and not recorded")
+	// ErrChargeOutdated is returned for recording a charge whose account, currency, category or
+	// area is no longer in use.
+	ErrChargeOutdated = errors.New("the charge names something that is no longer in use")
 	// ErrUnknownCharge is returned for a name that no recurring charge has.
 	ErrUnknownCharge = errors.New("no recurring charge has that name")
 )
@@ -42,21 +48,24 @@ type RecurringCharge struct {
 	// Amount is nil when it differs every time.
 	Amount      *decimal.Decimal
 	EveryMonths int
+	// FirstDue is the first day it falls due, which says on which day of the month it does.
+	FirstDue time.Time
 	// NextDue is the first day after today that it falls due; nil when it has ended.
 	NextDue *time.Time
 	EndsOn  *time.Time
 }
 
 // SaveRecurringCharge adds a recurring charge, or replaces the one of the same name, letter
-// case and spaces aside. It changes no transaction. What was settled stays so; from NextDue
-// on it falls due on the new days.
+// case and spaces aside. It changes no transaction, and what was settled stays so. A change that
+// would leave out a day that is due is refused (ErrDueDaysDropped): that is recorded or settled
+// first. With the FirstDue that it has, all its days stay.
 type SaveRecurringCharge interface {
 	SaveRecurringCharge(ctx context.Context, in SaveRecurringChargeInput) (RecurringCharge, error)
 }
 
-// SaveRecurringChargeInput is a charge. NextDue is the first day that it falls due from now
-// on, today and days before it included when they are still to be recorded, and LastDue the
-// last day it can; nil when it goes on.
+// SaveRecurringChargeInput is a charge. FirstDue is the first day that it is to be recorded for,
+// at most a year ago unless it has that one already, and LastDue the last day it can fall due;
+// nil when it goes on.
 type SaveRecurringChargeInput struct {
 	Name         string
 	AccountID    uuid.UUID
@@ -65,7 +74,7 @@ type SaveRecurringChargeInput struct {
 	AreaID       *uuid.UUID
 	Amount       *decimal.Decimal
 	EveryMonths  int
-	NextDue      time.Time
+	FirstDue     time.Time
 	LastDue      *time.Time
 }
 
@@ -75,7 +84,8 @@ type SaveRecurringChargeInput struct {
 // was settled with SettleRecurringCharge, or an expense is there that can be nothing else.
 // That is one in its currency at most MatchDays from the day, either with the name of the
 // charge and an amount at most a tenth apart, or any when it differs every time, or of the
-// same account, category and amount. Drafts count, and void transactions do not. One expense is one charge.
+// same account, category and amount and with the name of no other charge. Drafts count, and
+// void transactions do not. One expense is one charge. A day of more than a year ago is not due.
 type GetRecurringCharges interface {
 	GetRecurringCharges(ctx context.Context) (GetRecurringChargesOutput, error)
 }
@@ -102,8 +112,6 @@ type InstrumentAmount struct {
 type DueCharge struct {
 	ChargeID uuid.UUID
 	DueOn    time.Time
-	// Voided is the transaction that recorded it and was voided; nil when none was.
-	Voided *uuid.UUID
 	// Maybe are expenses that may be it: within MaybeDays, with its name, or of its account
 	// and category with an amount at most a tenth apart.
 	Maybe []Transaction
@@ -113,7 +121,7 @@ type DueCharge struct {
 const MaybeDays = 15
 
 // RecordedCharge is a charge on a day that is settled. TransactionID is nil when it was not
-// charged, or its draft was discarded.
+// charged.
 type RecordedCharge struct {
 	ChargeID      uuid.UUID
 	DueOn         time.Time
@@ -127,9 +135,10 @@ type StopRecurringCharge interface {
 }
 
 // SettleRecurringCharge says what became of a charge on a day that it fell due: the expense
-// it is, or nil when it was not charged. It can be said again.
+// it is, or nil when it was not charged. It can be said again: then the transaction that it was
+// before, when that still counts and is another, is returned, and stays as it is.
 type SettleRecurringCharge interface {
-	SettleRecurringCharge(ctx context.Context, in SettleRecurringChargeInput) error
+	SettleRecurringCharge(ctx context.Context, in SettleRecurringChargeInput) (*Transaction, error)
 }
 
 // SettleRecurringChargeInput names the charge, its day and the expense.
@@ -153,7 +162,7 @@ type SetNamedChargeInput struct {
 
 	Amount      *decimal.Decimal
 	EveryMonths int
-	NextDue     time.Time
+	FirstDue    time.Time
 	LastDue     *time.Time
 }
 
@@ -163,6 +172,7 @@ type NamedCharge struct {
 
 	Amount      *decimal.Decimal
 	EveryMonths int
+	FirstDue    time.Time
 	NextDue     *time.Time
 	EndsOn      *time.Time
 }
@@ -224,5 +234,5 @@ type RecordChargeInput struct {
 
 // SettleNamedCharge is SettleRecurringCharge by the name.
 type SettleNamedCharge interface {
-	SettleNamedCharge(ctx context.Context, name string, dueOn time.Time, transactionID *uuid.UUID) error
+	SettleNamedCharge(ctx context.Context, name string, dueOn time.Time, transactionID *uuid.UUID) (*NamedTransaction, error)
 }

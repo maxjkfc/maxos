@@ -21,7 +21,7 @@ type chargeInput struct {
 	Category    string `json:"category" jsonschema:"An expense category, written as bookkeeping_context gives it."`
 	Area        string `json:"area,omitempty"`
 	EveryMonths int    `json:"every_months,omitempty" jsonschema:"1 for every month, which is the default, up to 12 for once a year."`
-	NextDue     string `json:"next_due" jsonschema:"The first day it is charged that is not recorded yet, YYYY-MM-DD; the others are on the same day of the month. Ask the owner, or work it out from the last one recorded. When the charges until some day will come with an import, take the first one after it."`
+	FirstDue    string `json:"first_due" jsonschema:"The first day it is to be recorded for, YYYY-MM-DD, at most a year ago; the others are on the same day of the month. For a new one, ask the owner, or take the first charge that is not recorded yet; when the charges until some day will come with an import, take the first one after it. To change something else than the days, give the first_due it has."`
 	LastDue     string `json:"last_due,omitempty" jsonschema:"The last day it is charged, when it ends by itself."`
 }
 
@@ -33,6 +33,7 @@ type charge struct {
 	Category    string `json:"category"`
 	Area        string `json:"area,omitempty"`
 	EveryMonths int    `json:"every_months"`
+	FirstDue    string `json:"first_due" jsonschema:"The first day it was set for, which says the day of the month."`
 	NextDue     string `json:"next_due,omitempty" jsonschema:"The first day after today that it is charged. Left out when it has ended."`
 	LastDue     string `json:"last_due,omitempty"`
 }
@@ -40,7 +41,7 @@ type charge struct {
 func toCharge(c usecase.NamedCharge) charge {
 	return charge{
 		Name: c.Name, Account: c.Account, Currency: c.Currency, Amount: optionalString(c.Amount), Category: c.Category, Area: c.Area,
-		EveryMonths: c.EveryMonths, NextDue: optionalDay(c.NextDue), LastDue: optionalDay(c.EndsOn),
+		EveryMonths: c.EveryMonths, FirstDue: c.FirstDue.Format(time.DateOnly), NextDue: optionalDay(c.NextDue), LastDue: optionalDay(c.EndsOn),
 	}
 }
 
@@ -53,7 +54,7 @@ func addSetChargeTool(s *sdk.Server, uc usecase.SetNamedCharge) {
 		Name: "set_recurring_charge",
 		Description: "Add an expense that comes back every so many months, such as a subscription, an insurance or rent, or change one. " +
 			"It takes effect at once and records nothing: once a day it is charged on has come, get_recurring_charges has it as due. " +
-			"When it changes, give all of it again, with the first day that has the new amount in next_due: record what is due before that first. A purchase paid in instalments is not one, and neither is a transfer or a trade.",
+			"To change it, give all of it again; a new amount goes for every day that is not recorded, so record what is due at the old one first. A purchase paid in instalments is not one, and neither is a transfer or a trade.",
 		Annotations: setAnnotations("Set a recurring charge"),
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, in chargeInput) (*sdk.CallToolResult, chargeOutput, error) {
 		r := &reader{}
@@ -65,7 +66,7 @@ func addSetChargeTool(s *sdk.Server, uc usecase.SetNamedCharge) {
 			n.EveryMonths = in.EveryMonths
 		}
 		var err error
-		n.NextDue, err = parseDate("next_due", in.NextDue)
+		n.FirstDue, err = parseDate("first_due", in.FirstDue)
 		r.check(err)
 		n.LastDue, err = parseOptionalDate("last_due", in.LastDue)
 		r.check(err)
@@ -169,6 +170,7 @@ type settledItem struct {
 	Name      string       `json:"name"`
 	DueOn     string       `json:"due_on"`
 	Draft     *transaction `json:"transaction,omitempty" jsonschema:"What it is recorded as."`
+	Before    *transaction `json:"was_recorded_as,omitempty" jsonschema:"What the charge was recorded as until now. It is no longer the charge and still there: ask the owner whether to take it back too, with discard_draft or void_transaction."`
 	Duplicate bool         `json:"duplicate,omitempty" jsonschema:"True when it was recorded before this call."`
 	Rates     []string     `json:"exchange_rates,omitempty"`
 	Problem   string       `json:"problem,omitempty" jsonschema:"Why nothing was done about it."`
@@ -179,7 +181,7 @@ func addSettleChargesTool(s *sdk.Server, caller mcpserver.Caller, record usecase
 		Name: "settle_recurring_charges",
 		Description: "Say what became of recurring charges that are due: record them, link them to the expense that they are already, or skip them. Ask the owner first. " +
 			"What is recorded is a draft, which counts for nothing until the owner confirms it: afterwards show the drafts and ask whether they are right. Calling again with the same charges makes no second draft. " +
-			"A draft that is discarded is settled too: to record it differently, use record_expense.",
+			"When its draft is discarded, or it is voided, the charge is due again: skip it when it is not wanted.",
 		Annotations: &sdk.ToolAnnotations{Title: "Settle recurring charges", IdempotentHint: true, DestructiveHint: new(false), OpenWorldHint: new(false)},
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, in settleInput) (*sdk.CallToolResult, settleOutput, error) {
 		out := settleOutput{Charges: make([]settledItem, len(in.Charges))}
@@ -226,15 +228,20 @@ func settleOne(ctx context.Context, caller mcpserver.Caller, record usecase.Reco
 		if err != nil {
 			return settledItem{}, err
 		}
-		if err := settle.SettleNamedCharge(ctx, in.Name, due, &id); err != nil {
-			return settledItem{}, explainSet(err)
-		}
+		return settledWith(settle.SettleNamedCharge(ctx, in.Name, due, &id))
 	case "skip":
-		if err := settle.SettleNamedCharge(ctx, in.Name, due, nil); err != nil {
-			return settledItem{}, explainSet(err)
-		}
+		return settledWith(settle.SettleNamedCharge(ctx, in.Name, due, nil))
 	default:
 		return settledItem{}, fmt.Errorf("action %q: want record, link or skip", in.Action)
 	}
-	return settledItem{}, nil
+}
+
+func settledWith(before *usecase.NamedTransaction, err error) (settledItem, error) {
+	if err != nil {
+		return settledItem{}, explainSet(err)
+	}
+	if before == nil {
+		return settledItem{}, nil
+	}
+	return settledItem{Before: new(toTransaction(*before))}, nil
 }

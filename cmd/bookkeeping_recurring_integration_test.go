@@ -6,9 +6,11 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/maxjkfc/maxos/app/finance/usecase/port/in/usecase"
 )
@@ -20,9 +22,10 @@ type chargesRead struct {
 		Maybe        []toolTransaction `json:"maybe_recorded_as"`
 	}
 	Charges []struct {
-		Name    string
-		NextDue string `json:"next_due"`
-		LastDue string `json:"last_due"`
+		Name     string
+		FirstDue string `json:"first_due"`
+		NextDue  string `json:"next_due"`
+		LastDue  string `json:"last_due"`
 	}
 	PerMonth []struct{ Currency, Amount string } `json:"per_month"`
 }
@@ -42,6 +45,7 @@ func (b *books) due() string {
 type settledRead struct {
 	Name, Problem string
 	Transaction   toolTransaction
+	Before        toolTransaction `json:"was_recorded_as"`
 	Duplicate     bool
 	Rates         []string `json:"exchange_rates"`
 }
@@ -59,13 +63,13 @@ func (b *books) settle(name, due, action string, more map[string]any) settledRea
 }
 
 // charge sets one of 390 TWD a month on the card, for lunch, with the changes given.
-func (b *books) charge(name, nextDue string, more map[string]any) {
+func (b *books) charge(name, firstDue string, more map[string]any) {
 	b.t.Helper()
-	b.ok("set_recurring_charge", chargeOf(name, nextDue, more), &struct{}{})
+	b.ok("set_recurring_charge", chargeOf(name, firstDue, more), &struct{}{})
 }
 
-func chargeOf(name, nextDue string, more map[string]any) map[string]any {
-	args := map[string]any{"name": name, "account": "國泰Cube 信用卡", "currency": "TWD", "amount": "390", "category": "午餐", "next_due": nextDue}
+func chargeOf(name, firstDue string, more map[string]any) map[string]any {
+	args := map[string]any{"name": name, "account": "國泰Cube 信用卡", "currency": "TWD", "amount": "390", "category": "午餐", "first_due": firstDue}
 	maps.Copy(args, more)
 	return args
 }
@@ -113,10 +117,18 @@ func TestARecurringChargeIsRecordedOnceForEachDay(t *testing.T) {
 	if second.Duplicate || second.Transaction.ID == d.ID || second.Transaction.Date != "2026-11-13" || second.Transaction.Postings[0].Amount != "-420" {
 		t.Errorf("recorded again: %+v", second)
 	}
-	// A draft that is discarded is not wanted.
+	// So is one whose draft was discarded.
 	b.ok("discard_draft", map[string]any{"id": second.Transaction.ID}, &struct{}{})
-	if got := b.settle("Apple One", "2026-11-14", "record", nil); !strings.Contains(got.Problem, "record_expense") || b.due() != "Apple One 2026-10-14" {
-		t.Errorf("after it was discarded: %+v, due %q", got, b.due())
+	third := b.settle("Apple One", "2026-11-14", "record", nil)
+	if third.Problem != "" || third.Duplicate || third.Transaction.Status != "draft" || b.count(`SELECT count(*) FROM fin_transaction`) != 2 {
+		t.Errorf("after it was discarded: %+v", third)
+	}
+	// Skipping it says that the draft is still there.
+	if got := b.settle("Apple One", "2026-11-14", "skip", nil); got.Problem != "" || got.Before.ID != third.Transaction.ID || b.due() != "Apple One 2026-10-14" {
+		t.Errorf("skipped after it was recorded: %+v, due %q", got, b.due())
+	}
+	if got := b.settle("Apple One", "2026-11-14", "record", nil); !strings.Contains(got.Problem, "record_expense") {
+		t.Errorf("recorded after it was skipped: %+v", got)
 	}
 	if got := b.settle("Apple One", "2026-10-14", "skip", nil); got.Problem != "" || b.due() != "" {
 		t.Errorf("skipped: %+v, due %q", got, b.due())
@@ -194,11 +206,13 @@ func TestChargesAreChangedAndStopped(t *testing.T) {
 	if r := b.settle("GPT", "2026-11-13", "record", nil); r.Problem != "" || len(r.Rates) != 1 || r.Transaction.Postings[1].AmountTWD != "662.1" {
 		t.Errorf("in dollars: %+v", r)
 	}
+	b.refused("set_recurring_charge", chargeOf("APPLE one", "2026-12-14", map[string]any{"amount": "450"}), "2026-11-14", "settle_recurring_charges first")
+	b.settle("Apple One", "2026-11-14", "skip", nil)
 	b.charge("APPLE one", "2026-12-14", map[string]any{"amount": "450"})
 	b.ok("stop_recurring_charge", map[string]any{"name": "gpt"}, &struct{}{})
 	got = chargesRead{}
 	b.ok("get_recurring_charges", map[string]any{}, &got)
-	if len(got.Charges) != 3 || got.Charges[0].Name != "APPLE one" || got.Charges[0].NextDue != "2026-12-14" ||
+	if len(got.Charges) != 3 || got.Charges[0].Name != "APPLE one" || got.Charges[0].FirstDue != "2026-12-14" ||
 		got.Charges[2].Name != "GPT" || got.Charges[2].NextDue != "" || got.Charges[2].LastDue != "2026-11-13" || len(got.Due) != 0 {
 		t.Errorf("then %+v", got)
 	}
@@ -207,10 +221,10 @@ func TestChargesAreChangedAndStopped(t *testing.T) {
 	for want, more := range map[string]map[string]any{
 		"every 1 to 12 months":      {"every_months": 13},
 		"must be greater than zero": {"amount": "0"},
-		"more than a year ago":      {"next_due": "2025-11-13"},
+		"more than a year ago":      {"first_due": "2025-11-13"},
 		"before its start":          {"last_due": "2026-11-01"},
 		`no account is called "無"`:  {"account": "無"},
-		"next_due must be a date":   {"next_due": "11/14"},
+		"first_due must be a date":  {"first_due": "11/14"},
 	} {
 		b.refused("set_recurring_charge", chargeOf("x", "2026-11-14", more), want)
 	}
@@ -233,13 +247,120 @@ func TestALinkNeedsAnExpenseThatCounts(t *testing.T) {
 	b.charge("One", "2026-11-14", nil)
 	var moved recorded
 	b.ok("record_transfer", asked(map[string]any{"from_account": "國泰銀行", "to_account": "國泰Cube 信用卡", "currency": "TWD", "amount": "390"}), &moved)
-	for _, id := range []string{moved.Draft.ID, uuid.NewString()} {
+	void := func() string {
+		var got recorded
+		b.ok("record_expense", expense(map[string]any{"lines": lunchOf("390")}), &got)
+		b.confirm(got.Draft.ID)
+		b.ok("void_transaction", map[string]any{"id": got.Draft.ID}, &struct{}{})
+		return got.Draft.ID
+	}()
+	for _, id := range []string{moved.Draft.ID, void, uuid.NewString()} {
 		if got := b.settle("One", "2026-11-14", "link", map[string]any{"transaction_id": id}); got.Problem == "" {
 			t.Errorf("linked to %s", id)
 		}
 	}
 	all := made(b.ledger.ListTransactions.ListTransactions(context.Background(), usecase.ListTransactionsInput{}))
-	if len(all.Transactions) != 1 || b.due() != "One 2026-11-14" {
+	if len(all.Transactions) != 2 || b.due() != "One 2026-11-14" {
 		t.Errorf("%d transactions, due %q", len(all.Transactions), b.due())
+	}
+}
+
+func TestAnExpenseIsTheChargeOfItsName(t *testing.T) {
+	b := newBooks(t)
+	b.charge("Disney", "2026-11-14", nil)
+	b.charge("Netflix", "2026-11-14", nil)
+	b.ok("record_expense", expense(map[string]any{"lines": lunchOf("390"), "description": "Netflix"}), &struct{}{})
+	if got := b.due(); got != "Disney 2026-11-14" {
+		t.Errorf("due %q", got)
+	}
+	// Even when it is too far from the day of that charge to be sure.
+	b.charge("Hulu", "2026-11-04", nil)
+	b.ok("record_expense", expense(map[string]any{"date": "2026-11-13", "lines": lunchOf("390"), "description": "Hulu"}), &struct{}{})
+	if got := b.due(); got != "Hulu 2026-11-04?, Disney 2026-11-14?" {
+		t.Errorf("then due %q", got)
+	}
+}
+
+func TestAChangeKeepsWhatIsDueAndWhatIsRecorded(t *testing.T) {
+	b := newBooks(t)
+	b.charge("Rent", "2026-08-31", nil)
+	var got chargesRead
+	b.ok("get_recurring_charges", map[string]any{}, &got)
+	if got.Charges[0].FirstDue != "2026-08-31" || got.Charges[0].NextDue != "2026-11-30" {
+		t.Fatalf("the charge is %+v", got.Charges[0])
+	}
+	b.refused("set_recurring_charge", chargeOf("rent", got.Charges[0].NextDue, nil), "2026-08-31, 2026-09-30, 2026-10-31")
+	b.charge("rent", got.Charges[0].FirstDue, map[string]any{"amount": "400"})
+	if due := b.due(); due != "rent 2026-08-31, rent 2026-09-30, rent 2026-10-31" {
+		t.Errorf("due %q", due)
+	}
+
+	// The day was wrong: what was recorded for it is the charge of the right one.
+	b.charge("One", "2026-11-12", nil)
+	was := b.settle("One", "2026-11-12", "record", nil)
+	b.charge("One", "2026-11-13", nil)
+	if due := b.due(); strings.Contains(due, "One") {
+		t.Errorf("due %q", due)
+	}
+	if r := b.settle("One", "2026-11-13", "link", map[string]any{"transaction_id": was.Transaction.ID}); r.Problem != "" {
+		t.Errorf("moved: %+v", r)
+	}
+	if r := b.settle("One", "2026-11-13", "record", nil); !r.Duplicate || r.Transaction.ID != was.Transaction.ID {
+		t.Errorf("recorded again: %+v", r)
+	}
+}
+
+// TestAChargeThatWasLeftHalfRecorded: the first call kept the words, or made the draft, and
+// did not get to say that it is the charge.
+func TestAChargeThatWasLeftHalfRecorded(t *testing.T) {
+	b := newBooks(t)
+	b.charge("Claude", "2026-11-14", map[string]any{"amount": "10", "currency": "USD"})
+	rate := b.rates.rate
+	b.rates.err = fmt.Errorf("down")
+	if r := b.settle("Claude", "2026-11-14", "record", nil); !strings.Contains(r.Problem, "amount_twd") {
+		t.Errorf("without a rate: %+v", r)
+	}
+	b.charge("CLAUDE", "2026-11-14", map[string]any{"amount": "10", "currency": "USD"})
+	b.rates.rate, b.rates.err = rate, nil
+	first := b.settle("claude", "2026-11-14", "record", nil)
+	if first.Problem != "" {
+		t.Fatalf("with a rate: %+v", first)
+	}
+	// The description of the draft and its amount would find it, so they are changed.
+	for _, sql := range []string{`DELETE FROM fin_recurring_settled`, `UPDATE fin_transaction SET description = 'x'`} {
+		if _, err := b.pool.Exec(context.Background(), sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b.charge("claude", "2026-11-14", map[string]any{"amount": "50", "currency": "USD"})
+	if r := b.settle("claude", "2026-11-14", "record", nil); !r.Duplicate || r.Transaction.ID != first.Transaction.ID {
+		t.Errorf("again: %+v", r)
+	}
+}
+
+func TestRecordingAChargeTwiceAtOnceMakesOneDraft(t *testing.T) {
+	b := newBooks(t)
+	b.charge("One", "2026-11-14", nil)
+	args := map[string]any{"charges": []map[string]any{{"name": "One", "due_on": "2026-11-14", "action": "record"}}}
+	var wg sync.WaitGroup
+	for range 6 {
+		wg.Go(func() {
+			if _, err := b.session.CallTool(context.Background(), &mcp.CallToolParams{Name: "settle_recurring_charges", Arguments: args}); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	if n := b.count(`SELECT count(*) FROM fin_transaction`); n != 1 || b.due() != "" {
+		t.Errorf("%d drafts, due %q", n, b.due())
+	}
+}
+
+func TestAChargeOfWhatIsNoLongerInUse(t *testing.T) {
+	b := newBooks(t)
+	b.charge("One", "2026-11-14", nil)
+	made(b.ledger.ArchiveCat.ArchiveCategory(context.Background(), b.lunch.ID))
+	if r := b.settle("One", "2026-11-14", "record", nil); !strings.Contains(r.Problem, "no longer in use") || !strings.Contains(r.Problem, "set_recurring_charge") {
+		t.Errorf("recorded %+v", r)
 	}
 }

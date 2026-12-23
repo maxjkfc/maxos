@@ -2,7 +2,9 @@ package postgres
 
 import (
 	"context"
+	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/maxjkfc/maxos/app/finance/adapter/out/persistence/postgres/dbgen"
@@ -66,4 +68,9 @@ func (r *RecurringRepo) Settle(ctx context.Context, s model.RecurringSettled) er
 	return mapError(r.q.UpsertRecurringSettled(ctx, dbgen.UpsertRecurringSettledParams{
 		ChargeID: s.ChargeID, DueOn: s.DueOn, TransactionID: nullUUID(s.TransactionID),
 	}))
+}
+
+// Unsettle implements repo.RecurringRepo.
+func (r *RecurringRepo) Unsettle(ctx context.Context, chargeID uuid.UUID, dueOn time.Time) error {
+	return r.q.DeleteRecurringSettled(ctx, dbgen.DeleteRecurringSettledParams{ChargeID: chargeID, DueOn: dueOn})
 }

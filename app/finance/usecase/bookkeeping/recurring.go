@@ -2,6 +2,7 @@ package bookkeeping
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -33,7 +34,7 @@ func (s *Service) SetNamedCharge(ctx context.Context, in usecase.SetNamedChargeI
 		InstrumentID: look.id("currency", in.Currency, dir.currencies),
 		CategoryID:   look.id("expense category", in.Category, dir.expenseCategories),
 		AreaID:       look.optional("area", in.Area, dir.areas),
-		Amount:       in.Amount, EveryMonths: in.EveryMonths, NextDue: in.NextDue, LastDue: in.LastDue,
+		Amount:       in.Amount, EveryMonths: in.EveryMonths, FirstDue: in.FirstDue, LastDue: in.LastDue,
 	}
 	if err := look.err(); err != nil {
 		return usecase.NamedCharge{}, err
@@ -68,11 +69,15 @@ func (s *Service) StopNamedCharge(ctx context.Context, name string) (usecase.Nam
 
 // GetNamedCharges puts names to the charges.
 func (s *Service) GetNamedCharges(ctx context.Context) (usecase.NamedCharges, error) {
-	all, err := s.d.GetRecurringCharges.GetRecurringCharges(ctx)
+	dir, err := s.directory(ctx)
 	if err != nil {
 		return usecase.NamedCharges{}, err
 	}
-	dir, err := s.directory(ctx)
+	return s.namedCharges(ctx, dir)
+}
+
+func (s *Service) namedCharges(ctx context.Context, dir *directory) (usecase.NamedCharges, error) {
+	all, err := s.d.GetRecurringCharges.GetRecurringCharges(ctx)
 	if err != nil {
 		return usecase.NamedCharges{}, err
 	}
@@ -96,9 +101,13 @@ func (s *Service) GetNamedCharges(ctx context.Context) (usecase.NamedCharges, er
 	return out, nil
 }
 
+// maxAttempts is how often a charge of one day can be recorded, voided or discarded, and
+// recorded again.
+const maxAttempts = 20
+
 // RecordCharge notes the expense and settles the charge with it. The key of the note is made
 // of the charge and the day, so that a call that is repeated, or that comes between the two,
-// makes no second draft.
+// makes no second draft; the key of one that was voided or discarded is followed by another.
 func (s *Service) RecordCharge(ctx context.Context, in usecase.RecordChargeInput) (usecase.NoteOutput, error) {
 	all, err := s.d.GetRecurringCharges.GetRecurringCharges(ctx)
 	if err != nil {
@@ -113,7 +122,6 @@ func (s *Service) RecordCharge(ctx context.Context, in usecase.RecordChargeInput
 	if err != nil {
 		return usecase.NoteOutput{}, err
 	}
-	key := "recurring:" + c.ID.String() + ":" + day.Format(time.DateOnly)
 	if i := slices.IndexFunc(all.Recorded, func(r usecase.RecordedCharge) bool { return r.ChargeID == c.ID && r.DueOn.Equal(day) }); i >= 0 {
 		id := all.Recorded[i].TransactionID
 		if id == nil {
@@ -141,27 +149,39 @@ func (s *Service) RecordCharge(ctx context.Context, in usecase.RecordChargeInput
 	if amount == nil {
 		return usecase.NoteOutput{}, usecase.ErrChargeAmountNeeded
 	}
-	if due.Voided != nil {
-		key += ":" + due.Voided.String()
-	}
 	on := in.ChargedOn
 	if on.IsZero() {
 		on = day
 	}
 	named := dir.charge(c)
-	out, err := s.NoteExpense(ctx, usecase.NoteExpenseInput{
+	note := usecase.NoteExpenseInput{
 		NoteDetails: usecase.NoteDetails{
-			Source: in.Source, Actor: in.Actor, IdempotencyKey: key,
-			Words:      fmt.Sprintf("固定扣款：%s %s", c.Name, day.Format(time.DateOnly)),
+			Source: in.Source, Actor: in.Actor,
+			// They have to be the same for the same key, and the name may be written another way
+			// by the next call.
+			Words:      fmt.Sprintf("固定扣款：%s %s", fold(c.Name), day.Format(time.DateOnly)),
 			OccurredOn: on, Description: c.Name, NoProject: true, Area: named.Area,
 		},
 		Account: named.Account, Currency: named.Currency,
 		Lines: []usecase.NoteLine{{Category: named.Category, Amount: *amount, BaseAmount: in.BaseAmount}},
-	})
+	}
+	key := "recurring:" + c.ID.String() + ":" + day.Format(time.DateOnly)
+	var out usecase.NoteOutput
+	for n := range maxAttempts {
+		note.IdempotencyKey = fmt.Sprintf("%s:%d", key, n+1)
+		out, err = s.NoteExpense(ctx, note)
+		if !errors.Is(err, model.ErrDiscarded) && (err != nil || out.Transaction.Status != string(model.StatusVoid)) {
+			break
+		}
+	}
+	var gone *usecase.UnknownNameError
+	if errors.As(err, &gone) {
+		return usecase.NoteOutput{}, fmt.Errorf("%w: %v", usecase.ErrChargeOutdated, err)
+	}
 	if err != nil {
 		return usecase.NoteOutput{}, err
 	}
-	err = s.d.SettleRecurringCharge.SettleRecurringCharge(ctx, usecase.SettleRecurringChargeInput{ChargeID: c.ID, DueOn: day, TransactionID: &out.Transaction.ID})
+	_, err = s.d.SettleRecurringCharge.SettleRecurringCharge(ctx, usecase.SettleRecurringChargeInput{ChargeID: c.ID, DueOn: day, TransactionID: &out.Transaction.ID})
 	if err != nil {
 		return usecase.NoteOutput{}, err
 	}
@@ -169,16 +189,24 @@ func (s *Service) RecordCharge(ctx context.Context, in usecase.RecordChargeInput
 }
 
 // SettleNamedCharge finds the charge and settles it.
-func (s *Service) SettleNamedCharge(ctx context.Context, name string, dueOn time.Time, transactionID *uuid.UUID) error {
+func (s *Service) SettleNamedCharge(ctx context.Context, name string, dueOn time.Time, transactionID *uuid.UUID) (*usecase.NamedTransaction, error) {
 	all, err := s.d.GetRecurringCharges.GetRecurringCharges(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	c, err := chargeOf(name, all.Charges)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	return s.d.SettleRecurringCharge.SettleRecurringCharge(ctx, usecase.SettleRecurringChargeInput{ChargeID: c.ID, DueOn: dueOn, TransactionID: transactionID})
+	dir, err := s.directory(ctx)
+	if err != nil {
+		return nil, err
+	}
+	before, err := s.d.SettleRecurringCharge.SettleRecurringCharge(ctx, usecase.SettleRecurringChargeInput{ChargeID: c.ID, DueOn: dueOn, TransactionID: transactionID})
+	if err != nil || before == nil {
+		return nil, err
+	}
+	return new(dir.named(*before)), nil
 }
 
 func chargeOf(name string, charges []usecase.RecurringCharge) (usecase.RecurringCharge, error) {
@@ -193,7 +221,7 @@ func (dir *directory) charge(c usecase.RecurringCharge) usecase.NamedCharge {
 	out := usecase.NamedCharge{
 		Name: c.Name, Account: nameOf(c.AccountID, dir.accounts), Currency: nameOf(c.InstrumentID, dir.instruments),
 		Category: nameOf(c.CategoryID, dir.expenseCategories),
-		Amount:   c.Amount, EveryMonths: c.EveryMonths, NextDue: c.NextDue, EndsOn: c.EndsOn,
+		Amount:   c.Amount, EveryMonths: c.EveryMonths, FirstDue: c.FirstDue, NextDue: c.NextDue, EndsOn: c.EndsOn,
 	}
 	if c.AreaID != nil {
 		out.Area = nameOf(*c.AreaID, dir.areas)

@@ -4,7 +4,7 @@
 {{if or .Going .Ended .Due}}<section class="card hero" aria-labelledby="hero-title">
 <h2 class="card-title" id="hero-title">平均每個月</h2>
 {{range .PerMonth}}<p class="hero-figure">{{template "amount" .}}</p>
-{{else}}<p class="hero-sub">沒有金額固定的扣款。</p>
+{{else}}<p class="hero-sub">沒有還在扣、金額固定的扣款。</p>
 {{end}}<p class="hero-note muted small">還在扣的合計，好幾個月扣一次的除以月數；不同幣別不相加，金額每次不同的不算在內。</p>
 </section>
 

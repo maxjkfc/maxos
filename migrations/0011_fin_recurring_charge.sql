@@ -28,12 +28,13 @@ CREATE TABLE fin_recurring_charge (
 );
 
 -- What became of a charge on a day it fell due, once the owner has said. transaction_id is
--- NULL when it was not charged, and when its draft was discarded, which says that it is
--- not wanted. A due day that has no row is worked out from the expenses there are.
+-- NULL when it was not charged. A due day that has no row is worked out from the expenses
+-- there are; so is one whose draft was discarded, by the owner or by an import that records
+-- it anew, as its row goes with the draft.
 CREATE TABLE fin_recurring_settled (
     charge_id      uuid NOT NULL REFERENCES fin_recurring_charge (id),
     due_on         date NOT NULL,
-    transaction_id uuid REFERENCES fin_transaction (id) ON DELETE SET NULL,
+    transaction_id uuid REFERENCES fin_transaction (id) ON DELETE CASCADE,
     created_at     timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (charge_id, due_on),
     -- One expense is one charge. NULLs are distinct.

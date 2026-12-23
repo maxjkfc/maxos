@@ -2,6 +2,9 @@ package repo
 
 import (
 	"context"
+	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/maxjkfc/maxos/app/finance/domain/model"
 )
@@ -18,4 +21,6 @@ type RecurringRepo interface {
 	// Settle says what became of a due day, in place of what was said before.
 	// model.ErrAlreadyExists is for a transaction that is another charge or due day.
 	Settle(ctx context.Context, s model.RecurringSettled) error
+	// Unsettle forgets what became of a due day, if anything was said.
+	Unsettle(ctx context.Context, chargeID uuid.UUID, dueOn time.Time) error
 }

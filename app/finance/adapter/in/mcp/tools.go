@@ -25,12 +25,13 @@ type contextOutput struct {
 	Projects          []contextProject `json:"projects"`
 	Parties           []string         `json:"parties" jsonschema:"People and organisations the owner settles money with."`
 	Tags              []string         `json:"tags"`
-	ChargesDue        []contextDue     `json:"recurring_charges_due,omitempty" jsonschema:"Subscriptions and the like that have been charged and are not recorded. Tell the owner once, after what they asked for, and offer to record them with settle_recurring_charges; get_recurring_charges has the details."`
+	ChargesDue        []contextDue     `json:"recurring_charges_due,omitempty" jsonschema:"Subscriptions and the like that should have been charged by now and are not recorded, as far as is known. Tell the owner once, after what they asked for, and offer to record them with settle_recurring_charges; get_recurring_charges has the details."`
 }
 
 type contextDue struct {
 	Name  string `json:"name"`
 	DueOn string `json:"due_on"`
+	Maybe bool   `json:"maybe_recorded,omitempty" jsonschema:"True when an expense may be it already: look at get_recurring_charges before you offer to record it."`
 }
 
 type contextAccount struct {
@@ -70,7 +71,7 @@ func addContextTool(s *sdk.Server, get usecase.GetBookkeepingContext) {
 			Tags:              c.Tags,
 		}
 		for _, d := range c.ChargesDue {
-			out.ChargesDue = append(out.ChargesDue, contextDue{Name: d.Name, DueOn: d.DueOn.Format(time.DateOnly)})
+			out.ChargesDue = append(out.ChargesDue, contextDue{Name: d.Name, DueOn: d.DueOn.Format(time.DateOnly), Maybe: len(d.Maybe) > 0})
 		}
 		for i, a := range c.Accounts {
 			out.Accounts[i] = contextAccount(a)
