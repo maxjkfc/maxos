@@ -216,11 +216,14 @@ func (s *Service) SetNamedProjectBudget(ctx context.Context, in usecase.SetNamed
 	var look lookUp
 	shares := look.shares(dir, in.Allocations)
 	// The budget of an archived project can be taken away, as get_budgets still lists it.
-	projects := dir.projects
-	if in.Amount == nil {
-		projects = anyOf(projects)
+	var project uuid.UUID
+	if in.Amount == nil && strings.TrimSpace(in.Project) != "" {
+		if id := look.optionalOfAny("project", in.Project, dir.projects); id != nil {
+			project = *id
+		}
+	} else {
+		project = look.id("project", in.Project, dir.projects)
 	}
-	project := look.id("project", in.Project, projects)
 	if err := look.err(); err != nil {
 		return err
 	}

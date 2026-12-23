@@ -25,8 +25,8 @@ type detailsInput struct {
 	Description    string   `json:"description,omitempty" jsonschema:"What it was, in a few words, in the owner's language."`
 	Merchant       string   `json:"merchant,omitempty" jsonschema:"The shop or the payer, when known."`
 	Area           string   `json:"area,omitempty" jsonschema:"The area it belongs to. Choose the one that fits; leave it out when a project decides it."`
-	Project        string   `json:"project,omitempty" jsonschema:"Only when the owner names a project. One that is active on the day is applied by itself."`
-	NoProject      bool     `json:"no_project,omitempty" jsonschema:"True for a fixed charge, such as rent or a subscription, that has nothing to do with the project active on the day. Every other transaction of the day goes to that project, a transfer too."`
+	Project        string   `json:"project,omitempty" jsonschema:"Only when the owner names a project. One that is active on the day is applied by itself, except by reconcile_account."`
+	NoProject      bool     `json:"no_project,omitempty" jsonschema:"True for a fixed charge, such as rent or a subscription, that has nothing to do with the project active on the day. Every other transaction of the day goes to that project, a transfer too; only the difference of reconcile_account does not."`
 	Tags           []string `json:"tags,omitempty" jsonschema:"Only tags the owner asks for."`
 }
 

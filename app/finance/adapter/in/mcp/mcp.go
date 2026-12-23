@@ -186,7 +186,7 @@ var refusals = []error{
 	model.ErrNotConfirmed, model.ErrInvalidKind, model.ErrInvalidStatus, model.ErrDateRangeReversed,
 	model.ErrBaseAmountNotAllowed, model.ErrBudgetAmountNegative, model.ErrDuplicateAllocation,
 	model.ErrParentAndChildAllocated, model.ErrAllocationsExceedBudget, model.ErrDateRangeRequired,
-	usecase.ErrPeriodReversed, usecase.ErrOutsidePeriod, usecase.ErrProjectHasArea,
+	usecase.ErrPeriodReversed, usecase.ErrOutsidePeriod,
 }
 
 const (

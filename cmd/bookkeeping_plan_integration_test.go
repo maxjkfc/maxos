@@ -118,7 +118,10 @@ func TestReconcilingAnotherCurrencyWorksTheDifferenceOut(t *testing.T) {
 	}
 
 	b.ok("discard_draft", map[string]any{"id": b.drafts()[2].ID}, &struct{}{}) // the USD
-	b.rates.err = errors.New("connection refused")
+	rate := b.rates.rate
+	b.rates.rate.Value = dec("0.0001")
+	b.refused("reconcile_account", args("USD", "0.01", ""), "refused", "worth less than the ledger can hold")
+	b.rates.rate, b.rates.err = rate, errors.New("connection refused")
 	b.refused("reconcile_account", args("USD", "20", ""), "the difference is 20", "no exchange rate of USD", "difference_twd")
 	named := args("TWD", "-7", "")
 	named["project"], named["no_project"] = "沖繩", false
@@ -267,6 +270,13 @@ func TestBudgetsAreSetComparedAndTakenAway(t *testing.T) {
 	b.refused("set_project_budget", map[string]any{"project": "沖繩", "amount": "200"}, "no project")
 	set("set_project_budget", map[string]any{"project": "沖繩", "remove": true})
 	b.refused("set_project_budget", map[string]any{"remove": true, "project": " "}, "no project")
+	// One in use that is called the same goes before the archived one.
+	b.ok("set_active_project", map[string]any{"name": "東京", "create": true}, &struct{}{})
+	set("set_project_budget", map[string]any{"project": "東京", "amount": "5"})
+	if _, err := b.pool.Exec(t.Context(), `UPDATE catalog_project SET name = ' 東京' WHERE name = '沖繩'`); err != nil {
+		t.Fatal(err)
+	}
+	set("set_project_budget", map[string]any{"project": "東京", "remove": true})
 	b.refused("set_area_budget", map[string]any{"area": "旅遊", "from_month": "2027-01", "amount": "1"}, "no area")
 	set("set_area_budget", map[string]any{"area": "旅遊", "from_month": "2027-01", "amount": "0"})
 }

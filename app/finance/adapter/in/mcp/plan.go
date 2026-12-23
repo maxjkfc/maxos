@@ -403,5 +403,8 @@ func explainSet(err error) error {
 	if errors.As(err, &name) {
 		return fmt.Errorf("%w. %s. Use a name exactly as bookkeeping_context gives it, or ask the owner", err, noChange)
 	}
+	if errors.Is(err, usecase.ErrProjectHasArea) {
+		return fmt.Errorf("refused: %w. %s: leave default_area out, and tell the owner that these tools cannot change it", err, noChange)
+	}
 	return explain(err, noChange)
 }

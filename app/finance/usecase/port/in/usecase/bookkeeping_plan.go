@@ -19,7 +19,7 @@ var (
 	ErrOutsidePeriod = errors.New("the days are not all within the period of the project")
 	// ErrProjectHasArea is returned for a default area given for a project that is there
 	// already and has another one, or none.
-	ErrProjectHasArea = errors.New("a default area can only be given for a new project, and this one is there already without it: leave default_area out")
+	ErrProjectHasArea = errors.New("a default area can only be given for a new project, and this one is there already without it")
 )
 
 // NoteReconciliation notes what an account really holds, and drafts the difference from

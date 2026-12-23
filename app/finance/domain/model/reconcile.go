@@ -126,6 +126,9 @@ func unrecordedPosting(p ReconcileParams, difference decimal.Decimal) (Posting, 
 			return Posting{}, &DifferenceBaseAmountRequiredError{InstrumentCode: p.Instrument.Code, Difference: difference}
 		}
 		given = new(magnitude.Mul(*p.DifferenceBaseRate).Round(int32(p.BaseCurrency.Decimals)))
+		if given.IsZero() {
+			return Posting{}, fmt.Errorf("%w: the difference of %s %s is worth less than the ledger can hold", ErrBaseAmountNotPositive, difference, p.Instrument.Code)
+		}
 	}
 	baseAmount, err := baseAmountOf(p.Instrument, p.BaseCurrency, magnitude, given)
 	if err != nil {
