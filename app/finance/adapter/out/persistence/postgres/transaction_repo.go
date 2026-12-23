@@ -662,3 +662,19 @@ func (r *TransactionRepo) Flows(ctx context.Context, day time.Time) ([]model.Flo
 	}
 	return flows, nil
 }
+
+// InvestmentPostings lists where what is not a currency came from and went to.
+func (r *TransactionRepo) InvestmentPostings(ctx context.Context, day time.Time) ([]model.InvestmentPosting, error) {
+	rows, err := r.q.ListInvestmentPostings(ctx, day)
+	if err != nil {
+		return nil, err
+	}
+	postings := make([]model.InvestmentPosting, len(rows))
+	for i, row := range rows {
+		postings[i] = model.InvestmentPosting{
+			TransactionID: row.TransactionID, Day: row.OccurredOn, Kind: model.Kind(row.Kind), Book: model.Book(row.Book),
+			InstrumentID: row.InstrumentID, Quantity: row.Quantity, Base: row.BaseAmount,
+		}
+	}
+	return postings, nil
+}

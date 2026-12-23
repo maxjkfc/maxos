@@ -334,3 +334,16 @@ FROM fin_posting p
 JOIN fin_transaction t ON t.id = p.transaction_id
 WHERE t.status = 'confirmed' AND t.occurred_on <= @day
 GROUP BY t.occurred_on, t.kind, p.book, p.instrument_id;
+
+-- name: ListInvestmentPostings :many
+-- The postings of the confirmed transactions up to and including the day that move an
+-- instrument that is not a currency, but for those of accounts, dealings and instalments: where
+-- it came from or went to, and what it was traded for, oldest first.
+SELECT t.id AS transaction_id, t.occurred_on, t.kind, p.book, p.instrument_id, p.quantity,
+       COALESCE(p.base_amount, 0)::numeric AS base_amount
+FROM fin_posting p
+JOIN fin_transaction t ON t.id = p.transaction_id
+WHERE t.status = 'confirmed' AND t.occurred_on <= @day AND p.book NOT IN ('account', 'dealing', 'instalment')
+  AND EXISTS (SELECT 1 FROM fin_posting x JOIN fin_instrument i ON i.id = x.instrument_id
+              WHERE x.transaction_id = t.id AND NOT i.is_currency)
+ORDER BY t.occurred_on, t.id, p.id;

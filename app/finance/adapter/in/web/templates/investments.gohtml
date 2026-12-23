@@ -1,0 +1,34 @@
+{{define "gain"}}{{with .}}{{template "amount" .}}{{else}}算不出來{{end}}{{end}}
+
+{{define "content"}}{{with .Data}}
+{{if .Rows}}<section class="card hero" aria-labelledby="hero-title">
+<h2 class="card-title" id="hero-title">未實現損益</h2>
+<p class="hero-figure">{{template "amount" .Total.Unrealised}}</p>
+<p class="hero-sub muted"><span class="nowrap">現值 {{template "amount" .Total.Value}}</span>　<span class="nowrap">成本 {{template "amount" .Total.Cost}}</span>{{with .Total.Rate}}　{{.}}{{end}}</p>
+<p class="hero-sub muted">已實現損益 {{template "amount" .Total.Realised}}</p>
+{{if .Incomplete}}<p class="hero-sub">缺少價格或匯率的標的沒有算進這些合計。</p>
+{{end}}<p class="hero-note muted small">到今天（{{.Day}}）為止已確認的非幣別標的。成本是平均成本，不分帳戶；用外幣付的以付款當天的匯率換算，所以損益包含匯率的漲跌。手續費是支出，不算進成本。</p>
+</section>
+
+<div class="table-wrap">
+<table class="stack" role="table">
+<caption class="sr-only">各標的的成本、現值與損益</caption>
+<thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">標的</th><th scope="col" role="columnheader" class="num">數量</th><th scope="col" role="columnheader" class="num">平均成本</th><th scope="col" role="columnheader" class="num">價格</th><th scope="col" role="columnheader" class="num">成本</th><th scope="col" role="columnheader" class="num">現值</th><th scope="col" role="columnheader" class="num">未實現損益</th><th scope="col" role="columnheader" class="num">已實現損益</th></tr></thead>
+<tbody role="rowgroup">
+{{range .Rows}}<tr role="row">
+<th scope="row" role="rowheader">{{.Code}}<span class="line muted small">{{.Name}}</span></th>
+<td role="cell" data-label="數量" class="num">{{template "amount" .Quantity}}</td>
+<td role="cell" data-label="平均成本" class="num"><span>{{with .AverageCost}}{{.}}{{else}}—{{end}}{{if .Estimated}}<span class="line muted small">含估計</span>{{end}}</span></td>
+<td role="cell" data-label="價格" class="num">{{if .Price}}<span>{{.Price}}<span class="line muted small">{{.PriceOn}}</span></span>{{else}}查不到{{end}}</td>
+<td role="cell" data-label="成本" class="num">{{template "gain" .Cost}}</td>
+<td role="cell" data-label="現值" class="num">{{template "gain" .Value}}</td>
+<td role="cell" data-label="未實現損益" class="num"><span>{{template "gain" .Unrealised}}{{with .Rate}}<span class="line muted small">{{.}}</span>{{end}}</span></td>
+<td role="cell" data-label="已實現損益" class="num">{{template "gain" .Realised}}</td>
+</tr>
+{{end}}</tbody>
+</table>
+</div>
+{{if .Estimated}}<p class="muted small">「含估計」：期初餘額和對帳時才找到的數量，不知道當初付了多少，用記下那天的價格當成本。</p>
+{{end}}{{else}}<p class="empty">還沒有已確認的投資標的。</p>
+{{end}}
+{{end}}{{end}}

@@ -1,0 +1,97 @@
+package web
+
+import (
+	"net/http"
+
+	"github.com/shopspring/decimal"
+
+	"github.com/maxjkfc/maxos/app/finance/domain/model"
+	"github.com/maxjkfc/maxos/app/finance/usecase/port/in/usecase"
+	"github.com/maxjkfc/maxos/pkg/webserver"
+)
+
+// investmentsView is what is held of what is not a currency, and what was gained by it.
+type investmentsView struct {
+	Day  string
+	Rows []investmentRow
+	// Total has the sums of those that everything is known of.
+	Total      investmentFigures
+	Incomplete bool
+	// Estimated is whether any of the rows is.
+	Estimated bool
+}
+
+type investmentRow struct {
+	Code, Name  string
+	Quantity    amountView
+	AverageCost string
+	Price       string
+	PriceOn     string
+	Estimated   bool
+	investmentFigures
+}
+
+// investmentFigures are nil for what is not known. Rate is the unrealised gain over the cost.
+type investmentFigures struct {
+	Cost, Value, Unrealised, Realised *amountView
+	Rate                              string
+}
+
+func (h *handlers) investments(r *http.Request) (webserver.Page, error) {
+	ctx := r.Context()
+	if _, err := queryOf(r); err != nil {
+		return webserver.Page{}, err
+	}
+	in, err := h.p.GetInvestments.GetInvestments(ctx)
+	if err != nil {
+		return webserver.Page{}, fail(err)
+	}
+	names, err := h.loadRefs(ctx, 0)
+	if err != nil {
+		return webserver.Page{}, fail(err)
+	}
+	return webserver.Page{Name: "investments", Title: "投資", Nav: navInvestments, Data: buildInvestments(names, in)}, nil
+}
+
+func buildInvestments(r *refs, in usecase.GetInvestmentsOutput) investmentsView {
+	figures := func(cost, value, unrealised, realised *decimal.Decimal) investmentFigures {
+		var f investmentFigures
+		if cost != nil {
+			f.Cost = new(r.base(*cost))
+		}
+		if value != nil {
+			f.Value = new(r.base(*value))
+		}
+		// A loss is a loss: these are the figures that are red for being below nothing.
+		if unrealised != nil {
+			f.Unrealised = new(r.signed(model.BaseCurrencyID, *unrealised))
+			if cost != nil && cost.IsPositive() {
+				f.Rate = webserver.FormatPercent(*unrealised, *cost)
+			}
+		}
+		if realised != nil {
+			f.Realised = new(r.signed(model.BaseCurrencyID, *realised))
+		}
+		return f
+	}
+	v := investmentsView{
+		Day: webserver.FormatDate(in.Day), Incomplete: in.Incomplete,
+		Total: figures(&in.Cost, &in.Value, &in.Unrealised, &in.Realised),
+	}
+	for _, i := range in.Investments {
+		instrument, _ := r.instrument(i.InstrumentID)
+		row := investmentRow{
+			Code: instrument.Code, Name: instrument.Name, Quantity: r.money(i.InstrumentID, i.Quantity), Estimated: i.Estimated,
+			investmentFigures: figures(i.Cost, i.Value, i.Unrealised, i.Realised),
+		}
+		if i.AverageCost != nil && !i.AverageCost.IsZero() {
+			row.AverageCost = webserver.FormatAmount(*i.AverageCost, pricePlaces(*i.AverageCost))
+		}
+		if i.Price != nil {
+			row.Price, row.PriceOn = webserver.FormatAmount(*i.Price, pricePlaces(*i.Price)), webserver.FormatDate(*i.PriceOn)
+		}
+		v.Estimated = v.Estimated || i.Estimated
+		v.Rows = append(v.Rows, row)
+	}
+	return v
+}

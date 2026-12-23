@@ -35,13 +35,13 @@ func FormatSigned(amount decimal.Decimal, decimals int) string {
 	return text
 }
 
-// FormatPercent formats part as a percentage of whole with one decimal place. It is
-// a dash when there is no whole to be a part of.
+// FormatPercent formats part as a percentage of whole with one decimal place, the way an
+// amount is written. It is a dash when there is no whole to be a part of.
 func FormatPercent(part, whole decimal.Decimal) string {
 	if whole.IsZero() {
 		return "—"
 	}
-	return part.Div(whole).Mul(decimal.NewFromInt(100)).StringFixed(1) + "%"
+	return FormatAmount(part.Div(whole).Mul(decimal.NewFromInt(100)), 1) + "%"
 }
 
 // FormatDate formats a day, the way a date is kept: at midnight UTC, or in any

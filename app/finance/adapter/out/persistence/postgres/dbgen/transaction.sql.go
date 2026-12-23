@@ -676,6 +676,58 @@ func (q *Queries) ListInstalmentPlans(ctx context.Context, arg ListInstalmentPla
 	return items, nil
 }
 
+const listInvestmentPostings = `-- name: ListInvestmentPostings :many
+SELECT t.id AS transaction_id, t.occurred_on, t.kind, p.book, p.instrument_id, p.quantity,
+       COALESCE(p.base_amount, 0)::numeric AS base_amount
+FROM fin_posting p
+JOIN fin_transaction t ON t.id = p.transaction_id
+WHERE t.status = 'confirmed' AND t.occurred_on <= $1 AND p.book NOT IN ('account', 'dealing', 'instalment')
+  AND EXISTS (SELECT 1 FROM fin_posting x JOIN fin_instrument i ON i.id = x.instrument_id
+              WHERE x.transaction_id = t.id AND NOT i.is_currency)
+ORDER BY t.occurred_on, t.id, p.id
+`
+
+type ListInvestmentPostingsRow struct {
+	TransactionID uuid.UUID
+	OccurredOn    time.Time
+	Kind          string
+	Book          string
+	InstrumentID  uuid.UUID
+	Quantity      decimal.Decimal
+	BaseAmount    decimal.Decimal
+}
+
+// The postings of the confirmed transactions up to and including the day that move an
+// instrument that is not a currency, but for those of accounts, dealings and instalments: where
+// it came from or went to, and what it was traded for, oldest first.
+func (q *Queries) ListInvestmentPostings(ctx context.Context, day time.Time) ([]ListInvestmentPostingsRow, error) {
+	rows, err := q.db.Query(ctx, listInvestmentPostings, day)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListInvestmentPostingsRow
+	for rows.Next() {
+		var i ListInvestmentPostingsRow
+		if err := rows.Scan(
+			&i.TransactionID,
+			&i.OccurredOn,
+			&i.Kind,
+			&i.Book,
+			&i.InstrumentID,
+			&i.Quantity,
+			&i.BaseAmount,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPlanTransactions = `-- name: ListPlanTransactions :many
 SELECT id, kind, status, occurred_on, occurred_at, description, merchant, project_id, area_id, idempotency_key, created_at, confirmed_at, voided_at, plan_id, plan_seq, posted_on, inbox_item_id FROM fin_transaction WHERE plan_id = $1 ORDER BY plan_seq
 `

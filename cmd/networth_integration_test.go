@@ -114,6 +114,15 @@ func TestNetWorthIsExplainedByWhereItCameFromThroughTheRealUseCases(t *testing.T
 	if !out.Total.Equal(dec("301090")) || len(out.Lines) != 3 || out.Lines[2].InstrumentID != btc.ID || !out.Lines[2].Value.Equal(dec("1800")) {
 		t.Errorf("today %s of %+v", out.Total, out.Lines)
 	}
+	// The two cost 60 dollars at 31; one of them, 930 of cost, went for 1,600, and the half that was
+	// found keeps the average.
+	held, err := w.GetInvestments.GetInvestments(ctx)
+	if err != nil || len(held.Investments) != 1 || held.Incomplete {
+		t.Fatalf("investments %+v, %v", held, err)
+	}
+	if i := held.Investments[0]; fmt.Sprint(i.Quantity, i.Cost, i.AverageCost, i.Realised, i.Value, i.Unrealised) != "1.5 1395 930 670 1800 405" {
+		t.Errorf("bitcoin: %s for %s, realised %s, worth %s, %s over", i.Quantity, i.Cost, i.Realised, i.Value, i.Unrealised)
+	}
 	if on := out.Lines[1].PriceOn; !on.Equal(dateOn(2026, time.November, 13)) {
 		t.Errorf("the dollar has the rate of %s, want the last one", on)
 	}

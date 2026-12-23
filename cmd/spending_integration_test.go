@@ -35,6 +35,7 @@ type spendingApp struct {
 	VoidTransaction       usecase.VoidTransaction
 	RecordExchange        usecase.RecordExchange
 	GetNetWorth           usecase.GetNetWorth
+	GetInvestments        usecase.GetInvestments
 }
 
 // spendingWorld is the budget world, with the reads of spending: two areas, a project of

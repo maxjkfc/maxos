@@ -24,7 +24,7 @@ import (
 
 const defaultMonths = 12
 
-// Service implements usecase.GetNetWorth.
+// Service implements usecase.GetNetWorth and GetInvestments.
 type Service struct {
 	transactions repo.TransactionRepo
 	instruments  repo.InstrumentRepo
@@ -32,7 +32,10 @@ type Service struct {
 	clock        clock.Clock
 }
 
-var _ usecase.GetNetWorth = (*Service)(nil)
+var (
+	_ usecase.GetNetWorth    = (*Service)(nil)
+	_ usecase.GetInvestments = (*Service)(nil)
+)
 
 // New returns the use cases.
 func New(transactions repo.TransactionRepo, instruments repo.InstrumentRepo, prices rate.History, clk clock.Clock) *Service {
@@ -41,7 +44,7 @@ func New(transactions repo.TransactionRepo, instruments repo.InstrumentRepo, pri
 
 // Module provides the use cases to the Fx graph.
 func Module() fx.Option {
-	return fx.Provide(fx.Annotate(New, fx.As(new(usecase.GetNetWorth))))
+	return fx.Provide(fx.Annotate(New, fx.As(new(usecase.GetNetWorth)), fx.As(new(usecase.GetInvestments))))
 }
 
 // GetNetWorth reads the flows once, which every day is worked out of, and the prices of the
@@ -62,7 +65,9 @@ func (s *Service) GetNetWorth(ctx context.Context, in usecase.GetNetWorthInput) 
 	}
 
 	first := today
+	moved := make(movedInstruments)
 	for _, f := range flows {
+		moved[f.InstrumentID] = true
 		if f.Day.Before(first) {
 			first = f.Day
 		}
@@ -72,7 +77,7 @@ func (s *Service) GetNetWorth(ctx context.Context, in usecase.GetNetWorthInput) 
 		start = m
 	}
 	before := start.AddDate(0, 0, -1) // what the first month is compared with
-	book, err := s.priceBook(ctx, flows, before, today)
+	book, err := s.priceBook(ctx, moved, before, today)
 	if err != nil {
 		return usecase.GetNetWorthOutput{}, err
 	}
@@ -130,6 +135,9 @@ func (b *priceBook) lines(positions []model.Position, day time.Time) []usecase.N
 // year among them, are fewer.
 const maxPriceAge = 14 * 24 * time.Hour
 
+// movedInstruments are those that something happened to.
+type movedInstruments map[uuid.UUID]bool
+
 // priceBook is a model.Valuer with the prices of some days.
 type priceBook struct {
 	currency map[uuid.UUID]bool
@@ -139,16 +147,12 @@ type priceBook struct {
 
 var _ model.Valuer = (*priceBook)(nil)
 
-// priceBook gets the prices of every instrument that the flows move, all at once: one that
+// priceBook gets the prices of the instruments, all at once: one that
 // has none, or whose source fails, is one without a price, and does not stop the others.
-func (s *Service) priceBook(ctx context.Context, flows []model.Flow, from, to time.Time) (*priceBook, error) {
+func (s *Service) priceBook(ctx context.Context, moved movedInstruments, from, to time.Time) (*priceBook, error) {
 	instruments, err := s.instruments.List(ctx, true)
 	if err != nil {
 		return nil, fmt.Errorf("list the instruments: %w", err)
-	}
-	moved := make(map[uuid.UUID]bool)
-	for _, f := range flows {
-		moved[f.InstrumentID] = true
 	}
 	b := &priceBook{currency: make(map[uuid.UUID]bool), prices: make(map[uuid.UUID][]rate.Rate)}
 	type answer struct {
