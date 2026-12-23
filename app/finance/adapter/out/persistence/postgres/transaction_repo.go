@@ -71,6 +71,7 @@ func (r *TransactionRepo) Insert(ctx context.Context, txn model.Transaction) (mo
 		PlanID:         nullUUID(txn.PlanID),
 		PlanSeq:        planSeqColumn(txn.PlanSeq),
 		PostedOn:       txn.PostedOn,
+		InboxItemID:    nullUUID(txn.InboxItemID),
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return model.Transaction{}, repo.ErrDuplicateKey
@@ -553,6 +554,7 @@ func toTransaction(row dbgen.FinTransaction) model.Transaction {
 		PlanID:         optionalUUID(row.PlanID),
 		PlanSeq:        planSeq(row.PlanSeq),
 		PostedOn:       row.PostedOn,
+		InboxItemID:    optionalUUID(row.InboxItemID),
 		CreatedAt:      row.CreatedAt,
 		ConfirmedAt:    row.ConfirmedAt,
 		VoidedAt:       row.VoidedAt,

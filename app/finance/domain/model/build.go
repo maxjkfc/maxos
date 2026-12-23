@@ -30,6 +30,8 @@ type Header struct {
 	ProjectID *uuid.UUID
 	AreaID    *uuid.UUID
 	TagIDs    []uuid.UUID
+	// InboxItemID is the inbox item it was recorded from, when there is one.
+	InboxItemID *uuid.UUID
 }
 
 // normalizeHeader checks the header and returns it as a transaction keeps it: the
@@ -51,6 +53,7 @@ func normalizeHeader(h Header) (Header, error) {
 	h.ProjectID = clonePtr(h.ProjectID)
 	h.AreaID = clonePtr(h.AreaID)
 	h.TagIDs = normalizeTags(h.TagIDs)
+	h.InboxItemID = clonePtr(h.InboxItemID)
 	return h, nil
 }
 
@@ -86,6 +89,7 @@ func newPlanTransaction(kind Kind, h Header, plan *planRef, postings []Posting) 
 		AreaID:         h.AreaID,
 		IdempotencyKey: h.IdempotencyKey,
 		TagIDs:         h.TagIDs,
+		InboxItemID:    h.InboxItemID,
 		Postings:       postings,
 	}
 	if plan != nil {

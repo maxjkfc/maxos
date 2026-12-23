@@ -98,7 +98,7 @@ func (q *Queries) DeleteTransaction(ctx context.Context, id uuid.UUID) (int64, e
 }
 
 const getTransaction = `-- name: GetTransaction :one
-SELECT id, kind, status, occurred_on, occurred_at, description, merchant, project_id, area_id, idempotency_key, created_at, confirmed_at, voided_at, plan_id, plan_seq, posted_on FROM fin_transaction WHERE id = $1
+SELECT id, kind, status, occurred_on, occurred_at, description, merchant, project_id, area_id, idempotency_key, created_at, confirmed_at, voided_at, plan_id, plan_seq, posted_on, inbox_item_id FROM fin_transaction WHERE id = $1
 `
 
 func (q *Queries) GetTransaction(ctx context.Context, id uuid.UUID) (FinTransaction, error) {
@@ -121,12 +121,13 @@ func (q *Queries) GetTransaction(ctx context.Context, id uuid.UUID) (FinTransact
 		&i.PlanID,
 		&i.PlanSeq,
 		&i.PostedOn,
+		&i.InboxItemID,
 	)
 	return i, err
 }
 
 const getTransactionByIdempotencyKey = `-- name: GetTransactionByIdempotencyKey :one
-SELECT id, kind, status, occurred_on, occurred_at, description, merchant, project_id, area_id, idempotency_key, created_at, confirmed_at, voided_at, plan_id, plan_seq, posted_on FROM fin_transaction WHERE idempotency_key = $1
+SELECT id, kind, status, occurred_on, occurred_at, description, merchant, project_id, area_id, idempotency_key, created_at, confirmed_at, voided_at, plan_id, plan_seq, posted_on, inbox_item_id FROM fin_transaction WHERE idempotency_key = $1
 `
 
 func (q *Queries) GetTransactionByIdempotencyKey(ctx context.Context, idempotencyKey string) (FinTransaction, error) {
@@ -149,12 +150,13 @@ func (q *Queries) GetTransactionByIdempotencyKey(ctx context.Context, idempotenc
 		&i.PlanID,
 		&i.PlanSeq,
 		&i.PostedOn,
+		&i.InboxItemID,
 	)
 	return i, err
 }
 
 const getTransactionForUpdate = `-- name: GetTransactionForUpdate :one
-SELECT id, kind, status, occurred_on, occurred_at, description, merchant, project_id, area_id, idempotency_key, created_at, confirmed_at, voided_at, plan_id, plan_seq, posted_on FROM fin_transaction WHERE id = $1 FOR UPDATE
+SELECT id, kind, status, occurred_on, occurred_at, description, merchant, project_id, area_id, idempotency_key, created_at, confirmed_at, voided_at, plan_id, plan_seq, posted_on, inbox_item_id FROM fin_transaction WHERE id = $1 FOR UPDATE
 `
 
 // Locks the row until the database transaction ends: whoever changes or deletes
@@ -179,12 +181,13 @@ func (q *Queries) GetTransactionForUpdate(ctx context.Context, id uuid.UUID) (Fi
 		&i.PlanID,
 		&i.PlanSeq,
 		&i.PostedOn,
+		&i.InboxItemID,
 	)
 	return i, err
 }
 
 const getTransactionsByIDs = `-- name: GetTransactionsByIDs :many
-SELECT id, kind, status, occurred_on, occurred_at, description, merchant, project_id, area_id, idempotency_key, created_at, confirmed_at, voided_at, plan_id, plan_seq, posted_on FROM fin_transaction WHERE id = ANY($1::uuid[])
+SELECT id, kind, status, occurred_on, occurred_at, description, merchant, project_id, area_id, idempotency_key, created_at, confirmed_at, voided_at, plan_id, plan_seq, posted_on, inbox_item_id FROM fin_transaction WHERE id = ANY($1::uuid[])
 `
 
 // In no particular order.
@@ -214,6 +217,7 @@ func (q *Queries) GetTransactionsByIDs(ctx context.Context, ids []uuid.UUID) ([]
 			&i.PlanID,
 			&i.PlanSeq,
 			&i.PostedOn,
+			&i.InboxItemID,
 		); err != nil {
 			return nil, err
 		}
@@ -266,14 +270,14 @@ func (q *Queries) InsertPosting(ctx context.Context, arg InsertPostingParams) er
 const insertTransaction = `-- name: InsertTransaction :one
 INSERT INTO fin_transaction (
     id, kind, status, occurred_on, occurred_at, description, merchant,
-    project_id, area_id, idempotency_key, plan_id, plan_seq, posted_on
+    project_id, area_id, idempotency_key, plan_id, plan_seq, posted_on, inbox_item_id
 )
 VALUES (
     $1, $2, $3, $4, $5, $6, $7,
-    $8, $9, $10, $11, $12, $13
+    $8, $9, $10, $11, $12, $13, $14
 )
 ON CONFLICT (idempotency_key) DO NOTHING
-RETURNING id, kind, status, occurred_on, occurred_at, description, merchant, project_id, area_id, idempotency_key, created_at, confirmed_at, voided_at, plan_id, plan_seq, posted_on
+RETURNING id, kind, status, occurred_on, occurred_at, description, merchant, project_id, area_id, idempotency_key, created_at, confirmed_at, voided_at, plan_id, plan_seq, posted_on, inbox_item_id
 `
 
 type InsertTransactionParams struct {
@@ -290,6 +294,7 @@ type InsertTransactionParams struct {
 	PlanID         uuid.NullUUID
 	PlanSeq        *int32
 	PostedOn       *time.Time
+	InboxItemID    uuid.NullUUID
 }
 
 // Returns no row (pgx.ErrNoRows) when the idempotency key is already stored: the
@@ -317,6 +322,7 @@ func (q *Queries) InsertTransaction(ctx context.Context, arg InsertTransactionPa
 		arg.PlanID,
 		arg.PlanSeq,
 		arg.PostedOn,
+		arg.InboxItemID,
 	)
 	var i FinTransaction
 	err := row.Scan(
@@ -336,6 +342,7 @@ func (q *Queries) InsertTransaction(ctx context.Context, arg InsertTransactionPa
 		&i.PlanID,
 		&i.PlanSeq,
 		&i.PostedOn,
+		&i.InboxItemID,
 	)
 	return i, err
 }
@@ -605,7 +612,7 @@ func (q *Queries) ListInstalmentPlans(ctx context.Context, arg ListInstalmentPla
 }
 
 const listPlanTransactions = `-- name: ListPlanTransactions :many
-SELECT id, kind, status, occurred_on, occurred_at, description, merchant, project_id, area_id, idempotency_key, created_at, confirmed_at, voided_at, plan_id, plan_seq, posted_on FROM fin_transaction WHERE plan_id = $1 ORDER BY plan_seq
+SELECT id, kind, status, occurred_on, occurred_at, description, merchant, project_id, area_id, idempotency_key, created_at, confirmed_at, voided_at, plan_id, plan_seq, posted_on, inbox_item_id FROM fin_transaction WHERE plan_id = $1 ORDER BY plan_seq
 `
 
 // The transactions of an instalment plan: its origin, which has plan_seq 0, and
@@ -636,6 +643,7 @@ func (q *Queries) ListPlanTransactions(ctx context.Context, planID uuid.NullUUID
 			&i.PlanID,
 			&i.PlanSeq,
 			&i.PostedOn,
+			&i.InboxItemID,
 		); err != nil {
 			return nil, err
 		}
@@ -919,7 +927,7 @@ func (q *Queries) ListTransactionTags(ctx context.Context, transactionIds []uuid
 }
 
 const setTransactionPostedOn = `-- name: SetTransactionPostedOn :one
-UPDATE fin_transaction SET posted_on = $1 WHERE id = $2 RETURNING id, kind, status, occurred_on, occurred_at, description, merchant, project_id, area_id, idempotency_key, created_at, confirmed_at, voided_at, plan_id, plan_seq, posted_on
+UPDATE fin_transaction SET posted_on = $1 WHERE id = $2 RETURNING id, kind, status, occurred_on, occurred_at, description, merchant, project_id, area_id, idempotency_key, created_at, confirmed_at, voided_at, plan_id, plan_seq, posted_on, inbox_item_id
 `
 
 type SetTransactionPostedOnParams struct {
@@ -951,6 +959,7 @@ func (q *Queries) SetTransactionPostedOn(ctx context.Context, arg SetTransaction
 		&i.PlanID,
 		&i.PlanSeq,
 		&i.PostedOn,
+		&i.InboxItemID,
 	)
 	return i, err
 }
@@ -961,7 +970,7 @@ SET status = $1::text,
     confirmed_at = CASE WHEN $1::text = 'confirmed' THEN now() ELSE confirmed_at END,
     voided_at = CASE WHEN $1::text = 'void' THEN now() ELSE voided_at END
 WHERE id = $2
-RETURNING id, kind, status, occurred_on, occurred_at, description, merchant, project_id, area_id, idempotency_key, created_at, confirmed_at, voided_at, plan_id, plan_seq, posted_on
+RETURNING id, kind, status, occurred_on, occurred_at, description, merchant, project_id, area_id, idempotency_key, created_at, confirmed_at, voided_at, plan_id, plan_seq, posted_on, inbox_item_id
 `
 
 type SetTransactionStatusParams struct {
@@ -991,6 +1000,7 @@ func (q *Queries) SetTransactionStatus(ctx context.Context, arg SetTransactionSt
 		&i.PlanID,
 		&i.PlanSeq,
 		&i.PostedOn,
+		&i.InboxItemID,
 	)
 	return i, err
 }

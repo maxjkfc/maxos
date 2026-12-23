@@ -143,7 +143,7 @@ func wantSameSchema(t *testing.T, name string, got, want []string) {
 // latestVersion is the version of the newest migration, which the test database is
 // at. The tests of an older migration begin at its version, by rolling the newer
 // ones back, which an empty database lets them do.
-const latestVersion = 8
+const latestVersion = 9
 
 // atVersion returns a database that has the migrations up to the version applied:
 // the template has them all, so the newer ones are rolled back.
@@ -910,6 +910,38 @@ func TestMigration0008RefusesToGoDownWhileTheDatabaseHoldsClosingDaysDueDaysOrPo
 			}
 		})
 	}
+}
+
+func TestMigration0009GoesDownUnlessATransactionIsLinkedToTheInbox(t *testing.T) {
+	ctx := context.Background()
+	pool, provider := atVersion(t, 9)
+	seedLedger(t, pool, "expense",
+		posting{book: "account", account: "cash", quantity: "-120"},
+		posting{book: "expense", category: "food", quantity: "120", baseAmount: "120"},
+	)
+	atNine := schema(t, pool) // with the category just seeded, which it lists too
+
+	if _, err := pool.Exec(ctx, `UPDATE fin_transaction SET inbox_item_id = $1`, uuid.New()); err != nil {
+		t.Fatalf("link the transaction: %v", err)
+	}
+	if _, err := provider.Down(ctx); err == nil {
+		t.Fatal("Down succeeded and dropped the link of a transaction")
+	}
+	var linked int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM fin_transaction WHERE inbox_item_id IS NOT NULL`).Scan(&linked); err != nil || linked != 1 {
+		t.Fatalf("%d linked transactions after the refusal (err %v), want 1", linked, err)
+	}
+
+	if _, err := pool.Exec(ctx, `UPDATE fin_transaction SET inbox_item_id = NULL`); err != nil {
+		t.Fatalf("clear the link: %v", err)
+	}
+	if _, err := provider.Down(ctx); err != nil {
+		t.Fatalf("Down with no link: %v", err)
+	}
+	if _, err := provider.UpTo(ctx, 9); err != nil {
+		t.Fatalf("up to 0009 again: %v", err)
+	}
+	wantSameSchema(t, "the schema after up again", schema(t, pool), atNine)
 }
 
 func TestMigration0008GoesDownOverWhatTheEarlierMigrationsHold(t *testing.T) {

@@ -2,7 +2,11 @@
 
 Go + PostgreSQL + MCP server, exposed through a Cloudflare Tunnel and protected by Cloudflare Access.
 
-M0 provides the `inbox_item` table and two MCP tools: `capture` and `inbox_recent`.
+MCP tools: `capture` and `inbox_recent` for raw notes, and for bookkeeping `bookkeeping_context`, `record_expense`, `list_drafts`, `confirm_drafts` and `discard_draft`. An expense is always a draft until the owner confirms it. Design: [docs/design/m3-mcp-tools.md](docs/design/m3-mcp-tools.md).
+
+An expense in another currency gets its amount in TWD from the central bank's rate of the day, read from `api.frankfurter.dev`; the request carries only a currency and a date.
+
+To try the tools without touching the real ledger, run `make trial-db` (a copy called `maxos_trial`) and set `MAXOS_DB_NAME=maxos_trial` in `.env` for the compose service. The web pages then show the trial data too.
 
 ## Run
 

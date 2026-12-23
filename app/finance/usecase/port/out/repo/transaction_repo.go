@@ -35,6 +35,8 @@ type TransactionFilter struct {
 	// WithoutPlanPeriods leaves the periods of instalment plans out of the list: the
 	// origin of a plan, and the transactions that are in none, stay.
 	WithoutPlanPeriods bool
+	// FromInbox limits the list to the transactions that have an inbox item.
+	FromInbox bool
 	// PartyID limits the list to the transactions with a dealing posting to that
 	// party.
 	PartyID *uuid.UUID

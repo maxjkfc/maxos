@@ -241,6 +241,9 @@ func (s *Service) header(ctx context.Context, id uuid.UUID, key string, d usecas
 	if d.OccurredOn.IsZero() {
 		return model.Header{}, model.ErrDateRequired
 	}
+	if d.NoProject && d.ProjectID != nil {
+		return model.Header{}, model.ErrProjectConflict
+	}
 	h := model.Header{
 		ID:             id,
 		IdempotencyKey: key,
@@ -251,6 +254,7 @@ func (s *Service) header(ctx context.Context, id uuid.UUID, key string, d usecas
 		ProjectID:      d.ProjectID,
 		AreaID:         d.AreaID,
 		TagIDs:         d.TagIDs,
+		InboxItemID:    d.InboxItemID,
 	}
 
 	refs := catalogusecase.VerifyReferencesInput{TagIDs: d.TagIDs}
@@ -267,6 +271,7 @@ func (s *Service) header(ctx context.Context, id uuid.UUID, key string, d usecas
 	}
 
 	switch {
+	case d.NoProject:
 	case d.ProjectID == nil:
 		projectID, areaID, err := s.projectOf(ctx, d.OccurredOn)
 		if err != nil {

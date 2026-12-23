@@ -11,11 +11,11 @@
 -- being before occurred_on and from being on a transaction of an instalment plan.
 INSERT INTO fin_transaction (
     id, kind, status, occurred_on, occurred_at, description, merchant,
-    project_id, area_id, idempotency_key, plan_id, plan_seq, posted_on
+    project_id, area_id, idempotency_key, plan_id, plan_seq, posted_on, inbox_item_id
 )
 VALUES (
     @id, @kind, @status, @occurred_on, @occurred_at, @description, @merchant,
-    @project_id, @area_id, @idempotency_key, @plan_id, @plan_seq, @posted_on
+    @project_id, @area_id, @idempotency_key, @plan_id, @plan_seq, @posted_on, @inbox_item_id
 )
 ON CONFLICT (idempotency_key) DO NOTHING
 RETURNING *;

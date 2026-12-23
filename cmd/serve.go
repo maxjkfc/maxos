@@ -34,6 +34,8 @@ func newServeCmd() *cobra.Command {
 				InboxModule(),
 				CatalogModule(),
 				FinanceModule(),
+				BookkeepingModule(),
+				RateModule(),
 				MCPModule(),
 				WebModule(),
 				AccessModule(),

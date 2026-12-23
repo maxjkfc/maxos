@@ -16,14 +16,18 @@ import (
 	catalogproject "github.com/maxjkfc/maxos/app/catalog/usecase/project"
 	catalogreferences "github.com/maxjkfc/maxos/app/catalog/usecase/references"
 	catalogtag "github.com/maxjkfc/maxos/app/catalog/usecase/tag"
+	financemcp "github.com/maxjkfc/maxos/app/finance/adapter/in/mcp"
 	financepg "github.com/maxjkfc/maxos/app/finance/adapter/out/persistence/postgres"
+	financerateout "github.com/maxjkfc/maxos/app/finance/adapter/out/rate"
 	financeaccount "github.com/maxjkfc/maxos/app/finance/usecase/account"
+	financebookkeeping "github.com/maxjkfc/maxos/app/finance/usecase/bookkeeping"
 	financebudget "github.com/maxjkfc/maxos/app/finance/usecase/budget"
 	financecategory "github.com/maxjkfc/maxos/app/finance/usecase/category"
 	financeinstitution "github.com/maxjkfc/maxos/app/finance/usecase/institution"
 	financeinstrument "github.com/maxjkfc/maxos/app/finance/usecase/instrument"
 	financeledger "github.com/maxjkfc/maxos/app/finance/usecase/ledger"
 	financeclock "github.com/maxjkfc/maxos/app/finance/usecase/port/out/clock"
+	financerate "github.com/maxjkfc/maxos/app/finance/usecase/port/out/rate"
 	financerepo "github.com/maxjkfc/maxos/app/finance/usecase/port/out/repo"
 	financetx "github.com/maxjkfc/maxos/app/finance/usecase/port/out/tx"
 	importerfile "github.com/maxjkfc/maxos/app/importer/adapter/out/file"
@@ -155,6 +159,25 @@ func FinanceModule() fx.Option {
 		financeledger.Module(),
 		financebudget.Module(),
 	)
+}
+
+// BookkeepingModule wires the MCP tools of the finance context and the use cases
+// behind them. They keep the owner's words in the inbox and get exchange rates from
+// outside, so the app must include InboxModule and FinanceModule too, and provide a
+// financerate.Source (RateModule).
+func BookkeepingModule() fx.Option {
+	return fx.Module("bookkeeping",
+		fx.Provide(fx.Annotate(financemcp.NewRegistrar, fx.ResultTags(registrarGroup))),
+		financebookkeeping.Module(),
+	)
+}
+
+// RateModule provides the exchange rates: those of the central bank of Taiwan, over
+// the internet. A test supplies a source of its own instead.
+func RateModule() fx.Option {
+	return fx.Provide(func() financerate.Source {
+		return financerateout.NewFrankfurter(financerateout.FrankfurterURL)
+	})
 }
 
 // ImporterModule wires the importer context: the adapters that read the MOZE export,

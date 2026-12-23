@@ -71,6 +71,10 @@ func listIDsSQL(f repo.TransactionFilter) (string, []any) {
 		conditions = append(conditions, "(t.plan_seq IS NULL OR t.plan_seq = 0)")
 	}
 
+	if f.FromInbox {
+		conditions = append(conditions, "t.inbox_item_id IS NOT NULL")
+	}
+
 	var sb strings.Builder
 	sb.WriteString("SELECT t.id FROM fin_transaction t")
 	if len(conditions) > 0 {
