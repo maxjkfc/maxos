@@ -41,12 +41,15 @@ test-db: up
 		|| docker compose exec -T postgres psql -U maxos -d postgres -c "CREATE DATABASE maxos_test"
 
 # Makes maxos_trial, a copy of the real database to try the bookkeeping tools on
-# (MAXOS_DB_NAME in .env). It fails when there is one already: drop it first.
+# (MAXOS_DB_NAME in .env). It fails when there is one already: drop it first. The
+# service is stopped, so that it does not migrate the copy before it is filled: start it
+# again afterwards.
 trial-db: up
+	docker compose stop maxos
 	docker compose exec -T postgres createdb -U maxos maxos_trial
 	docker compose exec -T postgres sh -c \
 		'set -o pipefail; pg_dump -U maxos -Fc maxos | pg_restore -U maxos -d maxos_trial --exit-on-error' \
-		|| { docker compose exec -T postgres dropdb -U maxos maxos_trial; exit 1; }
+		|| { docker compose exec -T postgres dropdb -U maxos --force maxos_trial; exit 1; }
 
 check: test-db
 	go vet ./...
