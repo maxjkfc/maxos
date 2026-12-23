@@ -352,6 +352,10 @@ func (f *fakeTransactions) PendingDrafts(_ context.Context, accountID, instrumen
 	return pending, nil
 }
 
+func (f *fakeTransactions) Rewards(context.Context, time.Time) ([]model.RewardRow, error) {
+	return nil, f.readErr
+}
+
 func (f *fakeTransactions) Dealings(_ context.Context, partyID *uuid.UUID, day time.Time) ([]model.Dealing, error) {
 	f.dealingsFor, f.dealingsDay = partyID, day
 	if f.readErr != nil {

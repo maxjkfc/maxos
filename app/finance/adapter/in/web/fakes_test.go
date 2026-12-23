@@ -73,6 +73,9 @@ type fake struct {
 	spentIn usecase.GetSpendingInput
 	trend   usecase.GetSpendingTrendOutput
 	trendIn usecase.GetSpendingTrendInput
+
+	compared usecase.GetSpendingComparisonOutput
+	rewards  usecase.GetRewardsOutput
 }
 
 func (f *fake) Now() time.Time { return f.now }
@@ -229,6 +232,14 @@ func (f *fake) GetSpendingTrend(_ context.Context, in usecase.GetSpendingTrendIn
 	return usecase.GetSpendingTrendOutput{Months: months}, f.call("GetSpendingTrend")
 }
 
+func (f *fake) GetSpendingComparison(context.Context, usecase.GetSpendingComparisonInput) (usecase.GetSpendingComparisonOutput, error) {
+	return f.compared, f.call("GetSpendingComparison")
+}
+
+func (f *fake) GetRewards(context.Context) (usecase.GetRewardsOutput, error) {
+	return f.rewards, f.call("GetRewards")
+}
+
 func (f *fake) ListAccounts(context.Context, usecase.ListAccountsInput) (usecase.ListAccountsOutput, error) {
 	return usecase.ListAccountsOutput{Accounts: f.accounts}, f.call("ListAccounts")
 }
@@ -264,28 +275,30 @@ func (f *fake) ListTags(context.Context, catalogusecase.ListTagsInput) (catalogu
 // ports gives the pages the fake for every use case and for the clock.
 func (f *fake) ports() Ports {
 	return Ports{
-		Clock:               f,
-		GetPreviewBalances:  f,
-		GetDealings:         f,
-		ListTransactions:    f,
-		GetTransaction:      f,
-		GetInstalmentPlan:   f,
-		ListInstalmentPlans: f,
-		GetCardStatement:    f,
-		ListCardStatements:  f,
-		GetAreaBudgets:      f,
-		GetProjectBudgets:   f,
-		GetSpending:         f,
-		GetSpendingTrend:    f,
-		GetDraftSummary:     f,
-		ListAccounts:        f,
-		ListInstitutions:    f,
-		ListInstruments:     f,
-		ListCategories:      f,
-		ListAreas:           f,
-		ListProjects:        f,
-		ListParties:         f,
-		ListTags:            f,
+		Clock:                 f,
+		GetPreviewBalances:    f,
+		GetDealings:           f,
+		ListTransactions:      f,
+		GetTransaction:        f,
+		GetInstalmentPlan:     f,
+		ListInstalmentPlans:   f,
+		GetCardStatement:      f,
+		ListCardStatements:    f,
+		GetAreaBudgets:        f,
+		GetProjectBudgets:     f,
+		GetSpending:           f,
+		GetSpendingTrend:      f,
+		GetRewards:            f,
+		GetSpendingComparison: f,
+		GetDraftSummary:       f,
+		ListAccounts:          f,
+		ListInstitutions:      f,
+		ListInstruments:       f,
+		ListCategories:        f,
+		ListAreas:             f,
+		ListProjects:          f,
+		ListParties:           f,
+		ListTags:              f,
 	}
 }
 

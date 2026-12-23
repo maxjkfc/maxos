@@ -11,7 +11,7 @@
 {{else}}<div><dt>還剩</dt><dd>{{template "amount" .Left}}</dd></div>
 {{end}}{{end}}</dl>
 {{if .HasBudget}}{{.Bar}}
-<p class="muted small">{{if .Percent}}已花預算的 {{.Percent}}{{else}}這個預算是 0：花任何錢都算超支。{{end}}</p>
+<p class="muted small">{{if .Percent}}已花預算的 {{.Percent}}{{if .Ahead}}，花得比時間快{{end}}{{else}}這個預算是 0：花任何錢都算超支。{{end}}</p>
 {{end}}
 {{if .HasBudget}}<div class="table-wrap compact">
 <table>
@@ -38,6 +38,8 @@
 {{template "monthnav" .}}
 
 <h2>領域</h2>
+{{with .Time}}<p class="muted small">{{.}}</p>
+{{end}}
 {{range .Areas}}{{template "budget" .}}
 {{else}}<p class="empty">{{.Month}} 沒有設預算的領域，也沒有領域花錢。</p>
 {{end}}

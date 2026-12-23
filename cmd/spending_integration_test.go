@@ -28,8 +28,11 @@ import (
 type spendingApp struct {
 	fx.In
 
-	GetSpending      usecase.GetSpending
-	GetSpendingTrend usecase.GetSpendingTrend
+	GetSpending           usecase.GetSpending
+	GetSpendingTrend      usecase.GetSpendingTrend
+	GetSpendingComparison usecase.GetSpendingComparison
+	GetRewards            usecase.GetRewards
+	VoidTransaction       usecase.VoidTransaction
 }
 
 // spendingWorld is the budget world, with the reads of spending: two areas, a project of

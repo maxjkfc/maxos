@@ -23,7 +23,8 @@ import (
 )
 
 // Service implements usecase.SetAreaBudget, SetProjectBudget, RemoveProjectBudget,
-// GetAreaBudgets, GetProjectBudgets, GetSpending and GetSpendingTrend.
+// GetAreaBudgets, GetProjectBudgets, GetSpending, GetSpendingTrend and
+// GetSpendingComparison.
 //
 // A use case that writes does all of it, the reads that check the request
 // included, in one database transaction. What today is, for the reads that count
@@ -41,13 +42,14 @@ type Service struct {
 }
 
 var (
-	_ usecase.SetAreaBudget       = (*Service)(nil)
-	_ usecase.SetProjectBudget    = (*Service)(nil)
-	_ usecase.RemoveProjectBudget = (*Service)(nil)
-	_ usecase.GetAreaBudgets      = (*Service)(nil)
-	_ usecase.GetProjectBudgets   = (*Service)(nil)
-	_ usecase.GetSpending         = (*Service)(nil)
-	_ usecase.GetSpendingTrend    = (*Service)(nil)
+	_ usecase.SetAreaBudget         = (*Service)(nil)
+	_ usecase.SetProjectBudget      = (*Service)(nil)
+	_ usecase.RemoveProjectBudget   = (*Service)(nil)
+	_ usecase.GetAreaBudgets        = (*Service)(nil)
+	_ usecase.GetProjectBudgets     = (*Service)(nil)
+	_ usecase.GetSpending           = (*Service)(nil)
+	_ usecase.GetSpendingTrend      = (*Service)(nil)
+	_ usecase.GetSpendingComparison = (*Service)(nil)
 )
 
 // SetAreaBudget checks that the area can be used and the allocations are

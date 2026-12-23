@@ -41,6 +41,30 @@ type spendingView struct {
 	TrendTitle string
 	Trend      []trendRow
 	TrendChart template.HTML
+	// Compared is nil for a month to come.
+	Compared *comparedView
+}
+
+// comparedView is the month beside the month before and the same month of the year before.
+// The columns of one of those in which nothing was spent, as before the ledger began, are
+// left out: every amount would be an increase over nothing.
+type comparedView struct {
+	Month string
+	// Days, LastMonth and LastYear say which days are compared.
+	Days, LastMonth, LastYear string
+	// Partial is whether the month is not over, so that parts of months are compared.
+	Partial                   bool
+	HasLastMonth, HasLastYear bool
+	Rows                      []comparedRow
+	Total                     comparedRow
+}
+
+type comparedRow struct {
+	Name                        string
+	Amount                      amountView
+	LastMonth, SinceLastMonth   amountView
+	LastYear, SinceLastYear     amountView
+	ShowLastMonth, ShowLastYear bool
 }
 
 type topCategoryView struct {
@@ -69,8 +93,8 @@ type trendRow struct {
 // none of its subcategories.
 const ownLabel = "其他（直接記在這個類別）"
 
-// spending reads what was spent in the month, and in the months of the chart: two
-// calls and the list of categories.
+// spending reads what was spent in the month, beside the months it is compared with, and in
+// the months of the chart: three calls and the list of categories.
 func (h *handlers) spending(r *http.Request) (webserver.Page, error) {
 	ctx := r.Context()
 	q, err := queryOf(r, "month")
@@ -92,6 +116,10 @@ func (h *handlers) spending(r *http.Request) (webserver.Page, error) {
 	if err != nil {
 		return webserver.Page{}, fail(err)
 	}
+	compared, err := h.p.GetSpendingComparison.GetSpendingComparison(ctx, usecase.GetSpendingComparisonInput{Month: month})
+	if err != nil {
+		return webserver.Page{}, fail(err)
+	}
 	names, err := h.loadRefs(ctx, needCategories)
 	if err != nil {
 		return webserver.Page{}, fail(err)
@@ -102,6 +130,7 @@ func (h *handlers) spending(r *http.Request) (webserver.Page, error) {
 		trendTitle = fmt.Sprintf("%s 到 %s 每月的支出", webserver.FormatMonth(from), webserver.FormatMonth(to))
 	}
 	v := buildSpending(names, month, spent, trend.Months, trendTitle)
+	v.Compared = buildCompared(names, compared)
 	v.Prev = monthLink("/app/spending", month.AddDate(0, -1, 0))
 	v.Next = monthLink("/app/spending", month.AddDate(0, 1, 0))
 	v.Current = "/app/spending"
@@ -159,6 +188,34 @@ func buildSpending(r *refs, month time.Time, spent usecase.GetSpendingOutput, mo
 	rows, columns := trendBars(r, months, month)
 	v.Trend = rows
 	v.TrendChart = svgchart.Columns(svgchart.Chart{ID: "trend", Title: trendTitle}, columns)
+	return v
+}
+
+// buildCompared lays the comparison out; the differences are the use case's.
+func buildCompared(r *refs, in usecase.GetSpendingComparisonOutput) *comparedView {
+	hasMonth, hasYear := !in.Total.LastMonth.IsZero(), !in.Total.LastYear.IsZero()
+	if !in.Begun || !hasMonth && !hasYear {
+		return nil
+	}
+	days := func(d usecase.DayRange) string {
+		return webserver.FormatDate(d.From) + " 到 " + webserver.FormatDate(d.To)
+	}
+	row := func(name string, c usecase.ComparedSpending) comparedRow {
+		return comparedRow{
+			Name: name, Amount: r.base(c.Amount),
+			LastMonth: r.base(c.LastMonth), SinceLastMonth: r.changed(model.BaseCurrencyID, c.SinceLastMonth), ShowLastMonth: hasMonth,
+			LastYear: r.base(c.LastYear), SinceLastYear: r.changed(model.BaseCurrencyID, c.SinceLastYear), ShowLastYear: hasYear,
+		}
+	}
+	v := &comparedView{
+		Month: webserver.FormatMonth(in.Days.From), Days: days(in.Days), LastMonth: days(in.LastMonth), LastYear: days(in.LastYear),
+		Partial:      in.Days.To.Before(model.LastDayOf(in.Days.From)),
+		HasLastMonth: hasMonth, HasLastYear: hasYear,
+		Total: row("合計", in.Total),
+	}
+	for _, c := range in.Categories {
+		v.Rows = append(v.Rows, row(r.categoryName(c.CategoryID), c.ComparedSpending))
+	}
 	return v
 }
 

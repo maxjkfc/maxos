@@ -1,0 +1,101 @@
+package cmd_test
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/maxjkfc/maxos/app/finance/domain/model"
+	"github.com/maxjkfc/maxos/app/finance/usecase/port/in/usecase"
+)
+
+func TestAMonthIsComparedWithTheSameDaysOfTheOnesBeforeThroughTheRealUseCases(t *testing.T) {
+	w := newSpendingWorld(t) // today is the 14th of November 2026
+	compare := func(month time.Time) (usecase.GetSpendingComparisonOutput, []string) {
+		t.Helper()
+		out, err := w.GetSpendingComparison.GetSpendingComparison(context.Background(), usecase.GetSpendingComparisonInput{Month: month})
+		if err != nil {
+			t.Fatal(err)
+		}
+		line := func(name string, c usecase.ComparedSpending) string {
+			return fmt.Sprintf("%s %s, %s (%s), %s (%s)", name, c.Amount, c.LastMonth, c.SinceLastMonth, c.LastYear, c.SinceLastYear)
+		}
+		lines := []string{line("total", out.Total)}
+		for _, c := range out.Categories {
+			lines = append(lines, line(w.names[c.CategoryID], c.ComparedSpending))
+		}
+		return out, lines
+	}
+	nov, oct, last := dateOn(2026, time.November, 14), dateOn(2026, time.October, 14), dateOn(2025, time.November, 14)
+	w.spend(nov, &w.home, nil, w.cash, w.lunch, "100")
+	w.spend(nov.AddDate(0, 0, -1), nil, &w.trip, w.cash, w.food, "50")
+	w.expense(nov, &w.home, nil, w.cash, w.food, "9999") // a draft
+	w.spend(nov.AddDate(0, 0, 1), &w.home, nil, w.cash, w.food, "7777")
+	w.spend(oct, &w.home, nil, w.cash, w.food, "200")
+	w.spend(oct, &w.home, nil, w.cash, w.rent, "30")
+	w.spend(oct.AddDate(0, 0, 1), &w.home, nil, w.cash, w.food, "1000") // after the same day
+	w.spend(last, &w.home, nil, w.cash, w.fun, "70")
+
+	out, lines := compare(nov)
+	if want := []string{"total 150, 230 (-80), 70 (80)", "Food 150, 200 (-50), 0 (150)", "Rent 0, 30 (-30), 0 (0)", "Fun 0, 0 (0), 70 (-70)"}; !slices.Equal(lines, want) {
+		t.Errorf("November:\n%q\nwant\n%q", lines, want)
+	}
+	if !out.Days.To.Equal(nov) || !out.LastMonth.To.Equal(oct) || !out.LastYear.To.Equal(last) {
+		t.Errorf("days %v, %v and %v, want each to the 14th", out.Days, out.LastMonth, out.LastYear)
+	}
+	if _, lines := compare(oct); lines[0] != "total 1230, 0 (1230), 0 (1230)" {
+		t.Errorf("October: %q, want the whole of it", lines)
+	}
+	if out, _ := compare(dateOn(2026, time.December, 1)); out.Begun || out.Categories != nil {
+		t.Errorf("a month to come: %+v", out)
+	}
+}
+
+func TestRewardsAreAddedUpByYearAndAccountThroughTheRealUseCases(t *testing.T) {
+	w := newSpendingWorld(t)
+	reward := func(on time.Time, account, instrument uuid.UUID, amount, base string) usecase.Transaction {
+		t.Helper()
+		d := w.details(w.key())
+		d.OccurredOn = on
+		in := usecase.RecordRewardInput{RecordDetails: d, AccountID: account, InstrumentID: instrument, Amount: dec(amount)}
+		if base != "" {
+			in.BaseAmount = new(dec(base))
+		}
+		out, err := w.RecordReward.RecordReward(context.Background(), in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out.Transaction
+	}
+	twd := model.BaseCurrencyID
+	w.confirm(t, reward(dateOn(2026, time.January, 1), w.card, twd, "10", ""))
+	w.confirm(t, reward(dateOn(2026, time.November, 14), w.card, w.usd, "1", "32"))
+	w.confirm(t, reward(dateOn(2026, time.May, 1), w.bank, twd, "50", ""))
+	w.confirm(t, reward(dateOn(2025, time.December, 31), w.card, twd, "7", ""))
+	w.confirm(t, reward(dateOn(2026, time.November, 15), w.card, twd, "1000", "")) // tomorrow
+	reward(dateOn(2026, time.May, 1), w.card, twd, "2000", "")                     // a draft
+	gone := reward(dateOn(2026, time.May, 1), w.card, twd, "3000", "")
+	w.confirm(t, gone)
+	if _, err := w.VoidTransaction.VoidTransaction(context.Background(), gone.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	out, err := w.GetRewards.GetRewards(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lines []string
+	for _, y := range out.Years {
+		lines = append(lines, fmt.Sprintf("%d %s", y.Year, y.Total))
+		for _, a := range y.Accounts {
+			lines = append(lines, w.names[a.AccountID]+" "+a.Amount.String())
+		}
+	}
+	if want := []string{"2026 92", "bank 50", "card 42", "2025 7", "card 7"}; !slices.Equal(lines, want) {
+		t.Errorf("rewards %q, want %q", lines, want)
+	}
+}

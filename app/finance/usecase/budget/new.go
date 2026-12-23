@@ -40,7 +40,7 @@ func New(
 
 // Module provides the use cases to the Fx graph as usecase.SetAreaBudget,
 // SetProjectBudget, RemoveProjectBudget, GetAreaBudgets, GetProjectBudgets,
-// GetSpending and GetSpendingTrend, all backed by one Service. It needs a
+// GetSpending, GetSpendingTrend and GetSpendingComparison, all backed by one Service. It needs a
 // tx.Transactor, a repo.BudgetRepo, a repo.CategoryRepo, a repo.InstrumentRepo, a
 // clock.Clock, and the catalog's usecase.VerifyReferences, usecase.ListAreas and
 // usecase.ListProjects.
@@ -53,5 +53,6 @@ func Module() fx.Option {
 		fx.As(new(usecase.GetProjectBudgets)),
 		fx.As(new(usecase.GetSpending)),
 		fx.As(new(usecase.GetSpendingTrend)),
+		fx.As(new(usecase.GetSpendingComparison)),
 	))
 }

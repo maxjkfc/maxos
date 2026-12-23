@@ -209,6 +209,10 @@ type TransactionRepo interface {
 	// the catalog's, so ordering by them is for the use case. day is a date as
 	// model.DateOf makes it.
 	Dealings(ctx context.Context, partyID *uuid.UUID, day time.Time) ([]model.Dealing, error)
+	// Rewards returns what each account was given in rewards in each year, from the
+	// confirmed transactions up to and including the day: a row for each year and account
+	// that has one, in no order that matters.
+	Rewards(ctx context.Context, day time.Time) ([]model.RewardRow, error)
 	// InstalmentPlans returns where each confirmed instalment plan stands on the
 	// day, newest first (by the day of the origin, then the latest made first): what
 	// it splits, what of it has been charged by the day, the day it is charged

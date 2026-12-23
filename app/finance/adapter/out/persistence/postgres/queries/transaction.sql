@@ -311,3 +311,15 @@ LEFT JOIN fin_account a ON a.id = p.account_id
 LEFT JOIN fin_instrument i ON i.id = p.instrument_id
 WHERE t.status = 'draft'
 ORDER BY t.id, p.seq;
+
+-- name: ListRewards :many
+-- What each account was given in rewards in each year: the base amounts of the reward
+-- postings of the confirmed transactions that happened on or before the day, with their
+-- sign turned, since what comes in is negative in the book it comes from. A reward has
+-- one posting of the book account, which is the account it was given to.
+SELECT extract(year FROM t.occurred_on)::int AS year, a.account_id::uuid AS account_id, sum(-r.base_amount)::numeric AS amount
+FROM fin_posting r
+JOIN fin_transaction t ON t.id = r.transaction_id
+JOIN fin_posting a ON a.transaction_id = t.id AND a.book = 'account'
+WHERE t.status = 'confirmed' AND r.book = 'reward' AND t.occurred_on <= @day
+GROUP BY 1, a.account_id;

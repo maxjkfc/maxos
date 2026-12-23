@@ -1,3 +1,5 @@
+{{define "compared-cells"}}<th scope="row" class="nowrap">{{.Name}}</th><td class="num">{{.Amount.Text}}</td>{{if .ShowLastMonth}}<td class="num">{{.LastMonth.Text}}<span class="line muted small">{{.SinceLastMonth.Text}}</span></td>{{end}}{{if .ShowLastYear}}<td class="num">{{.LastYear.Text}}<span class="line muted small">{{.SinceLastYear.Text}}</span></td>{{end}}{{end}}
+
 {{define "content"}}{{with .Data}}
 {{template "monthnav" .}}
 <p class="muted small">統計已確認的支出，以本位幣金額計，算到今天為止，和預算的「已花」是同一個算法。</p>
@@ -18,6 +20,20 @@
 </div>
 </div>
 {{else}}<p class="empty">{{.Month}} 沒有支出。</p>
+{{end}}
+
+{{with .Compared}}<h2>和之前比較</h2>
+<p class="muted small">{{if .Partial}}這個月還沒過完，所以只和同樣的天數比：{{end}}{{.Days}}{{if .HasLastMonth}}，上個月是 {{.LastMonth}}{{end}}{{if .HasLastYear}}，去年同月是 {{.LastYear}}{{end}}。{{if not .HasLastMonth}}上個月同期沒有支出，不列出來。{{end}}{{if not .HasLastYear}}去年同期沒有支出，不列出來。{{end}}每格下面的小字是相差：這個月減去那個月，單位是 {{.Total.Amount.Unit}}。</p>
+<div class="table-wrap">
+<table>
+<caption>各類別的支出和之前比較</caption>
+<thead><tr><th scope="col">類別</th><th scope="col" class="num">{{.Month}}</th>{{if .HasLastMonth}}<th scope="col" class="num">上個月（相差）</th>{{end}}{{if .HasLastYear}}<th scope="col" class="num">去年同月（相差）</th>{{end}}</tr></thead>
+<tbody>
+<tr class="group-row">{{template "compared-cells" .Total}}</tr>
+{{range .Rows}}<tr>{{template "compared-cells" .}}</tr>
+{{end}}</tbody>
+</table>
+</div>
 {{end}}
 
 <h2>{{.TrendTitle}}</h2>
