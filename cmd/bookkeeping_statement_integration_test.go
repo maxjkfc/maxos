@@ -286,6 +286,14 @@ func TestWhichTransactionALineIs(t *testing.T) {
 			[]string{"p 2026-09-12 1000 - TWD plan", "x 2026-10-10 1000"}, []string{"A 2026-10-11 -1000 2026-10-12"},
 			"matched 1; A=x 1 apart; p2 extra like x", "",
 		},
+		"a new purchase that only an instalment can be is told": {
+			[]string{"p 2026-09-12 1000 - TWD plan"}, []string{"A 2026-10-11 -1000 2026-10-12"},
+			"matched 1; A=p2 1 apart", "",
+		},
+		"a first instalment that was posted late": {
+			[]string{"p 2026-10-12 1000 - TWD plan"}, []string{"A 2026-10-13 -1000 2026-10-16"},
+			"matched 1; A=p1 1 apart", "",
+		},
 		"an instalment of another statement is not this one": {
 			[]string{"p 2026-09-12 1000 - TWD plan"}, []string{"A 2026-09-12 -1000 2026-10-20"},
 			"matched 0; A missing, maybe p2; p2 extra", "",

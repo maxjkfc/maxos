@@ -118,6 +118,7 @@ func (s *Service) CompareStatement(ctx context.Context, in usecase.CompareStatem
 		{billed, every, statementDate, 0, purchase},
 		{bought, every, happened, usecase.MatchDays, purchase},
 		{billed, every, statementDate, usecase.MatchDays, here},
+		{bought, every, happened, usecase.MatchDays, period},
 	} {
 		match(turn.lines, turn.of, all, false, turn.day, turn.apart, turn.among, found)
 		match(turn.lines, turn.of, all, true, turn.day, turn.apart, turn.among, found)
@@ -370,11 +371,11 @@ func (m moved) moves(l model.Movement) bool {
 }
 
 // daysApart is how many days the line and its transaction are apart: by the day of the
-// purchase, but for an instalment, which has only the day it is billed, and for a
-// transaction with a posting date, by that when it is nearer.
+// purchase, but by the day it was posted when that is nearer, for a transaction with a
+// posting date and for an instalment that the statement dates by its purchase of long ago.
 func daysApart(bought, billed model.Movement, t usecase.Transaction) int {
 	apart := model.DaysApart(bought.On, t.OccurredOn)
-	if t.PlanID != nil || t.PostedOn != nil {
+	if t.PostedOn != nil || t.PlanID != nil && model.DaysApart(bought.On, billed.On) > usecase.MatchDays {
 		apart = min(apart, model.DaysApart(billed.On, statementDate(t)))
 	}
 	return apart
