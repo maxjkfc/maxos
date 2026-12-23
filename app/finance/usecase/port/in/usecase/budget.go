@@ -191,6 +191,9 @@ type AreaBudgetStatus struct {
 	// Over is true when there is a budget and Spent is more than it: spending the
 	// whole of it is not over. Nothing is blocked either way.
 	Over bool
+	// Ahead is true while the month is under way when more of the budget has been spent
+	// than of the month has gone by. A fixed charge early in the month makes it so too.
+	Ahead bool
 }
 
 // GetAreaBudgetsOutput holds one status for each area that has a budget in force in
@@ -201,7 +204,10 @@ type GetAreaBudgetsOutput struct {
 	// Month is the first day of the month the statuses are of, as a date at midnight
 	// UTC.
 	Month time.Time
-	Areas []AreaBudgetStatus
+	// DaysBegun is how many of the Days of the month have begun, today included: none of a
+	// month to come, and all of one that is over.
+	DaysBegun, Days int
+	Areas           []AreaBudgetStatus
 }
 
 // GetProjectBudgets returns where each project stands against its budget: every

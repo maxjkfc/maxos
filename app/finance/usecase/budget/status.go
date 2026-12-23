@@ -60,12 +60,16 @@ func (s *Service) GetAreaBudgets(ctx context.Context, in usecase.GetAreaBudgetsI
 		return usecase.GetAreaBudgetsOutput{}, err
 	}
 	out := usecase.GetAreaBudgetsOutput{Month: month, Areas: make([]usecase.AreaBudgetStatus, len(ordered))}
+	out.DaysBegun, out.Days = model.MonthProgress(month, s.today())
 	for i, areaID := range ordered {
 		var budget *model.AreaBudget
 		if b, ok := inForce[areaID]; ok {
 			budget = &b
 		}
 		out.Areas[i] = areaStatus(areaID, budget, spendingOf[areaID])
+		if budget != nil {
+			out.Areas[i].Ahead = model.AheadOfTime(out.Areas[i].Spent, budget.Amount, out.DaysBegun, out.Days)
+		}
 	}
 	return out, nil
 }

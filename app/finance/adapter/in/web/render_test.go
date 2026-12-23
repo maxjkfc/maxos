@@ -960,3 +960,61 @@ func TestNothingSpent(t *testing.T) {
 	wantIn(t, page, "2026-11 沒有支出。", `class="chart chart-columns"`)
 	wantNotIn(t, page, "chart-hbars")
 }
+
+func TestTheSpendingBesideTheMonthsBefore(t *testing.T) {
+	f := newFake()
+	days := func(year int, month time.Month, to int) usecase.DayRange {
+		return usecase.DayRange{From: date(year, month, 1), To: date(year, month, to)}
+	}
+	f.compared = usecase.GetSpendingComparisonOutput{
+		Begun: true, Days: days(2026, time.November, 21), LastMonth: days(2026, time.October, 21), LastYear: days(2025, time.November, 21),
+		Total: usecase.ComparedSpending{Amount: dec("100"), LastMonth: dec("250"), SinceLastMonth: dec("-150"), SinceLastYear: dec("100")},
+		Categories: []usecase.ComparedCategory{{CategoryID: food, ComparedSpending: usecase.ComparedSpending{
+			Amount: dec("100"), LastMonth: dec("40"), SinceLastMonth: dec("60"), SinceLastYear: dec("100"),
+		}}},
+	}
+	s := f.site(t)
+	page := s.page("/app/spending")
+	table := between(page, "<caption>各類別的支出和之前比較</caption>", "</table>")
+	wantIn(t, page, "只和同樣的天數比", "2026-11-01 到 2026-11-21", "2026-10-01 到 2026-10-21", "去年同期沒有支出")
+	wantIn(t, table, `<th scope="row" class="nowrap">合計</th>`, "−150.00", `<th scope="row" class="nowrap">飲食</th>`, "&#43;60.00")
+	wantNotIn(t, table, "去年", "neg")
+
+	f.compared.Days.To = date(2026, time.November, 30)
+	wantNotIn(t, s.page("/app/spending?month=2026-09"), "只和同樣的天數比")
+	if !f.comparedIn.Month.Equal(date(2026, time.September, 1)) {
+		t.Errorf("compared %v, want the month that is looked at", f.comparedIn.Month)
+	}
+	f.compared.Total.LastMonth = dec("0")
+	none := s.page("/app/spending")
+	wantIn(t, none, "和之前比較", "上個月和去年的同期都沒有支出，沒有可以比較的。")
+	wantNotIn(t, none, "<caption>各類別的支出和之前比較</caption>")
+	f.compared = usecase.GetSpendingComparisonOutput{}
+	wantNotIn(t, s.page("/app/spending"), "和之前比較")
+}
+
+func TestTheRewards(t *testing.T) {
+	f := newFake()
+	s := f.site(t)
+	wantIn(t, s.page("/app/rewards"), "還沒有已確認的回饋")
+	f.rewards.Years = []usecase.RewardYear{
+		{Year: 2026, Total: dec("400"), Accounts: []usecase.AccountReward{{AccountID: card, Amount: dec("300")}, {AccountID: oldSaving, Amount: dec("100")}}},
+	}
+	wantIn(t, s.page("/app/rewards"), "<h2>2026 年</h2>", amount("400.00", "TWD"), `<th scope="row">信用卡</th>`, "75.0%", `<th scope="row">舊存摺</th>`)
+}
+
+func TestTheBudgetsSayHowMuchOfTheMonthHasGoneBy(t *testing.T) {
+	f := newFake()
+	f.areaBudgets = usecase.GetAreaBudgetsOutput{DaysBegun: 21, Days: 30, Areas: []usecase.AreaBudgetStatus{
+		{AreaID: home, Budget: new(dec("100")), Spent: dec("80"), Ahead: true},
+		{AreaID: work, Budget: new(dec("100")), Spent: dec("120"), Ahead: true, Over: true},
+	}}
+	s := f.site(t)
+	page := s.page("/app/budgets")
+	wantIn(t, page, "這個月過了 21 天，共 30 天（70.0%）", "已花預算的 80.0%，花得比時間快")
+	if n := strings.Count(page, "花得比時間快"); n != 1 {
+		t.Errorf("said %d times, want it only of the budget that is not over", n)
+	}
+	f.areaBudgets.DaysBegun = 30
+	wantNotIn(t, s.page("/app/budgets"), "這個月過了")
+}

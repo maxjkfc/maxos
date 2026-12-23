@@ -782,6 +782,46 @@ func (q *Queries) ListPreviewBalances(ctx context.Context, day time.Time) ([]Lis
 	return items, nil
 }
 
+const listRewards = `-- name: ListRewards :many
+SELECT extract(year FROM t.occurred_on)::int AS year, a.account_id::uuid AS account_id, sum(-r.base_amount)::numeric AS amount
+FROM fin_posting r
+JOIN fin_transaction t ON t.id = r.transaction_id
+JOIN fin_posting a ON a.transaction_id = t.id AND a.book = 'account' AND a.quantity > 0
+WHERE t.status = 'confirmed' AND r.book = 'reward' AND t.occurred_on <= $1
+GROUP BY 1, a.account_id
+`
+
+type ListRewardsRow struct {
+	Year      int32
+	AccountID uuid.UUID
+	Amount    decimal.Decimal
+}
+
+// What each account was given in rewards in each year: the base amounts of the reward
+// postings of the confirmed transactions that happened on or before the day, with their
+// sign turned, since what comes in is negative in the book it comes from. A reward has
+// one posting of the book account that adds, which is the account it was given to; the
+// others are of its fees, which take away.
+func (q *Queries) ListRewards(ctx context.Context, day time.Time) ([]ListRewardsRow, error) {
+	rows, err := q.db.Query(ctx, listRewards, day)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListRewardsRow
+	for rows.Next() {
+		var i ListRewardsRow
+		if err := rows.Scan(&i.Year, &i.AccountID, &i.Amount); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listStatementFigures = `-- name: ListStatementFigures :many
 WITH statements AS (
     SELECT f.idx, f.from_day, LEAST(c.closing_day, $1::date) AS counted_to

@@ -40,19 +40,21 @@ type financeWebPorts struct {
 
 	Clock financeclock.Clock
 
-	GetPreviewBalances  usecase.GetPreviewBalances
-	GetDealings         usecase.GetDealings
-	ListTransactions    usecase.ListTransactions
-	GetTransaction      usecase.GetTransaction
-	GetInstalmentPlan   usecase.GetInstalmentPlan
-	ListInstalmentPlans usecase.ListInstalmentPlans
-	GetCardStatement    usecase.GetCardStatement
-	ListCardStatements  usecase.ListCardStatements
-	GetAreaBudgets      usecase.GetAreaBudgets
-	GetProjectBudgets   usecase.GetProjectBudgets
-	GetSpending         usecase.GetSpending
-	GetSpendingTrend    usecase.GetSpendingTrend
-	GetDraftSummary     usecase.GetDraftSummary
+	GetPreviewBalances    usecase.GetPreviewBalances
+	GetDealings           usecase.GetDealings
+	ListTransactions      usecase.ListTransactions
+	GetTransaction        usecase.GetTransaction
+	GetInstalmentPlan     usecase.GetInstalmentPlan
+	ListInstalmentPlans   usecase.ListInstalmentPlans
+	GetCardStatement      usecase.GetCardStatement
+	ListCardStatements    usecase.ListCardStatements
+	GetAreaBudgets        usecase.GetAreaBudgets
+	GetProjectBudgets     usecase.GetProjectBudgets
+	GetSpending           usecase.GetSpending
+	GetSpendingTrend      usecase.GetSpendingTrend
+	GetRewards            usecase.GetRewards
+	GetSpendingComparison usecase.GetSpendingComparison
+	GetDraftSummary       usecase.GetDraftSummary
 
 	ListAccounts     usecase.ListAccounts
 	ListInstitutions usecase.ListInstitutions
@@ -67,27 +69,29 @@ type financeWebPorts struct {
 
 func newFinanceWebRegistrar(p financeWebPorts) webserver.Registrar {
 	return financeweb.NewRegistrar(financeweb.Ports{
-		Clock:               p.Clock,
-		GetPreviewBalances:  p.GetPreviewBalances,
-		GetDealings:         p.GetDealings,
-		ListTransactions:    p.ListTransactions,
-		GetTransaction:      p.GetTransaction,
-		GetInstalmentPlan:   p.GetInstalmentPlan,
-		ListInstalmentPlans: p.ListInstalmentPlans,
-		GetCardStatement:    p.GetCardStatement,
-		ListCardStatements:  p.ListCardStatements,
-		GetAreaBudgets:      p.GetAreaBudgets,
-		GetProjectBudgets:   p.GetProjectBudgets,
-		GetSpending:         p.GetSpending,
-		GetSpendingTrend:    p.GetSpendingTrend,
-		GetDraftSummary:     p.GetDraftSummary,
-		ListAccounts:        p.ListAccounts,
-		ListInstitutions:    p.ListInstitutions,
-		ListInstruments:     p.ListInstruments,
-		ListCategories:      p.ListCategories,
-		ListAreas:           p.ListAreas,
-		ListProjects:        p.ListProjects,
-		ListParties:         p.ListParties,
-		ListTags:            p.ListTags,
+		Clock:                 p.Clock,
+		GetPreviewBalances:    p.GetPreviewBalances,
+		GetDealings:           p.GetDealings,
+		ListTransactions:      p.ListTransactions,
+		GetTransaction:        p.GetTransaction,
+		GetInstalmentPlan:     p.GetInstalmentPlan,
+		ListInstalmentPlans:   p.ListInstalmentPlans,
+		GetCardStatement:      p.GetCardStatement,
+		ListCardStatements:    p.ListCardStatements,
+		GetAreaBudgets:        p.GetAreaBudgets,
+		GetProjectBudgets:     p.GetProjectBudgets,
+		GetSpending:           p.GetSpending,
+		GetSpendingTrend:      p.GetSpendingTrend,
+		GetRewards:            p.GetRewards,
+		GetSpendingComparison: p.GetSpendingComparison,
+		GetDraftSummary:       p.GetDraftSummary,
+		ListAccounts:          p.ListAccounts,
+		ListInstitutions:      p.ListInstitutions,
+		ListInstruments:       p.ListInstruments,
+		ListCategories:        p.ListCategories,
+		ListAreas:             p.ListAreas,
+		ListProjects:          p.ListProjects,
+		ListParties:           p.ListParties,
+		ListTags:              p.ListTags,
 	})
 }

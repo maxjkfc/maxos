@@ -32,19 +32,21 @@ type Ports struct {
 	// the timezone it is read in is the one dates are shown in.
 	Clock clock.Clock
 
-	GetPreviewBalances  usecase.GetPreviewBalances
-	GetDealings         usecase.GetDealings
-	ListTransactions    usecase.ListTransactions
-	GetTransaction      usecase.GetTransaction
-	GetInstalmentPlan   usecase.GetInstalmentPlan
-	ListInstalmentPlans usecase.ListInstalmentPlans
-	GetCardStatement    usecase.GetCardStatement
-	ListCardStatements  usecase.ListCardStatements
-	GetAreaBudgets      usecase.GetAreaBudgets
-	GetProjectBudgets   usecase.GetProjectBudgets
-	GetSpending         usecase.GetSpending
-	GetSpendingTrend    usecase.GetSpendingTrend
-	GetDraftSummary     usecase.GetDraftSummary
+	GetPreviewBalances    usecase.GetPreviewBalances
+	GetDealings           usecase.GetDealings
+	ListTransactions      usecase.ListTransactions
+	GetTransaction        usecase.GetTransaction
+	GetInstalmentPlan     usecase.GetInstalmentPlan
+	ListInstalmentPlans   usecase.ListInstalmentPlans
+	GetCardStatement      usecase.GetCardStatement
+	ListCardStatements    usecase.ListCardStatements
+	GetAreaBudgets        usecase.GetAreaBudgets
+	GetProjectBudgets     usecase.GetProjectBudgets
+	GetSpending           usecase.GetSpending
+	GetSpendingTrend      usecase.GetSpendingTrend
+	GetRewards            usecase.GetRewards
+	GetSpendingComparison usecase.GetSpendingComparison
+	GetDraftSummary       usecase.GetDraftSummary
 
 	ListAccounts     usecase.ListAccounts
 	ListInstitutions usecase.ListInstitutions
@@ -64,7 +66,7 @@ type handlers struct {
 
 // NewRegistrar returns the registrar that adds the pages of the finance context to
 // the site: the overview, the transactions, the drafts, the statements of cards, the
-// budgets and the spending.
+// budgets, the spending and the rewards.
 func NewRegistrar(p Ports) webserver.Registrar {
 	h := &handlers{p: p}
 	return func(site *webserver.Site) {
@@ -76,6 +78,7 @@ func NewRegistrar(p Ports) webserver.Registrar {
 		site.Nav(webserver.NavItem{Order: 40, Key: navCards, Label: "信用卡帳單", Href: "/app/cards"})
 		site.Nav(webserver.NavItem{Order: 50, Key: navBudgets, Label: "預算", Href: "/app/budgets"})
 		site.Nav(webserver.NavItem{Order: 60, Key: navSpending, Label: "支出", Href: "/app/spending"})
+		site.Nav(webserver.NavItem{Order: 70, Key: navRewards, Label: "回饋", Href: "/app/rewards"})
 
 		site.Get("/app/{$}", h.overview)
 		site.Get("/app/transactions", h.transactions)
@@ -85,6 +88,7 @@ func NewRegistrar(p Ports) webserver.Registrar {
 		site.Get("/app/cards/{account}", h.card)
 		site.Get("/app/budgets", h.budgets)
 		site.Get("/app/spending", h.spending)
+		site.Get("/app/rewards", h.rewards)
 	}
 }
 
@@ -96,6 +100,7 @@ const (
 	navCards        = "cards"
 	navBudgets      = "budgets"
 	navSpending     = "spending"
+	navRewards      = "rewards"
 )
 
 // today is the day it is for the user, as a date at midnight UTC.

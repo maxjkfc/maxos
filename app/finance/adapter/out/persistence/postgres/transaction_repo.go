@@ -343,6 +343,19 @@ func (r *TransactionRepo) PendingDrafts(ctx context.Context, accountID, instrume
 	return int(n), err
 }
 
+// Rewards adds up the base amounts of the reward postings by year and account.
+func (r *TransactionRepo) Rewards(ctx context.Context, day time.Time) ([]model.RewardRow, error) {
+	rows, err := r.q.ListRewards(ctx, day)
+	if err != nil {
+		return nil, err
+	}
+	rewards := make([]model.RewardRow, len(rows))
+	for i, row := range rows {
+		rewards[i] = model.RewardRow{Year: int(row.Year), AccountID: row.AccountID, Amount: row.Amount}
+	}
+	return rewards, nil
+}
+
 // Dealings adds up the quantities of the dealing postings, of the confirmed
 // transactions that happened on or before the day, for each party and
 // instrument; for one party when partyID is set.

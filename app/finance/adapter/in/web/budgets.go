@@ -18,10 +18,13 @@ import (
 // budgetsView is where the areas of a month and the projects stand against their
 // budgets.
 type budgetsView struct {
-	Month    string
-	Prev     string
-	Next     string
-	Current  string
+	Month   string
+	Prev    string
+	Next    string
+	Current string
+	// Time says how much of the month has gone by; it is empty for a month to come and for
+	// one that is over.
+	Time     string
 	Areas    []budgetView
 	Projects []budgetView
 }
@@ -39,7 +42,9 @@ type budgetView struct {
 	ShowWithProjects bool
 	// Over is whether what was spent is more than the budget; OverBy is by how much,
 	// and Left what remains of it when it is not over.
-	Over   bool
+	Over bool
+	// Ahead is whether more of the budget was spent than of the month has gone by.
+	Ahead  bool
 	OverBy amountView
 	Left   amountView
 	// Percent is what was spent as a share of the budget.
@@ -91,6 +96,10 @@ func (h *handlers) budgets(r *http.Request) (webserver.Page, error) {
 		Next:    monthLink("/app/budgets", month.AddDate(0, 1, 0)),
 		Current: "/app/budgets",
 	}
+	if areas.DaysBegun > 0 && areas.DaysBegun < areas.Days {
+		v.Time = fmt.Sprintf("這個月過了 %d 天，共 %d 天（%s）。", areas.DaysBegun, areas.Days,
+			webserver.FormatPercent(decimal.NewFromInt(int64(areas.DaysBegun)), decimal.NewFromInt(int64(areas.Days))))
+	}
 	for i, a := range areas.Areas {
 		v.Areas = append(v.Areas, buildBudget(names, budgetInput{
 			ID:           "area-" + strconv.Itoa(i),
@@ -101,6 +110,7 @@ func (h *handlers) budgets(r *http.Request) (webserver.Page, error) {
 			Allocations:  a.Allocations,
 			Unallocated:  a.Unallocated,
 			Over:         a.Over,
+			Ahead:        a.Ahead,
 		}))
 	}
 	for i, p := range projects.Projects {
@@ -134,6 +144,7 @@ type budgetInput struct {
 	Allocations  []usecase.AllocationStatus
 	Unallocated  decimal.Decimal
 	Over         bool
+	Ahead        bool
 }
 
 // buildBudget lays out where an area or a project stands. The bar is the share of
@@ -144,6 +155,7 @@ func buildBudget(r *refs, in budgetInput) budgetView {
 		Name:        in.Name,
 		Spent:       r.base(in.Spent),
 		Over:        in.Over,
+		Ahead:       in.Ahead && !in.Over,
 		Unallocated: r.base(in.Unallocated),
 	}
 	if in.WithProjects != nil {
