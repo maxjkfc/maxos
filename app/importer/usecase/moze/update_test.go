@@ -467,6 +467,11 @@ func TestTransfersOfOneMinuteAreNotRecordedTwiceWhenTheyArePairedOtherwiseLater(
 		if err != nil || len(v.Stale) != 2 {
 			t.Errorf("verify = %+v, %v, want the two reported", v, err)
 		}
+		// Each of the two confirmed ones is in the way of both, and is voided once.
+		gone, err := w.imp.Void(context.Background(), usecase.VoidInput{Files: w.files})
+		if err != nil || len(gone.Stale) != 2 || len(gone.Stale[0].Confirmed)+len(gone.Stale[1].Confirmed) != 4 || gone.Found != 2 {
+			t.Errorf("void = %+v, %v, want 2 to void, each named by both pairings", gone, err)
+		}
 	})
 }
 

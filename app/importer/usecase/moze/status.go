@@ -76,8 +76,6 @@ func monthStatus(plan model.Plan, st *state, month string) usecase.MonthStatus {
 			ms.Drafts++
 		case unitConfirmed:
 			ms.Confirmed++
-		case unitVoid:
-			ms.Voided++
 		case unitStale:
 			ms.Stale++
 		case unitBlocked:

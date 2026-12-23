@@ -13,15 +13,23 @@ import (
 // which has another key), or deleted, or is left out now, or it is of a day that the
 // export does not reach at all. A transaction of an earlier version of a unit, or of a
 // pairing of rows that the plan now has otherwise, is not one: it is what the unit
-// replaces. Void ones are not: they count toward nothing. The drafts that apply has
+// replaces. A reconciliation of an adjustment is one when it is not what the adjustment
+// says now, which is so when its account is mapped to another. Void ones are not: they
+// count toward nothing. The drafts that apply has
 // discarded since the state was read are not. They are oldest first.
 func (st *state) unaccounted() []finance.Transaction {
 	var out []finance.Transaction
 	for key, t := range st.byKey {
-		if t.Status == "void" || st.adjustments[key] || st.discarded[t.ID] {
+		if t.Status == "void" || st.discarded[t.ID] {
 			continue
 		}
 		parsed, ok := model.ParseKey(key)
+		if adj, adjusts := st.adjustments[parsed.ID]; adjusts {
+			if !st.makes(t, adj) {
+				out = append(out, t)
+			}
+			continue
+		}
 		if !ok || st.planIDs[parsed.ID] || slices.ContainsFunc(parsed.Rows(), func(row string) bool { return st.planRows[row] }) {
 			continue
 		}

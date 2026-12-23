@@ -179,6 +179,7 @@ func TestUnitKeyIsMadeOfTheRowsTheVersionAndTheAttempt(t *testing.T) {
 		{"moze:abc-1+def-2@ffffffffffff", model.ParsedKey{ID: "abc-1+def-2", Version: "ffffffffffff", Attempt: 1}, true},
 		{"moze:plan-abc-1@ffffffffffff", model.ParsedKey{ID: "plan-abc-1", Version: "ffffffffffff", Attempt: 1}, true},
 		{"moze:abc-1", model.ParsedKey{ID: "abc-1", Attempt: 1}, true},
+		{"moze:abc-1~2", model.ParsedKey{ID: "abc-1", Attempt: 2}, true},
 		{"moze:abc-1#reward", model.ParsedKey{ID: "abc-1", Attempt: 1, Reward: true}, true},
 		{"instalment:abc", model.ParsedKey{}, false},
 		{"moze:", model.ParsedKey{}, false},

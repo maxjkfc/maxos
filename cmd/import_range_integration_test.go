@@ -137,7 +137,7 @@ func TestImportRefusesAnExportThatBeginsAfterTheImportInTheLedgerDoesOnARealData
 	const (
 		sentence = "這份匯出從 2026-02-05 開始，帳本裡的匯入從 2026-01-04 開始，什麼都沒有動"
 		shorter  = "這份匯出的開頭比較晚：請改用完整的匯出"
-		deleted  = "你在 MOZE 刪掉或改了最前面的列：請作廢（草稿則捨棄）上面這幾筆，再執行一次"
+		deleted  = "你在 MOZE 刪掉或改了最前面的列：請作廢（草稿則捨棄）上面這幾筆，再執行一次（void --before-export 會列出它們，加上 --yes 才動）"
 		openings = "作廢之後，如果某個帳戶最前面的列被刪掉，它已確認的期初餘額會換日期，apply 會再列出來，那幾筆也要作廢"
 	)
 	for _, tt := range []struct {
@@ -282,7 +282,7 @@ func TestImportRefusesAnExportThatLostItsFirstRowAndGoesOnOnceWhatWasMadeOfItIsV
 				for _, want := range []string{
 					"而且帳本裡有 1 筆匯入的交易，日期早於這份匯出的第一列：\n  2026-01-03 支出 " + tt.account + " TWD -5「First coffee」（" + status + "）\n    鍵：" + first.IdempotencyKey + "\n",
 					"這份匯出的開頭比較晚：請改用完整的匯出",
-					"你在 MOZE 刪掉或改了最前面的列：請作廢（草稿則捨棄）上面這幾筆，再執行一次",
+					"你在 MOZE 刪掉或改了最前面的列：請作廢（草稿則捨棄）上面這幾筆，再執行一次（void --before-export 會列出它們，加上 --yes 才動）",
 					"作廢之後，如果某個帳戶最前面的列被刪掉，它已確認的期初餘額會換日期，apply 會再列出來，那幾筆也要作廢",
 				} {
 					if !strings.Contains(out, want) {

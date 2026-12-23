@@ -69,6 +69,7 @@ const (
 	VerbCreate  Verb = "create"
 	VerbConfirm Verb = "confirm"
 	VerbDiscard Verb = "discard"
+	VerbVoid    Verb = "void"
 )
 
 // Thing is what a step of the ledger was about.

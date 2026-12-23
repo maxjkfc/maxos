@@ -57,10 +57,19 @@ func (u Unit) KeysAt(attempt int) []string {
 	return []string{key}
 }
 
+// KeyAt is the key of the reconciliation at an attempt, as Unit.KeyAt has it: the key has
+// no version, so what the ledger has under it is compared by what it does.
+func (a Adjustment) KeyAt(attempt int) string {
+	if attempt > 1 {
+		return a.Key + AttemptMark + strconv.Itoa(attempt)
+	}
+	return a.Key
+}
+
 // ParsedKey is what an idempotency key made by the import says.
 type ParsedKey struct {
-	// ID and Version are those of the unit that made it; Version is empty for a key
-	// of an earlier form that had none.
+	// ID and Version are those of the unit that made it; Version is empty for the key of
+	// an adjustment, whose ID is its row, and for a key of an earlier form.
 	ID      string
 	Version string
 	// Attempt is the number of the attempt, from 1.
@@ -87,16 +96,14 @@ func ParseKey(key string) (ParsedKey, bool) {
 	}
 	p := ParsedKey{Attempt: 1}
 	rest, p.Reward = strings.CutSuffix(rest, RewardKeySuffix)
-	i := strings.LastIndex(rest, VersionMark)
-	if i < 0 {
-		p.ID = rest
-		return p, p.ID != ""
-	}
-	p.ID, p.Version = rest[:i], rest[i+len(VersionMark):]
-	if j := strings.LastIndex(p.Version, AttemptMark); j >= 0 {
-		if n, err := strconv.Atoi(p.Version[j+len(AttemptMark):]); err == nil && n > 1 {
-			p.Version, p.Attempt = p.Version[:j], n
+	if j := strings.LastIndex(rest, AttemptMark); j >= 0 {
+		if n, err := strconv.Atoi(rest[j+len(AttemptMark):]); err == nil && n > 1 {
+			rest, p.Attempt = rest[:j], n
 		}
+	}
+	p.ID = rest
+	if i := strings.LastIndex(rest, VersionMark); i >= 0 {
+		p.ID, p.Version = rest[:i], rest[i+len(VersionMark):]
 	}
 	return p, p.ID != ""
 }

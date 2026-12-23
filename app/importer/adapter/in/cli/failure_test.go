@@ -345,7 +345,7 @@ func TestWhereInTheMappingIsToldAsTheFileNamesIt(t *testing.T) {
 // A step of the ledger is told as the verb, the thing and its name, and the reply of the
 // ledger as it is: every verb and every thing of the in-port has its word.
 func TestAStepOfTheLedgerIsToldWithItsVerbAndItsThing(t *testing.T) {
-	verbs := map[string]string{"list": "讀取", "get": "取得", "create": "建立", "confirm": "確認", "discard": "捨棄"}
+	verbs := map[string]string{"list": "讀取", "get": "取得", "create": "建立", "confirm": "確認", "discard": "捨棄", "void": "作廢"}
 	things := map[string]string{
 		"instrument": "標的", "institution": "機構", "account": "帳戶", "category": "類別", "area": "領域",
 		"project": "專案", "tag": "標籤", "party": "對象", "transaction": "交易", "balance": "餘額",

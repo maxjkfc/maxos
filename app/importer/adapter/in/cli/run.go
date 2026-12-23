@@ -96,26 +96,19 @@ func writeApplied(w *strings.Builder, out usecase.ApplyOutput) {
 		fmt.Fprintf(w, "  已更新的（對照改了，原來的草稿已捨棄、依新的對照重記）：%s\n", kinds(out.Updated))
 	}
 	if revivedTotal > 0 {
-		fmt.Fprintf(w, "  已重新記錄的（對照改回先前的樣子，先前的版本已作廢，所以用新的鍵重記）：%s\n", kinds(out.Revived))
+		fmt.Fprintf(w, "  已重新記錄的（對照現在要的這個版本先前作廢過，所以用新的鍵重記）：%s\n", kinds(out.Revived))
 	}
 }
 
 // writeHeldBack says the units that were not recorded: those whose confirmed version is
-// not what the plan says, those that a plan which is gone holds back, and those that
-// the user voided.
+// not what the plan says, and those that a plan which is gone holds back.
 func writeHeldBack(w *strings.Builder, out usecase.ApplyOutput) {
 	if len(out.Stale) > 0 {
 		fmt.Fprintf(w, "已確認的內容與對照不同 %d 筆；不會動它們，也不會在旁邊再記一筆：\n", len(out.Stale))
 		writeStale(w, out.Stale)
-		fmt.Fprintln(w, "  把它們作廢之後再執行一次 apply，會依現在的對照重記成草稿。")
+		fmt.Fprintln(w, "  把它們作廢（執行 void）之後再執行一次 apply，會依現在的對照重記成草稿。")
 	}
 	writeBlocked(w, out.Blocked)
-	if len(out.Voided) > 0 {
-		fmt.Fprintf(w, "這個版本已作廢 %d 筆；匯入不會再把它們記回去：\n", len(out.Voided))
-		for _, v := range out.Voided {
-			writeUnit(w, v.Unit, v.Lines)
-		}
-	}
 }
 
 // writeUnaccounted says what the ledger has of the import that no unit of the plan
@@ -127,9 +120,9 @@ func writeUnaccounted(w *strings.Builder, out usecase.ApplyOutput) {
 		writeOrphans(w, out.Removed)
 	}
 	if len(out.Orphans) > 0 {
-		fmt.Fprintf(w, "匯出裡沒有對應的列、但已確認的交易 %d 筆（列被改過、刪掉，或現在被略過）；不會動它們：\n", len(out.Orphans))
+		fmt.Fprintf(w, "匯出裡沒有對應的列、但已確認的交易 %d 筆（列被改過、刪掉、現在被略過，或 MOZE 的餘額調整改了對照或匯率）；不會動它們：\n", len(out.Orphans))
 		writeOrphans(w, out.Orphans)
-		fmt.Fprintln(w, "  把它們作廢，再執行 apply 與 confirm。")
+		fmt.Fprintln(w, "  把它們作廢（執行 void），再執行 apply 與 confirm。")
 	}
 	writeUncovered(w, out.Uncovered)
 }
@@ -422,10 +415,10 @@ func RenderStatus(w io.Writer, out usecase.StatusOutput) error {
 	for _, m := range out.Months {
 		rows = append(rows, []string{
 			m.Month, fmt.Sprint(m.Drafts), fmt.Sprint(m.Confirmed), fmt.Sprint(m.Skipped),
-			fmt.Sprint(m.AdjustmentsPending), fmt.Sprint(m.NotApplied), fmt.Sprint(m.Voided), fmt.Sprint(m.Stale), fmt.Sprint(m.Blocked),
+			fmt.Sprint(m.AdjustmentsPending), fmt.Sprint(m.NotApplied), fmt.Sprint(m.Stale), fmt.Sprint(m.Blocked),
 		})
 	}
-	table(&b, []string{"月份", "草稿", "已確認", "略過", "待對帳", "尚未匯入", "已作廢", "已確認但與對照不同", "被已不存在的計畫擋住"}, rows)
+	table(&b, []string{"月份", "草稿", "已確認", "略過", "待對帳", "尚未匯入", "已確認但與對照不同", "被已不存在的計畫擋住"}, rows)
 	if len(out.Stale) > 0 {
 		fmt.Fprintf(&b, "已確認的內容與對照不同 %d 筆（作廢它們，再執行 apply 依現在的對照重記）：\n", len(out.Stale))
 		writeStale(&b, out.Stale)
@@ -450,6 +443,8 @@ func Refusal(w io.Writer, err error) error {
 	var order *usecase.MonthOrderError
 	var stale *usecase.StaleError
 	var orphan *usecase.OrphanError
+	var older *usecase.OlderExportError
+	var count *usecase.VoidCountError
 	var b strings.Builder
 	var out error
 	switch {
@@ -457,6 +452,11 @@ func Refusal(w io.Writer, err error) error {
 		writeLaterStart(&b, later.LaterStart, "")
 		out = fmt.Errorf("這份匯出從 %s 開始，帳本裡的匯入從 %s 開始，什麼都沒有動",
 			later.From.Format(time.DateOnly), later.LedgerFrom.Format(time.DateOnly))
+	case errors.As(err, &older):
+		return fmt.Errorf("這份匯出只到 %s，帳本裡還有 %d 筆之後的匯入（到 %s）：它比帳本舊，沒有的列可能是後來才補記的，什麼都沒有動。請重新匯出再執行；如果這已經是最新的匯出，是你在 MOZE 刪掉或改了最後面的列，加上 --after-export 先處理那幾筆",
+			older.Last.Format(time.DateOnly), older.Count, older.LedgerLast.Format(time.DateOnly))
+	case errors.As(err, &count):
+		return fmt.Errorf("現在要作廢的是 %d 筆，不是 %d 筆，什麼都沒有動。先不加 --yes 執行，看過再作廢", count.Found, count.Expected)
 	case errors.As(err, &blocked):
 		blockedText(&b, blocked)
 		out = errors.New("對照檔還有要處理的項目，什麼都沒有寫入")
@@ -470,12 +470,12 @@ func Refusal(w io.Writer, err error) error {
 	case errors.As(err, &stale):
 		fmt.Fprintf(&b, "不能確認 %s：已確認的內容與對照不同 %d 筆：\n", stale.Month, len(stale.Units))
 		writeStale(&b, stale.Units)
-		fmt.Fprintln(&b, "把它們作廢，執行 apply 依現在的對照重記，再確認。")
+		fmt.Fprintln(&b, "把它們作廢（執行 void），執行 apply 依現在的對照重記，再確認。")
 		out = fmt.Errorf("有 %d 筆已確認的交易與對照不同，什麼都沒有確認", len(stale.Units))
 	case errors.As(err, &orphan):
-		fmt.Fprintf(&b, "不能確認 %s：匯出裡沒有對應的列、但已確認的交易 %d 筆（列被改過、刪掉，或現在被略過）：\n", orphan.Month, len(orphan.Orphans))
+		fmt.Fprintf(&b, "不能確認 %s：匯出裡沒有對應的列、但已確認的交易 %d 筆（列被改過、刪掉、現在被略過，或 MOZE 的餘額調整改了對照或匯率）：\n", orphan.Month, len(orphan.Orphans))
 		writeOrphans(&b, orphan.Orphans)
-		fmt.Fprintln(&b, "把它們作廢，執行 apply 依現在的對照重記，再確認。")
+		fmt.Fprintln(&b, "把它們作廢（執行 void），執行 apply 依現在的對照重記，再確認。")
 		out = fmt.Errorf("有 %d 筆已確認的交易在匯出裡找不到對應的列，什麼都沒有確認", len(orphan.Orphans))
 	case errors.Is(err, usecase.ErrUnknownMonth):
 		return errors.New("匯出裡沒有這個月份的資料")
@@ -513,7 +513,7 @@ func writeLaterStart(w *strings.Builder, l usecase.LaterStart, prefix string) {
 	}
 	fmt.Fprintln(w, "有兩種可能：")
 	fmt.Fprintln(w, "  這份匯出的開頭比較晚：請改用完整的匯出")
-	fmt.Fprintln(w, "  你在 MOZE 刪掉或改了最前面的列：請作廢（草稿則捨棄）上面這幾筆，再執行一次")
+	fmt.Fprintln(w, "  你在 MOZE 刪掉或改了最前面的列：請作廢（草稿則捨棄）上面這幾筆，再執行一次（void --before-export 會列出它們，加上 --yes 才動）")
 	fmt.Fprintln(w, "作廢之後，如果某個帳戶最前面的列被刪掉，它已確認的期初餘額會換日期，apply 會再列出來，那幾筆也要作廢")
 	fmt.Fprintln(w, "什麼都沒有動")
 }

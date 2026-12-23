@@ -241,7 +241,6 @@ func TestWhatTheCommandsPrintIsInChinese(t *testing.T) {
 				New:      map[model.UnitKind]int{model.KindExpense: 2}, Updated: map[model.UnitKind]int{model.KindIncome: 1},
 				Revived:   map[model.UnitKind]int{model.KindTransfer: 1},
 				Duplicate: map[model.UnitKind]int{model.KindDealing: 1}, Stale: stale, Blocked: blocked, Uncovered: uncovered,
-				Voided:             []usecase.VoidedUnit{{Unit: unit, Lines: []int{6}}},
 				Removed:            []usecase.Orphan{waiting},
 				Orphans:            []usecase.Orphan{counting},
 				Failed:             []usecase.Failure{{Unit: unit, Lines: []int{4}, Err: errors.New("ledger refuses")}},
@@ -260,6 +259,10 @@ func TestWhatTheCommandsPrintIsInChinese(t *testing.T) {
 		"status": func() error {
 			return cli.RenderStatus(&b, usecase.StatusOutput{Months: []usecase.MonthStatus{{Month: "2026-03", Drafts: 1, Stale: 1, Blocked: 1}},
 				Orphans: []usecase.Orphan{counting, waiting}, Uncovered: uncovered, Warnings: warnings})
+		},
+		"void": func() error {
+			return cli.RenderVoid(&b, usecase.VoidOutput{Warnings: warnings, Stale: stale, Orphans: []usecase.Orphan{counting},
+				Before: []usecase.Orphan{waiting}, After: []usecase.Orphan{waiting}, Found: 4, Voided: 1, Discarded: 1})
 		},
 		"warnings": func() error { return cli.RenderWarnings(&b, warnings) },
 	} {
@@ -363,7 +366,7 @@ func TestTheRefusalNamesWhatToPutRight(t *testing.T) {
 func TestAnExportThatBeginsLateIsRefusedWithTheTransactionsBeforeItAndTheTwoWaysOut(t *testing.T) {
 	const (
 		shorter  = "這份匯出的開頭比較晚：請改用完整的匯出"
-		deleted  = "你在 MOZE 刪掉或改了最前面的列：請作廢（草稿則捨棄）上面這幾筆，再執行一次"
+		deleted  = "你在 MOZE 刪掉或改了最前面的列：請作廢（草稿則捨棄）上面這幾筆，再執行一次（void --before-export 會列出它們，加上 --yes 才動）"
 		openings = "作廢之後，如果某個帳戶最前面的列被刪掉，它已確認的期初餘額會換日期，apply 會再列出來，那幾筆也要作廢"
 	)
 	before := func(n int) []usecase.Orphan {

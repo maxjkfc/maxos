@@ -165,6 +165,30 @@ func TestARowEditedBeforeItsMonthIsConfirmedHasItsDraftRemoved(t *testing.T) {
 	}
 }
 
+// A reconciliation that is still a draft, as a confirm that stopped leaves it, and is not
+// what the adjustment says is never confirmed: apply takes it away.
+func TestADraftReconciliationThatIsNotWhatTheAdjustmentSaysIsNotConfirmed(t *testing.T) {
+	w := applied(t)
+	w.mustConfirm("2026-01")
+	for _, x := range w.ledger.txns {
+		if x.Kind == "reconciliation" && x.Postings[0].Quantity.Equal(d("-20")) {
+			x.Status = "draft"
+			x.Postings[0].Quantity = d("-21")
+		}
+	}
+	if _, err := w.confirm("2026-01"); !errors.Is(err, usecase.ErrNotApplied) {
+		t.Errorf("confirm = %v, want it to wait for apply", err)
+	}
+	if out := w.apply(); len(out.Removed) != 1 || out.Removed[0].Kind != "reconciliation" {
+		t.Fatalf("removed %+v, want the draft of the reconciliation", out.Removed)
+	}
+	w.mustConfirm("2026-01")
+	v, err := w.imp.Verify(context.Background(), usecase.VerifyInput{Files: w.files})
+	if err != nil || v.Unexplained != 0 || len(v.Orphans) != 0 {
+		t.Errorf("verify = %+v, %v", v, err)
+	}
+}
+
 func TestAnAdjustmentEditedAfterItWasReconciledLeavesTheReconciliationAnOrphan(t *testing.T) {
 	w := applied(t)
 	w.mustConfirm("2026-01")

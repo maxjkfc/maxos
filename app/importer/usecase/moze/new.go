@@ -54,6 +54,7 @@ type Ledger struct {
 	Reconcile            finance.Reconcile
 	ConfirmTransactions  finance.ConfirmTransactions
 	DiscardDraft         finance.DiscardDraft
+	VoidTransaction      finance.VoidTransaction
 	ListTransactions     finance.ListTransactions
 	GetBalances          finance.GetBalances
 
@@ -78,7 +79,7 @@ func NewPlanner(in Inputs) *Planner {
 	return &Planner{inputs: in}
 }
 
-// Importer implements usecase.Apply, Confirm, Verify and Status.
+// Importer implements usecase.Apply, Confirm, Verify, Status and Void.
 type Importer struct {
 	inputs Inputs
 	ledger Ledger
@@ -98,10 +99,11 @@ var (
 	_ usecase.Confirm = (*Importer)(nil)
 	_ usecase.Verify  = (*Importer)(nil)
 	_ usecase.Status  = (*Importer)(nil)
+	_ usecase.Void    = (*Importer)(nil)
 )
 
 // Module provides the use cases to the Fx graph: usecase.Plan, which needs the
-// source, mapping and rates ports, and usecase.Apply, Confirm, Verify and Status,
+// source, mapping and rates ports, and usecase.Apply, Confirm, Verify, Status and Void,
 // which need the finance and catalog use cases too and the *time.Location of the
 // application. Fx makes what is asked of it, so a command that only plans needs
 // none of the ledger.
@@ -113,6 +115,7 @@ func Module() fx.Option {
 			fx.As(new(usecase.Confirm)),
 			fx.As(new(usecase.Verify)),
 			fx.As(new(usecase.Status)),
+			fx.As(new(usecase.Void)),
 		),
 	)
 }

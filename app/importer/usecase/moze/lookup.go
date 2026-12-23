@@ -3,7 +3,6 @@ package moze
 import (
 	"slices"
 	"sort"
-	"time"
 
 	"github.com/google/uuid"
 
@@ -15,9 +14,11 @@ import (
 // lookup is what the ledger has of a unit: its transactions in the version the plan
 // says now, and the transactions it replaces.
 type lookup struct {
-	// attempt is the number of the latest attempt at the unit's present version: the
-	// first, until the version was voided and recorded again.
+	// attempt is the number of the attempt at the unit's present version that counts: the
+	// first, until it was voided, and then the next one, which the ledger may not have.
 	attempt int
+	// voided tells that the attempt before this one was voided.
+	voided bool
 	// current are the transactions of the unit in its present version, at that attempt,
 	// by key.
 	current map[string]finance.Transaction
@@ -51,10 +52,22 @@ func (st *state) look(u model.Unit) lookup {
 			l.others = append(l.others, v)
 		}
 	}
+	// An attempt that was voided is over. What is left of it, when only the expense or only
+	// the reward was voided, is in the way of the next one like any earlier version.
+	l.voided = slices.ContainsFunc(mine, func(v versioned) bool { return v.attempt == l.attempt && v.tx.Status == "void" })
 	for _, v := range mine {
-		if v.attempt == l.attempt {
+		switch {
+		case v.attempt != l.attempt:
+		case !l.voided:
 			l.current[v.tx.IdempotencyKey] = v.tx
+		case v.tx.Status != "void":
+			v.gone = st.discarded[v.tx.ID]
+			seen[v.tx.ID] = true
+			l.others = append(l.others, v)
 		}
+	}
+	if l.voided {
+		l.attempt++
 	}
 	// A unit that the ledger has already in its present version is not held back by a plan
 	// that is gone: it is another plan, which is as it was.
@@ -153,22 +166,6 @@ func (l lookup) replaces() bool {
 	return len(l.others)+len(l.plans) > 0
 }
 
-// madeRoomFor tells whether something else was recorded after the void of the
-// transactions: the void was what made room for it, so that it was the plan that
-// changed, and not the user who gave the unit up.
-func (l lookup) madeRoomFor(voided []finance.Transaction) bool {
-	var at time.Time
-	for _, t := range voided {
-		if t.VoidedAt != nil && t.VoidedAt.After(at) {
-			at = *t.VoidedAt
-		}
-	}
-	if at.IsZero() {
-		return false
-	}
-	return slices.ContainsFunc(l.others, func(v versioned) bool { return !v.gone && v.tx.CreatedAt.After(at) })
-}
-
 // unitState is where a unit stands in the ledger.
 type unitState int
 
@@ -178,11 +175,8 @@ const (
 	unitMissing unitState = iota
 	unitDraft
 	unitConfirmed
-	// unitVoid is a unit that the user voided in the version the plan says now, and
-	// gave up: it stays as it is.
-	unitVoid
-	// unitRevived is a unit whose present version was voided to make room for another
-	// that is gone too: the plan says what it said before, and the unit is wanted.
+	// unitRevived is a unit whose present version was voided. The plan says it, so it is
+	// wanted: a row that is not is left out by the mapping, and is no unit.
 	unitRevived
 	// unitStale is a unit that the ledger has in another version that is confirmed.
 	unitStale
@@ -205,31 +199,23 @@ func stateOf(u model.Unit, l lookup) (unitState, []uuid.UUID) {
 	if l.blocker() != "" {
 		return unitBlocked, nil
 	}
+	if l.voided {
+		return unitRevived, nil
+	}
 	var drafts []uuid.UUID
-	var voided []finance.Transaction
-	keys := u.KeysAt(l.attempt)
-	for _, key := range keys {
+	for _, key := range u.KeysAt(l.attempt) {
 		t, ok := l.current[key]
 		if !ok {
 			return unitMissing, nil
 		}
-		switch t.Status {
-		case "draft":
+		if t.Status == "draft" {
 			drafts = append(drafts, t.ID)
-		case "void":
-			voided = append(voided, t)
 		}
 	}
-	switch {
-	case len(drafts) > 0:
+	if len(drafts) > 0 {
 		return unitDraft, drafts
-	case len(voided) == 0:
-		return unitConfirmed, nil
-	case len(voided) == len(keys) && l.madeRoomFor(voided):
-		return unitRevived, nil
-	default:
-		return unitVoid, nil
 	}
+	return unitConfirmed, nil
 }
 
 // staleUnits are the units of the month that the ledger has in a version that is
@@ -264,8 +250,23 @@ func (st *state) blockedUnits(plan model.Plan, month string) []usecase.BlockedUn
 }
 
 // adjustment returns the transaction that reconciles the adjustment, if the import
-// recorded one.
-func (st *state) adjustment(adj model.Adjustment) (finance.Transaction, bool) {
-	t, ok := st.byKey[adj.Key]
-	return t, ok
+// recorded one that is not void, and otherwise the key to record it under.
+func (st *state) adjustment(adj model.Adjustment) (t finance.Transaction, ok bool, key string) {
+	for attempt := 1; ; attempt++ {
+		key = adj.KeyAt(attempt)
+		if t, ok = st.byKey[key]; !ok || t.Status != "void" {
+			return t, ok, key
+		}
+	}
+}
+
+// makes tells whether the transaction is the reconciliation that the adjustment says.
+func (st *state) makes(t finance.Transaction, adj model.Adjustment) bool {
+	for _, p := range t.Postings {
+		if p.AccountID == nil && p.BaseAmount != nil && adj.Base != nil && !p.BaseAmount.Abs().Equal(adj.Base.Abs()) {
+			return false // the rate of the day is another now
+		}
+	}
+	o := st.firstAccount(t)
+	return o.Account == adj.Account && o.Instrument == adj.Instrument && o.Amount.Equal(adj.Amount)
 }

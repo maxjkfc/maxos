@@ -35,9 +35,10 @@ func adjustmentsOf(plan model.Plan, month string) []model.Adjustment {
 }
 
 // open tells what is left to confirm in a month: the units that are drafts or that
-// the ledger does not have in the version the plan says (a version that was voided to
-// make room for another that is gone too is not there either, nor is a unit that a
-// plan which is gone holds back), and the adjustments that are not confirmed.
+// the ledger does not have in the version the plan says (a version that was voided is not
+// there either, nor is a unit that a plan which is gone holds back), and the adjustments
+// that are not confirmed. A draft that is not what its adjustment says is for apply to
+// take away.
 func open(plan model.Plan, st *state, month string) (drafts, notApplied, adjustments int) {
 	for _, u := range unitsOf(plan, month) {
 		switch s, _ := st.of(u); s {
@@ -48,7 +49,10 @@ func open(plan model.Plan, st *state, month string) (drafts, notApplied, adjustm
 		}
 	}
 	for _, adj := range adjustmentsOf(plan, month) {
-		if t, ok := st.adjustment(adj); !ok || t.Status == "draft" {
+		switch t, ok, _ := st.adjustment(adj); {
+		case ok && !st.makes(t, adj):
+			notApplied++
+		case !ok || t.Status == "draft":
 			adjustments++
 		}
 	}
@@ -232,7 +236,8 @@ func (a *Importer) confirmDrafts(ctx context.Context, plan model.Plan, st *state
 // Confirm: the adjustment is blocked, which the result says, and the others go on.
 func (a *Importer) applyAdjustment(ctx context.Context, st *state, adj model.Adjustment) (usecase.AdjustmentResult, error) {
 	res := usecase.AdjustmentResult{Adjustment: adj}
-	if t, ok := st.adjustment(adj); ok {
+	t, ok, key := st.adjustment(adj)
+	if ok {
 		if t.Status != "draft" {
 			res.State = usecase.AdjustmentDone
 			return res, nil
@@ -254,7 +259,7 @@ func (a *Importer) applyAdjustment(ctx context.Context, st *state, adj model.Adj
 	actual := recorded[model.Pair{Account: adj.Account, Instrument: adj.Instrument}].Add(adj.Amount)
 
 	rec, err := a.ledger.Reconcile.Reconcile(ctx, finance.ReconcileInput{
-		RecordDetails:        a.detailsOf(st.refs, adj.Key, adj.Date, adj.Clock, adj.Description, adj.Merchant, adj.Area, adj.Project, adj.Tags),
+		RecordDetails:        a.detailsOf(st.refs, key, adj.Date, adj.Clock, adj.Description, adj.Merchant, adj.Area, adj.Project, adj.Tags),
 		AccountID:            accountID,
 		InstrumentID:         instrumentID,
 		ActualBalance:        actual,

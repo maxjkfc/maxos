@@ -126,9 +126,6 @@ type ApplyOutput struct {
 	// any more, and which is confirmed, holds back: not stale, and not to be voided
 	// themselves, since it is the plan that the user voids.
 	Blocked []BlockedUnit
-	// Voided are the units whose present version the user voided, which stay as they
-	// are.
-	Voided []VoidedUnit
 	// Removed are the drafts of the import that no unit of the plan accounts for any
 	// more, which were discarded; Orphans are the confirmed transactions of the import
 	// that none does, which are left alone and which the user voids. Both are of days
@@ -182,14 +179,6 @@ type BlockedUnit struct {
 	Lines []int
 	// Plan is the idempotency key the plan was recorded under.
 	Plan string
-}
-
-// VoidedUnit is a unit whose present version the user voided: the ledger has it, and
-// it counts toward nothing.
-type VoidedUnit struct {
-	Unit model.Unit
-	// Lines are the lines of the export the unit is made of.
-	Lines []int
 }
 
 // Orphan is a transaction the import recorded that no unit of the plan accounts for
@@ -387,14 +376,13 @@ type StatusOutput struct {
 type MonthStatus struct {
 	Month string
 	// Drafts and Confirmed are the units the ledger has as drafts and as confirmed,
-	// NotApplied those it does not have yet (or has in an earlier version, which a
-	// run of apply puts right), Voided those that were voided, Stale those whose
-	// confirmed version is not what the plan says now, and Blocked those that a plan
-	// of instalments which the export does not have any more holds back.
+	// NotApplied those it does not have yet (or has void or in an earlier version, which a
+	// run of apply puts right), Stale those whose confirmed version is not what the plan
+	// says now, and Blocked those that a plan of instalments which the export does not
+	// have any more holds back.
 	Drafts     int
 	Confirmed  int
 	NotApplied int
-	Voided     int
 	Stale      int
 	Blocked    int
 	// Skipped is how many rows are not recorded.
