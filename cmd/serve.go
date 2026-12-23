@@ -59,6 +59,12 @@ func NewHTTPServer(addr string, handler http.Handler) *http.Server {
 		Addr:              addr,
 		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
+		// The whole of a request: a call to a tool is small, and no response is a
+		// stream that outlives it (the MCP endpoint is stateless).
+		ReadTimeout: 30 * time.Second,
+		// Longer than the 90 seconds for which cloudflared keeps an idle connection, so
+		// that it is the one to close it and never sends on one that is being closed.
+		IdleTimeout: 2 * time.Minute,
 		// net/http answers "OPTIONS *" itself, with a 200, before it asks the handler:
 		// before the verifier, and with none of the headers. Switched off, the request
 		// goes to the handler like any other: without a token it is refused (401), and
