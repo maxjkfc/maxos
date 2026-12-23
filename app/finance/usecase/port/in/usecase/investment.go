@@ -47,7 +47,7 @@ type Investment struct {
 
 var (
 	// ErrNotHeld is returned for setting the cost of what was not held on the day.
-	ErrNotHeld = errors.New("none of it was held at the end of that day")
+	ErrNotHeld = errors.New("none of it was held on that day")
 	// ErrDayToCome is returned for setting a cost of a day that has not come.
 	ErrDayToCome = errors.New("the day has not come yet")
 	// ErrCostNegative is returned for a cost of less than nothing.

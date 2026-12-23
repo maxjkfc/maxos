@@ -104,6 +104,10 @@ func TestTheOwnerSaysWhatAHoldingCost(t *testing.T) {
 	one := func(day int, book model.Book, quantity string) []p {
 		return []p{{Day: on(day), Book: book, InstrumentID: coinID, Quantity: decimal.RequireFromString(quantity)}}
 	}
+	inDollars := func(t []p) []p {
+		t[1].InstrumentID = dollarID
+		return t
+	}
 	basis := func(day int, cost string) model.CostBasis {
 		return model.CostBasis{InstrumentID: coinID, AsOf: on(day), UnitCost: decimal.RequireFromString(cost)}
 	}
@@ -126,6 +130,9 @@ func TestTheOwnerSaysWhatAHoldingCost(t *testing.T) {
 		{"what was lost before and found after", [][]p{trade(1, "-2", "160"), one(4, model.BookAdjustment, "1"), one(6, model.BookAdjustment, "-1")}, []model.CostBasis{basis(5, "70")}, "2 140 0 false false false"},
 		{"in place of what was not known", [][]p{one(3, model.BookOpening, "-2")}, []model.CostBasis{basis(5, "70")}, "2 140 0 false false false"},
 		{"but what was sold of it is not", [][]p{one(3, model.BookOpening, "-2"), trade(4, "1", "-90")}, []model.CostBasis{basis(5, "70")}, "1 70 90 false false true estimated"},
+		{"what was sold before it was there, filled at an estimate", [][]p{trade(1, "1", "-90"), one(10, model.BookAdjustment, "-3")}, []model.CostBasis{basis(11, "70")}, "2 140 -20 false false false estimated"},
+		{"more than all of it is sold", [][]p{trade(1, "-1", "80"), trade(6, "1.01", "-90"), trade(7, "-1.01", "500")}, []model.CostBasis{basis(5, "70")}, "1 495.0495049504950495 15.0495049504950495 false false false unset"},
+		{"a sale for what has no rate", [][]p{trade(1, "-2", "160"), inDollars(trade(5, "1", "-3"))}, []model.CostBasis{basis(5, "70")}, "1 70 -70 false false true"},
 		{"nothing is left of it", [][]p{trade(1, "-1", "80"), trade(6, "1", "-90"), trade(7, "-1", "500")}, []model.CostBasis{basis(5, "70")}, "1 500 20 false false false unset"},
 		{"of nothing", [][]p{trade(1, "-2", "160"), trade(2, "2", "-200"), trade(6, "-1", "50")}, []model.CostBasis{basis(5, "70")}, "1 50 40 false false false unset"},
 		{"of before there was any", [][]p{trade(6, "-1", "50")}, []model.CostBasis{basis(5, "70")}, "1 50 0 false false false unset"},

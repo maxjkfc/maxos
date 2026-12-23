@@ -134,7 +134,8 @@ func (s *Service) SetCostBasis(ctx context.Context, in usecase.SetCostBasisInput
 	return now.Investments[i], nil
 }
 
-// heldOn is how much of the instrument there was at the end of the day.
+// heldOn is how much of the instrument there was on the day, before anything went out on it:
+// what a cost of the day is of.
 func (s *Service) heldOn(ctx context.Context, instrumentID uuid.UUID, day time.Time) (decimal.Decimal, error) {
 	postings, err := s.transactions.InvestmentPostings(ctx, day)
 	if err != nil {
@@ -142,7 +143,7 @@ func (s *Service) heldOn(ctx context.Context, instrumentID uuid.UUID, day time.T
 	}
 	var held decimal.Decimal
 	for _, p := range postings {
-		if p.InstrumentID == instrumentID {
+		if p.InstrumentID == instrumentID && (p.Day.Before(day) || p.Quantity.IsNegative()) {
 			held = held.Sub(p.Quantity) // a posting says where it went
 		}
 	}

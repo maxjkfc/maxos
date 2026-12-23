@@ -231,6 +231,18 @@ func TestTheOwnerSetsWhatAnInvestmentCost(t *testing.T) {
 		t.Errorf("taken away %+v", got)
 	}
 
+	// All of it is sold, and the cost of the day was wrong.
+	b.ok("record_trade", asked(map[string]any{
+		"direction": "sell", "instrument": "BTC", "quantity": "0.00787654", "account": "海妖", "currency": "TWD", "amount": "20000",
+	}), &sold)
+	b.confirm(sold.Draft.ID)
+	b.ok("set_average_cost", set(map[string]any{"average_cost": "1000000", "currency": "TWD"}), &got)
+	b.ok("get_investments", map[string]any{}, &gained)
+	if gained.Realised != "18123.46" {
+		t.Errorf("realised %s, want 28,000 less 9,876.54", gained.Realised)
+	}
+	b.ok("set_average_cost", set(map[string]any{"average_cost": nil, "currency": nil, "remove": true}), &got)
+
 	for want, more := range map[string]map[string]any{
 		"no cost was set":          {"average_cost": nil, "remove": true},
 		"has not come yet":         {"as_of": "2026-11-15"},

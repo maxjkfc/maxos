@@ -218,19 +218,20 @@ func HoldingsOf(postings []InvestmentPosting, bases []CostBasis, v Valuer) []Hol
 			}
 			m.paid, m.known = v.Value(m.InstrumentID, size, m.Day)
 		}
-		if !m.known {
-			h.Unknown = true
-		}
-		if m.Quantity.IsNegative() || h.Quantity.IsNegative() && !m.known {
-			h.RealisedUnknown = h.RealisedUnknown || h.Unknown
-			h.RealisedEstimated = h.RealisedEstimated || h.Estimated
-		}
 		if m.Quantity.IsPositive() {
+			estimated := m.Book == BookOpening || m.Book == BookAdjustment
+			if h.Quantity.IsNegative() {
+				// It is the cost of what was sold before it was there.
+				h.RealisedUnknown = h.RealisedUnknown || !m.known
+				h.RealisedEstimated = h.RealisedEstimated || estimated
+			}
 			h.add(size, m.paid)
-			h.Estimated = h.Estimated || m.Book == BookOpening || m.Book == BookAdjustment
+			h.Unknown, h.Estimated = h.Unknown || !m.known, h.Estimated || estimated
 		} else {
+			h.RealisedUnknown = h.RealisedUnknown || h.Unknown || !m.known
+			h.RealisedEstimated = h.RealisedEstimated || h.Estimated
 			h.take(size, m.paid)
-			if h.Quantity.IsZero() && h.lost.IsZero() {
+			if !h.Quantity.IsPositive() {
 				h.CostSetOn = nil
 			}
 		}
