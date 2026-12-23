@@ -47,6 +47,7 @@ var verbText = map[usecase.Verb]string{
 	usecase.VerbCreate:  "建立",
 	usecase.VerbConfirm: "確認",
 	usecase.VerbDiscard: "捨棄",
+	usecase.VerbVoid:    "作廢",
 }
 
 // thingText names what a step of the ledger was about, as the glossary does.

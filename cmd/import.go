@@ -26,7 +26,7 @@ func newImportCmd() *cobra.Command {
 		Use:   "moze",
 		Short: "Import a MOZE export: plan, apply, confirm month by month, verify",
 	}
-	mozeCmd.AddCommand(newImportPlanCmd(), newImportApplyCmd(), newImportConfirmCmd(), newImportVerifyCmd(), newImportStatusCmd())
+	mozeCmd.AddCommand(newImportPlanCmd(), newImportApplyCmd(), newImportConfirmCmd(), newImportVerifyCmd(), newImportStatusCmd(), newImportVoidCmd())
 
 	root := &cobra.Command{
 		Use:   "import",
@@ -122,6 +122,7 @@ type importDeps struct {
 	Confirm usecase.Confirm
 	Verify  usecase.Verify
 	Status  usecase.Status
+	Void    usecase.Void
 }
 
 // runImport runs one of the commands that work on the ledger: it puts the app together
@@ -288,6 +289,39 @@ func newImportVerifyCmd() *cobra.Command {
 		},
 	}
 	files.bind(c)
+	return c
+}
+
+func newImportVoidCmd() *cobra.Command {
+	var files importFiles
+	var yes, beforeExport bool
+	c := &cobra.Command{
+		Use:   "void",
+		Short: "List the confirmed transactions of the import that the other commands say to void; with --yes, void them",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			resolved, err := files.resolve()
+			if err != nil {
+				return err
+			}
+			return runImport(cmd, func(ctx context.Context, w io.Writer, uc importDeps) error {
+				out, err := uc.Void.Void(ctx, usecase.VoidInput{Files: resolved, Confirmed: yes, BeforeExport: beforeExport})
+				if err != nil && out.Voided+out.Discarded == 0 {
+					return refuse(w, out.Warnings, err)
+				}
+				if rerr := cli.RenderVoid(w, out); rerr != nil {
+					return rerr
+				}
+				if err != nil {
+					return cli.Refusal(w, err)
+				}
+				return nil
+			})
+		},
+	}
+	files.bind(c)
+	c.Flags().BoolVar(&yes, "yes", false, "void what is listed; without it nothing is changed. A void cannot be undone")
+	c.Flags().BoolVar(&beforeExport, "before-export", false, "the first rows were deleted in MOZE, and the export is whole: take back what the ledger has before it")
 	return c
 }
 

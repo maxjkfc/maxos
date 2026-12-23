@@ -107,7 +107,7 @@ func writeHeldBack(w *strings.Builder, out usecase.ApplyOutput) {
 	if len(out.Stale) > 0 {
 		fmt.Fprintf(w, "已確認的內容與對照不同 %d 筆；不會動它們，也不會在旁邊再記一筆：\n", len(out.Stale))
 		writeStale(w, out.Stale)
-		fmt.Fprintln(w, "  把它們作廢之後再執行一次 apply，會依現在的對照重記成草稿。")
+		fmt.Fprintln(w, "  把它們作廢（執行 void）之後再執行一次 apply，會依現在的對照重記成草稿。")
 	}
 	writeBlocked(w, out.Blocked)
 	if len(out.Voided) > 0 {
@@ -129,7 +129,7 @@ func writeUnaccounted(w *strings.Builder, out usecase.ApplyOutput) {
 	if len(out.Orphans) > 0 {
 		fmt.Fprintf(w, "匯出裡沒有對應的列、但已確認的交易 %d 筆（列被改過、刪掉，或現在被略過）；不會動它們：\n", len(out.Orphans))
 		writeOrphans(w, out.Orphans)
-		fmt.Fprintln(w, "  把它們作廢，再執行 apply 與 confirm。")
+		fmt.Fprintln(w, "  把它們作廢（執行 void），再執行 apply 與 confirm。")
 	}
 	writeUncovered(w, out.Uncovered)
 }
@@ -470,12 +470,12 @@ func Refusal(w io.Writer, err error) error {
 	case errors.As(err, &stale):
 		fmt.Fprintf(&b, "不能確認 %s：已確認的內容與對照不同 %d 筆：\n", stale.Month, len(stale.Units))
 		writeStale(&b, stale.Units)
-		fmt.Fprintln(&b, "把它們作廢，執行 apply 依現在的對照重記，再確認。")
+		fmt.Fprintln(&b, "把它們作廢（執行 void），執行 apply 依現在的對照重記，再確認。")
 		out = fmt.Errorf("有 %d 筆已確認的交易與對照不同，什麼都沒有確認", len(stale.Units))
 	case errors.As(err, &orphan):
 		fmt.Fprintf(&b, "不能確認 %s：匯出裡沒有對應的列、但已確認的交易 %d 筆（列被改過、刪掉，或現在被略過）：\n", orphan.Month, len(orphan.Orphans))
 		writeOrphans(&b, orphan.Orphans)
-		fmt.Fprintln(&b, "把它們作廢，執行 apply 依現在的對照重記，再確認。")
+		fmt.Fprintln(&b, "把它們作廢（執行 void），執行 apply 依現在的對照重記，再確認。")
 		out = fmt.Errorf("有 %d 筆已確認的交易在匯出裡找不到對應的列，什麼都沒有確認", len(orphan.Orphans))
 	case errors.Is(err, usecase.ErrUnknownMonth):
 		return errors.New("匯出裡沒有這個月份的資料")
@@ -513,7 +513,7 @@ func writeLaterStart(w *strings.Builder, l usecase.LaterStart, prefix string) {
 	}
 	fmt.Fprintln(w, "有兩種可能：")
 	fmt.Fprintln(w, "  這份匯出的開頭比較晚：請改用完整的匯出")
-	fmt.Fprintln(w, "  你在 MOZE 刪掉或改了最前面的列：請作廢（草稿則捨棄）上面這幾筆，再執行一次")
+	fmt.Fprintln(w, "  你在 MOZE 刪掉或改了最前面的列：請作廢（草稿則捨棄）上面這幾筆，再執行一次（void --before-export 會列出它們，加上 --yes 才動）")
 	fmt.Fprintln(w, "作廢之後，如果某個帳戶最前面的列被刪掉，它已確認的期初餘額會換日期，apply 會再列出來，那幾筆也要作廢")
 	fmt.Fprintln(w, "什麼都沒有動")
 }
