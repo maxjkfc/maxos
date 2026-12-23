@@ -109,8 +109,10 @@ func made[T any](v T, err error) T {
 }
 
 type toolTransaction struct {
-	ID, Status, Date, Project, Area string
-	Postings                        []struct {
+	ID, Kind, Status, Date, Project, Area string
+
+	ByTools  bool `json:"recorded_by_tools"`
+	Postings []struct {
 		Book, Name, Amount, Currency string
 		AmountTWD                    string `json:"amount_twd"`
 	}
@@ -119,7 +121,7 @@ type toolTransaction struct {
 type recorded struct {
 	Draft     toolTransaction
 	Duplicate bool
-	Rate      string `json:"exchange_rate"`
+	Rates     []string `json:"exchange_rates"`
 }
 
 type listed struct {
@@ -198,7 +200,7 @@ func TestAnExpenseIsNotedShownConfirmedAndThenCounts(t *testing.T) {
 	b.ok("record_expense", args, &got)
 
 	d := got.Draft
-	if d.Status != "draft" || d.Date != "2026-11-14" || d.Project != "沖繩" || d.Area != "旅遊" || got.Rate != "" {
+	if d.Status != "draft" || d.Date != "2026-11-14" || d.Project != "沖繩" || d.Area != "旅遊" || got.Rates != nil {
 		t.Errorf("recorded %+v, want a draft of the day in the active project and its area, with no rate", got)
 	}
 	if len(d.Postings) != 2 || d.Postings[0].Name != "國泰Cube 信用卡" || d.Postings[0].Amount != "-120" || d.Postings[1].Name != "飲食/午餐" {
@@ -247,7 +249,7 @@ func TestAnExpenseInAnotherCurrencyGetsTheRateOfItsDay(t *testing.T) {
 
 	var got recorded
 	b.ok("record_expense", usd(nil), &got)
-	if got.Draft.Postings[1].AmountTWD != "413.81" || !strings.Contains(got.Rate, "1 USD = 33.105 TWD on 2026-11-14") {
+	if got.Draft.Postings[1].AmountTWD != "413.81" || !strings.Contains(strings.Join(got.Rates, ";"), "1 USD = 33.105 TWD on 2026-11-14") {
 		t.Errorf("recorded %+v, want 12.50 x 33.105 = 413.81 and the rate", got)
 	}
 	b.ok("record_expense", usd(map[string]any{"currency": "USDT"}), &got)

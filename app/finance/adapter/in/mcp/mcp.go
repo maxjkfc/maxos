@@ -19,27 +19,45 @@ import (
 	"github.com/maxjkfc/maxos/pkg/mcpserver"
 )
 
+// Ports are the use cases behind the tools.
+type Ports struct {
+	Context  usecase.GetBookkeepingContext
+	Expense  usecase.NoteExpense
+	Income   usecase.NoteIncome
+	Transfer usecase.NoteTransfer
+	Exchange usecase.NoteExchange
+	Dealing  usecase.NoteDealing
+	Reward   usecase.NoteReward
+	Drafts   usecase.ListNotedDrafts
+	Confirm  usecase.ConfirmNotedDrafts
+	Discard  usecase.DiscardNotedDraft
+	Find     usecase.FindTransactions
+	Void     usecase.VoidNotedTransaction
+}
+
 // NewRegistrar returns the registrar that adds the bookkeeping tools to an MCP server.
-func NewRegistrar(
-	getContext usecase.GetBookkeepingContext,
-	note usecase.NoteExpense,
-	list usecase.ListNotedDrafts,
-	confirm usecase.ConfirmNotedDrafts,
-	discard usecase.DiscardNotedDraft,
-) mcpserver.Registrar {
+func NewRegistrar(p Ports) mcpserver.Registrar {
 	return func(s *sdk.Server, caller mcpserver.Caller) {
-		addContextTool(s, getContext)
-		addRecordExpenseTool(s, caller, note)
-		addListDraftsTool(s, list)
-		addConfirmDraftsTool(s, confirm)
-		addDiscardDraftTool(s, discard)
+		addContextTool(s, p.Context)
+		addRecordExpenseTool(s, caller, p.Expense)
+		addRecordIncomeTool(s, caller, p.Income)
+		addRecordTransferTool(s, caller, p.Transfer)
+		addRecordExchangeTool(s, caller, p.Exchange)
+		addRecordDealingTool(s, caller, p.Dealing)
+		addRecordRewardTool(s, caller, p.Reward)
+		addListDraftsTool(s, p.Drafts)
+		addConfirmDraftsTool(s, p.Confirm)
+		addDiscardDraftTool(s, p.Discard)
+		addFindTransactionsTool(s, p.Find)
+		addVoidTransactionTool(s, p.Void)
 	}
 }
 
 // transaction is a transaction as the tools show it.
 type transaction struct {
-	ID          string    `json:"id" jsonschema:"Id of the transaction, for confirm_drafts and discard_draft."`
-	Status      string    `json:"status" jsonschema:"draft until the owner confirms it, then confirmed."`
+	ID          string    `json:"id" jsonschema:"Id of the transaction, for confirm_drafts, discard_draft and void_transaction."`
+	Status      string    `json:"status" jsonschema:"draft until the owner confirms it, then confirmed; void once it is taken back."`
+	ByTools     bool      `json:"recorded_by_tools" jsonschema:"False for one of an import, which these tools can show and not change."`
 	Kind        string    `json:"kind"`
 	Date        string    `json:"date" jsonschema:"The day it happened, YYYY-MM-DD."`
 	Description string    `json:"description,omitempty"`
@@ -47,11 +65,11 @@ type transaction struct {
 	Project     string    `json:"project,omitempty"`
 	Area        string    `json:"area,omitempty"`
 	Tags        []string  `json:"tags,omitempty"`
-	Postings    []posting `json:"postings" jsonschema:"Where the money moved. Negative leaves an account, positive in book expense is spent, positive in book dealing is owed to the owner by that party and negative is owed by the owner."`
+	Postings    []posting `json:"postings" jsonschema:"Where the money moved. In book account, negative leaves the account and positive comes in. In book expense, positive is spent. In books income and reward, negative is earned. In book dealing, positive is more that the party owes the owner and negative is less, or more that the owner owes. Books conversion, opening, adjustment and instalment only balance the rest."`
 }
 
 type posting struct {
-	Book      string `json:"book" jsonschema:"account, expense or dealing, among others."`
+	Book      string `json:"book" jsonschema:"account, expense, income, reward or dealing, among others."`
 	Name      string `json:"name,omitempty" jsonschema:"The account, category or party."`
 	Amount    string `json:"amount"`
 	Currency  string `json:"currency"`
@@ -64,6 +82,7 @@ func toTransaction(t usecase.NamedTransaction) transaction {
 	out := transaction{
 		ID:          t.ID.String(),
 		Status:      t.Status,
+		ByTools:     t.Noted,
 		Kind:        t.Kind,
 		Date:        t.OccurredOn.Format(time.DateOnly),
 		Description: t.Description,
@@ -136,7 +155,7 @@ func parseDate(field, s string) (time.Time, error) {
 func parseID(field, s string) (uuid.UUID, error) {
 	id, err := uuid.Parse(strings.TrimSpace(s))
 	if err != nil {
-		return uuid.Nil, fmt.Errorf("%s must be the id of a draft as list_drafts gives it", field)
+		return uuid.Nil, fmt.Errorf("%s must be the id of a transaction as list_drafts or find_transactions gives it", field)
 	}
 	return id, nil
 }
@@ -148,11 +167,17 @@ var refusals = []error{
 	model.ErrDuplicateParty, model.ErrProjectConflict, model.ErrReservedIdempotencyKey, model.ErrIdempotencyKeyHasNUL,
 	model.ErrTextHasNUL, model.ErrWordsEmpty, model.ErrWordsTooLong, model.ErrArchived, model.ErrNotFound,
 	model.ErrNotDraft, model.ErrPartOfPlan, model.ErrNoTransactions, model.ErrInvalidPage,
+	model.ErrSameAccount, model.ErrSameInstrument, model.ErrNotCurrency, model.ErrInvalidDealingDirection,
+	model.ErrNotConfirmed, model.ErrInvalidKind, model.ErrInvalidStatus, model.ErrDateRangeReversed,
 }
 
-// noDraft is what a refused expense left behind. The words may have been kept, so it
-// does not say that nothing was stored.
-const noDraft = "No draft was made"
+const (
+	// noDraft is what a refused record left behind. The words may have been kept, so it
+	// does not say that nothing was stored.
+	noDraft = "No draft was made"
+	// noChange is what the other tools left behind.
+	noChange = "Nothing was changed"
+)
 
 // explain turns a failure into the message the model sees: what to put right when the
 // request was refused, with the outcome it left, and otherwise that asking again is safe.
@@ -166,13 +191,17 @@ func explain(err error, outcome string) error {
 	)
 	switch {
 	case errors.Is(err, model.ErrWordsDiffer):
-		return fmt.Errorf("refused: %w, and may have recorded an expense then. To retry the same expense, call again with exactly the original_text of the first call, or look for its draft in list_drafts. Only for another expense use a new idempotency_key", err)
+		return fmt.Errorf("refused: %w, and may have recorded a transaction then. To retry the same one, call again with exactly the original_text of the first call, or look for its draft in list_drafts. Only for another transaction use a new idempotency_key", err)
+	case errors.Is(err, model.ErrKindDiffers):
+		return fmt.Errorf("refused: %w. %s. If this is one more transaction, leave that one and call again with a new idempotency_key. If that one is wrong, take it back first, when the owner agrees: discard_draft for a draft, void_transaction for a confirmed one", err, outcome)
 	case errors.Is(err, model.ErrDiscarded):
-		return fmt.Errorf("refused: %w. %s. If the owner wants this expense recorded, call again with a new idempotency_key", err, outcome)
+		return fmt.Errorf("refused: %w. %s. If the owner wants it recorded after all, call again with a new idempotency_key", err, outcome)
 	case errors.As(err, &name):
 		return fmt.Errorf("%w. %s. Use a name exactly as bookkeeping_context gives it, or ask the owner, and call again with the same idempotency_key and original_text", err, outcome)
+	case errors.Is(err, usecase.ErrNoRateOfInstrument):
+		return fmt.Errorf("%w. %s. Ask the owner for the amount in TWD and give it in amount_twd; do not guess it", err, outcome)
 	case errors.As(err, &noRate):
-		return fmt.Errorf("%w. %s. Ask the owner for the amount in TWD and give it in amount_twd of every line, or try again later; do not guess it", err, outcome)
+		return fmt.Errorf("%w. %s. Ask the owner for the amount in TWD and give it in amount_twd, or try again later; do not guess it", err, outcome)
 	case errors.As(err, &notNoted):
 		return fmt.Errorf("%w, so they cannot change it. Leave it to the owner", err)
 	case errors.As(err, &keyLength), errors.As(err, &reference):

@@ -2,9 +2,9 @@
 
 Go + PostgreSQL + MCP server, exposed through a Cloudflare Tunnel and protected by Cloudflare Access.
 
-MCP tools: `capture` and `inbox_recent` for raw notes, and for bookkeeping `bookkeeping_context`, `record_expense`, `list_drafts`, `confirm_drafts` and `discard_draft`. An expense is always a draft until the owner confirms it. Design: [docs/design/m3-mcp-tools.md](docs/design/m3-mcp-tools.md).
+MCP tools: `capture` and `inbox_recent` for raw notes, and for bookkeeping `bookkeeping_context`, `record_expense`, `record_income`, `record_transfer`, `record_exchange`, `record_dealing`, `record_reward`, `list_drafts`, `confirm_drafts`, `discard_draft`, `find_transactions` and `void_transaction`. What they record is always a draft until the owner confirms it. Design: [docs/design/m3-mcp-tools.md](docs/design/m3-mcp-tools.md).
 
-An expense in another currency that comes without its amount in TWD gets it from the central bank's rate of the day, or of the last day before it that has one, read from `api.frankfurter.dev`; the request carries only a currency and a date. The rules for days without a rate and days to come are in the design.
+An expense, an income, a reward or a fee in another currency that comes without its amount in TWD gets it from the central bank's rate of the day, or of the last day before it that has one, read from `api.frankfurter.dev`; the request carries only a currency and a date. The rules for days without a rate and days to come are in the design.
 
 `MAXOS_DB_NAME` in `.env` says which database the compose service uses, and has no default, so that the tools never write to the real ledger by oversight. To try them, run `make trial-db` (a copy called `maxos_trial`) and set it to `maxos_trial`; the web pages then show the trial data too. `maxos` is the real ledger.
 

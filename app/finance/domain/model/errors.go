@@ -270,6 +270,10 @@ var (
 	// ErrWordsDiffer is returned for an idempotency key that was used with other words.
 	ErrWordsDiffer = errors.New("the idempotency key was used before with another original text")
 
+	// ErrKindDiffers is returned for an idempotency key that has recorded another kind
+	// of transaction.
+	ErrKindDiffers = errors.New("the idempotency key has recorded another kind of transaction")
+
 	// ErrWordsEmpty and ErrWordsTooLong are returned for the words of the owner that a
 	// transaction is recorded from.
 	ErrWordsEmpty   = errors.New("the original text is empty")
