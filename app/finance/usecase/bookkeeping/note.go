@@ -155,11 +155,16 @@ func (l *lookUp) optionalOfAny(what, name string, entries []entry) *uuid.UUID {
 	if id, err := find(what, name, entries); err == nil {
 		return &id
 	}
+	return l.optional(what, name, anyOf(entries))
+}
+
+// anyOf returns the entries with those that are not in use as if they were.
+func anyOf(entries []entry) []entry {
 	all := slices.Clone(entries)
 	for i := range all {
 		all[i].inUse = true
 	}
-	return l.optional(what, name, all)
+	return all
 }
 
 func (l *lookUp) err() error { return errors.Join(l.problems...) }

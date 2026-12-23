@@ -65,6 +65,10 @@ func (s *Service) Reconcile(ctx context.Context, in usecase.ReconcileInput) (use
 
 	var out usecase.ReconcileOutput
 	err = s.tx.WithinTx(ctx, func(ctx context.Context) error {
+		// Before the account, as nothing that holds an account waits for an item.
+		if err := s.lockItem(ctx, in.RecordDetails); err != nil {
+			return err
+		}
 		if err := s.accounts.Lock(ctx, in.AccountID); err != nil && !errors.Is(err, model.ErrNotFound) {
 			return fmt.Errorf("lock account %s: %w", in.AccountID, err)
 		}
@@ -76,6 +80,9 @@ func (s *Service) Reconcile(ctx context.Context, in usecase.ReconcileInput) (use
 			txn := toTransaction(existing)
 			out = usecase.ReconcileOutput{Transaction: &txn, Duplicate: true}
 			return nil
+		}
+		if err := s.checkItem(ctx, in.RecordDetails); err != nil {
+			return err
 		}
 
 		h, err := s.header(ctx, id, key, in.RecordDetails)

@@ -433,10 +433,10 @@ func TestTheToolsSayWhichOnesChangeWhatCounts(t *testing.T) {
 			destructive = append(destructive, tool.Name)
 		}
 	}
-	if got, want := strings.Join(destructive, " "), "confirm_drafts discard_draft void_transaction"; got != want {
+	if got, want := strings.Join(destructive, " "), "confirm_drafts discard_draft set_active_project set_area_budget set_project_budget void_transaction"; got != want {
 		t.Errorf("destructive: %s, want %s", got, want)
 	}
-	if got, want := strings.Join(readOnly, " "), "bookkeeping_context find_transactions inbox_recent list_drafts"; got != want {
+	if got, want := strings.Join(readOnly, " "), "bookkeeping_context find_transactions get_balances get_budgets get_dealings inbox_recent list_drafts"; got != want {
 		t.Errorf("read only: %s, want %s", got, want)
 	}
 }

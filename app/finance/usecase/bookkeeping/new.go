@@ -31,6 +31,17 @@ type Deps struct {
 	Discard          usecase.DiscardDraft
 	Void             usecase.VoidTransaction
 	GetBalances      usecase.GetBalances
+	GetDealings      usecase.GetDealings
+	Reconcile        usecase.Reconcile
+
+	GetAreaBudgets      usecase.GetAreaBudgets
+	GetProjectBudgets   usecase.GetProjectBudgets
+	SetAreaBudget       usecase.SetAreaBudget
+	SetProjectBudget    usecase.SetProjectBudget
+	RemoveProjectBudget usecase.RemoveProjectBudget
+
+	CreateProject          catalogusecase.CreateProject
+	SetProjectActivePeriod catalogusecase.SetProjectActivePeriod
 
 	ListAccounts    usecase.ListAccounts
 	ListCategories  usecase.ListCategories
@@ -58,6 +69,13 @@ func Module() fx.Option {
 		fx.As(new(usecase.NoteReward)),
 		fx.As(new(usecase.VoidNotedTransaction)),
 		fx.As(new(usecase.FindTransactions)),
+		fx.As(new(usecase.NoteReconciliation)),
+		fx.As(new(usecase.GetNamedBalances)),
+		fx.As(new(usecase.GetNamedDealings)),
+		fx.As(new(usecase.GetNamedBudgets)),
+		fx.As(new(usecase.SetNamedAreaBudget)),
+		fx.As(new(usecase.SetNamedProjectBudget)),
+		fx.As(new(usecase.StartProject)),
 		fx.As(new(usecase.ListNotedDrafts)),
 		fx.As(new(usecase.ConfirmNotedDrafts)),
 		fx.As(new(usecase.DiscardNotedDraft)),

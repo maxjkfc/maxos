@@ -2,9 +2,7 @@ package mcp
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/shopspring/decimal"
@@ -58,18 +56,10 @@ func addRecordTool[In any](s *sdk.Server, name, title, description string, note 
 		},
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, in In) (*sdk.CallToolResult, recordOutput, error) {
 		out, err := note(ctx, &reader{}, in)
-		var unreadable *unreadableError
-		if errors.As(err, &unreadable) {
-			return nil, recordOutput{}, fmt.Errorf("%w. %s: put it right and call again with the same idempotency_key and original_text", err, noDraft)
-		}
 		if err != nil {
-			return nil, recordOutput{}, explain(err, noDraft)
+			return nil, recordOutput{}, explainRecord(err)
 		}
-		result := recordOutput{Draft: toTransaction(out.Transaction), Duplicate: out.Duplicate}
-		for _, r := range out.Rates {
-			result.Rates = append(result.Rates, fmt.Sprintf("1 %s = %s TWD on %s (central bank of Taiwan)", r.Currency, r.Value, r.On.Format(time.DateOnly)))
-		}
-		return nil, result, nil
+		return nil, recordOutput{Draft: toTransaction(out.Transaction), Duplicate: out.Duplicate, Rates: rateTexts(out.Rates)}, nil
 	})
 }
 
