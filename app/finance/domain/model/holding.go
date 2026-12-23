@@ -41,6 +41,9 @@ type Holding struct {
 	// Quantity, and in no cost: another reconciliation finds it again, as when a transfer between
 	// two accounts was not recorded and each is put right by itself.
 	missing decimal.Decimal
+	// lost and lostCost are what reconciliations took of what was held, and what it cost: what is
+	// found later comes back at that cost.
+	lost, lostCost decimal.Decimal
 }
 
 // AverageCost is what one unit cost, and zero of nothing.
@@ -88,8 +91,9 @@ func (h *Holding) costOf(quantity decimal.Decimal) decimal.Decimal {
 // An opening balance comes in at the price of its day, since what was paid for it is not
 // known. A quantity that a reconciliation found or missed is an error of the record and not a
 // purchase or a sale: the average cost stays as it is, unless nothing was held, when what was
-// found comes in at the price of the day. What one missed that was not held, the next one that
-// finds something finds first.
+// found comes in at the price of the day. What one took away, the next
+// one that finds something finds first, at what it cost: so it does not matter in which order
+// two accounts are put right that a transfer was missed between.
 func HoldingsOf(postings []InvestmentPosting, v Valuer) []Holding {
 	type move struct {
 		InvestmentPosting
@@ -143,13 +147,25 @@ func HoldingsOf(postings []InvestmentPosting, v Valuer) []Holding {
 		case m.Book != BookAdjustment:
 		case m.Quantity.IsNegative():
 			taken := decimal.Min(size, decimal.Max(h.Quantity, decimal.Zero))
-			h.take(taken, h.costOf(taken))
+			cost := h.costOf(taken)
+			h.take(taken, cost)
+			h.lost, h.lostCost = h.lost.Add(taken), h.lostCost.Add(cost)
 			h.missing = h.missing.Sub(size.Sub(taken))
 			continue
 		default:
 			found := decimal.Min(size, h.missing.Neg())
 			h.missing = h.missing.Add(found)
-			if size = size.Sub(found); size.IsZero() {
+			size = size.Sub(found)
+			if back := decimal.Min(size, h.lost); back.IsPositive() {
+				cost := h.lostCost
+				if back.LessThan(h.lost) {
+					cost = cost.Mul(back).Div(h.lost)
+				}
+				h.lost, h.lostCost = h.lost.Sub(back), h.lostCost.Sub(cost)
+				h.add(back, cost)
+				size = size.Sub(back)
+			}
+			if size.IsZero() {
 				continue
 			}
 			if h.Quantity.IsPositive() {
