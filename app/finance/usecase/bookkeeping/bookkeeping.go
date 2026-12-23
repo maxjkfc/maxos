@@ -200,6 +200,10 @@ func (s *Service) GetBookkeepingContext(ctx context.Context) (usecase.Bookkeepin
 	if err != nil {
 		return usecase.BookkeepingContext{}, err
 	}
+	charges, err := s.namedCharges(ctx, dir)
+	if err != nil {
+		return usecase.BookkeepingContext{}, err
+	}
 	currencies := make(map[uuid.UUID][]string)
 	for _, b := range balances.Balances {
 		currencies[b.AccountID] = append(currencies[b.AccountID], nameOf(b.InstrumentID, dir.instruments))
@@ -214,6 +218,7 @@ func (s *Service) GetBookkeepingContext(ctx context.Context) (usecase.Bookkeepin
 		Areas:             inUse(dir.areas),
 		Parties:           inUse(dir.parties),
 		Tags:              inUse(dir.tags),
+		ChargesDue:        charges.Due,
 	}
 	slices.Sort(out.ExpenseCategories)
 	slices.Sort(out.IncomeCategories)

@@ -1,0 +1,48 @@
+{{define "charge-amount"}}{{with .}}{{template "amount" .}}{{else}}<span class="muted">每次不同</span>{{end}}{{end}}
+
+{{define "content"}}{{with .Data}}
+{{if or .Going .Ended .Due}}<section class="card hero" aria-labelledby="hero-title">
+<h2 class="card-title" id="hero-title">平均每個月</h2>
+{{range .PerMonth}}<p class="hero-figure">{{template "amount" .}}</p>
+{{else}}<p class="hero-sub">沒有還在扣、金額固定的扣款。</p>
+{{end}}<p class="hero-note muted small">還在扣的合計，好幾個月扣一次的除以月數；不同幣別不相加，金額每次不同的不算在內。</p>
+</section>
+
+<h2>到期還沒記的</h2>
+{{if .Due}}<p class="muted small">到今天為止該扣、帳本裡還找不到的。請 AI 記成草稿，或說那次沒有扣。</p>
+<div class="table-wrap">
+<table>
+<caption class="sr-only">到期還沒記的固定扣款</caption>
+<thead><tr><th scope="col">名稱</th><th scope="col" class="num">金額</th></tr></thead>
+<tbody>
+{{range .Due}}<tr><th scope="row">{{.Name}}<span class="line muted small">{{.Day}}</span>{{if .Maybe}}<span class="line muted small">有 {{.Maybe}} 筆支出可能就是它</span>{{end}}</th><td class="num">{{template "charge-amount" .Amount}}</td></tr>
+{{end}}</tbody>
+</table>
+</div>
+{{else}}<p class="empty">沒有。</p>
+{{end}}
+
+{{if .Going}}<h2>還在扣的</h2>
+{{template "charges" .Going}}
+{{end}}{{if .Ended}}<h2>已經結束的</h2>
+{{template "charges" .Ended}}
+{{end}}{{else}}<p class="empty">還沒有設定固定扣款。</p>
+{{end}}
+{{end}}{{end}}
+
+{{define "charges"}}<div class="table-wrap">
+<table class="stack" role="table">
+<caption class="sr-only">固定扣款</caption>
+<thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">名稱</th><th scope="col" role="columnheader">帳戶</th><th scope="col" role="columnheader">類別</th><th scope="col" role="columnheader">多久一次</th><th scope="col" role="columnheader">扣款日</th><th scope="col" role="columnheader" class="num">金額</th></tr></thead>
+<tbody role="rowgroup">
+{{range .}}<tr role="row">
+<th scope="row" role="rowheader">{{.Name}}</th>
+<td role="cell" data-label="帳戶">{{.Account}}</td>
+<td role="cell" data-label="類別">{{.Category}}</td>
+<td role="cell" data-label="多久一次">{{.Every}}</td>
+<td role="cell" data-label="扣款日"><span>{{if .Next}}下次 {{.Next}}{{end}}{{with .Last}}<span class="line muted small">到 {{.}} 為止</span>{{end}}</span></td>
+<td role="cell" data-label="金額" class="num">{{template "charge-amount" .Amount}}</td>
+</tr>
+{{end}}</tbody>
+</table>
+</div>{{end}}

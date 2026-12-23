@@ -71,6 +71,7 @@ func TestTheRoutes(t *testing.T) {
 		"GET /app/drafts",
 		"GET /app/investments",
 		"GET /app/networth",
+		"GET /app/recurring",
 		"GET /app/review",
 		"GET /app/rewards",
 		"GET /app/spending",
@@ -333,6 +334,7 @@ func TestPagesIssueAFixedNumberOfCalls(t *testing.T) {
 		"the spending":        "/app/spending",
 		"the spending, later": "/app/spending?month=2024-03",
 		"the rewards":         "/app/rewards",
+		"the recurring":       "/app/recurring",
 		"the net worth":       "/app/networth",
 		"the review":          "/app/review",
 		"the investments":     "/app/investments",
@@ -368,6 +370,8 @@ func TestPagesIssueAFixedNumberOfCalls(t *testing.T) {
 			f.areaBudgets.Areas = append(f.areaBudgets.Areas, usecase.AreaBudgetStatus{AreaID: seqID(6000 + i)})
 			f.projectBudgets.Projects = append(f.projectBudgets.Projects, usecase.ProjectBudgetStatus{ProjectID: seqID(7000 + i)})
 			f.spent.TopLevel = append(f.spent.TopLevel, usecase.TopLevelSpending{CategoryID: seqID(8000 + i), Total: dec("1"), Own: dec("1")})
+			f.recurring.Charges = append(f.recurring.Charges, usecase.RecurringCharge{ID: seqID(9000 + i), AccountID: card, InstrumentID: twd, EveryMonths: 1})
+			f.recurring.Due = append(f.recurring.Due, usecase.DueCharge{ChargeID: seqID(9000 + i), DueOn: month})
 			f.accounts = append(f.accounts, usecase.Account{ID: seqID(2000 + i), Name: fmt.Sprintf("帳戶 %d", i), Kind: "bank"})
 		}
 		f.drafts.Count = n

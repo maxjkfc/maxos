@@ -37,6 +37,11 @@ type Deps struct {
 	GetLastReconciled usecase.GetLastReconciled
 	SetPostingDate    usecase.SetPostingDate
 
+	SaveRecurringCharge   usecase.SaveRecurringCharge
+	StopRecurringCharge   usecase.StopRecurringCharge
+	GetRecurringCharges   usecase.GetRecurringCharges
+	SettleRecurringCharge usecase.SettleRecurringCharge
+
 	GetAreaBudgets      usecase.GetAreaBudgets
 	GetProjectBudgets   usecase.GetProjectBudgets
 	SetAreaBudget       usecase.SetAreaBudget
@@ -78,6 +83,11 @@ func Module() fx.Option {
 		fx.As(new(usecase.NoteReconciliation)),
 		fx.As(new(usecase.CompareStatement)),
 		fx.As(new(usecase.SetPostingDates)),
+		fx.As(new(usecase.SetNamedCharge)),
+		fx.As(new(usecase.StopNamedCharge)),
+		fx.As(new(usecase.GetNamedCharges)),
+		fx.As(new(usecase.RecordCharge)),
+		fx.As(new(usecase.SettleNamedCharge)),
 		fx.As(new(usecase.GetNamedBalances)),
 		fx.As(new(usecase.GetNamedDealings)),
 		fx.As(new(usecase.GetNamedBudgets)),

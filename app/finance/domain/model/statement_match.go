@@ -93,3 +93,8 @@ func pairInOrder(lines, entries []Movement, ls, es []int, days int, matched []in
 func DaysApart(a, b time.Time) int {
 	return int(DateOf(a).Sub(DateOf(b)).Abs() / (24 * time.Hour))
 }
+
+// AboutEqual reports whether two amounts have the same sign and are at most a tenth apart.
+func AboutEqual(a, b decimal.Decimal) bool {
+	return a.Sign() == b.Sign() && a.Sub(b).Abs().Mul(decimal.NewFromInt(10)).LessThanOrEqual(decimal.Max(a.Abs(), b.Abs()))
+}

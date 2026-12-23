@@ -143,7 +143,7 @@ func wantSameSchema(t *testing.T, name string, got, want []string) {
 // latestVersion is the version of the newest migration, which the test database is
 // at. The tests of an older migration begin at its version, by rolling the newer
 // ones back, which an empty database lets them do.
-const latestVersion = 10
+const latestVersion = 11
 
 // atVersion returns a database that has the migrations up to the version applied:
 // the template has them all, so the newer ones are rolled back.
@@ -995,4 +995,32 @@ func TestMigration0010GoesDownUnlessAReconciliationIsKept(t *testing.T) {
 		t.Fatalf("up to 0010 again: %v", err)
 	}
 	wantSameSchema(t, "the schema after up again", schema(t, pool), atTen)
+}
+
+func TestMigration0011GoesDownUnlessAChargeIsKept(t *testing.T) {
+	ctx := context.Background()
+	pool, provider := atVersion(t, 11)
+	seedLedger(t, pool, "expense",
+		posting{book: "account", account: "cash", quantity: "-120"},
+		posting{book: "expense", category: "food", quantity: "120", baseAmount: "120"},
+	)
+	atEleven := schema(t, pool)
+	if _, err := pool.Exec(ctx, `INSERT INTO fin_recurring_charge (id, name, account_id, instrument_id, category_id, amount, every_months, starts_on)
+		SELECT gen_random_uuid(), 'rent', a.account_id, a.instrument_id, e.category_id, 120, 1, '2026-11-14'
+		FROM fin_posting a, fin_posting e WHERE a.book = 'account' AND e.book = 'expense'`); err != nil {
+		t.Fatalf("keep a charge: %v", err)
+	}
+	if _, err := provider.Down(ctx); err == nil {
+		t.Fatal("Down succeeded and dropped a recurring charge")
+	}
+	if _, err := pool.Exec(ctx, `DELETE FROM fin_recurring_charge`); err != nil {
+		t.Fatalf("clear it, which the refusal has to have left: %v", err)
+	}
+	if _, err := provider.Down(ctx); err != nil {
+		t.Fatalf("Down with none: %v", err)
+	}
+	if _, err := provider.UpTo(ctx, 11); err != nil {
+		t.Fatalf("up to 0011 again: %v", err)
+	}
+	wantSameSchema(t, "the schema after up again", schema(t, pool), atEleven)
 }

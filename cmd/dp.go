@@ -32,6 +32,7 @@ import (
 	financerate "github.com/maxjkfc/maxos/app/finance/usecase/port/out/rate"
 	financerepo "github.com/maxjkfc/maxos/app/finance/usecase/port/out/repo"
 	financetx "github.com/maxjkfc/maxos/app/finance/usecase/port/out/tx"
+	financerecurring "github.com/maxjkfc/maxos/app/finance/usecase/recurring"
 	financereview "github.com/maxjkfc/maxos/app/finance/usecase/review"
 	importerfile "github.com/maxjkfc/maxos/app/importer/adapter/out/file"
 	"github.com/maxjkfc/maxos/app/importer/usecase/moze"
@@ -153,6 +154,7 @@ func FinanceModule() fx.Option {
 			fx.Annotate(financepg.NewCategoryRepo, fx.As(new(financerepo.CategoryRepo))),
 			fx.Annotate(financepg.NewTransactionRepo, fx.As(new(financerepo.TransactionRepo))),
 			fx.Annotate(financepg.NewBudgetRepo, fx.As(new(financerepo.BudgetRepo))),
+			fx.Annotate(financepg.NewRecurringRepo, fx.As(new(financerepo.RecurringRepo))),
 			fx.Annotate(postgres.NewDB, fx.As(new(financetx.Transactor))),
 		),
 		financeinstrument.Module(),
@@ -163,6 +165,7 @@ func FinanceModule() fx.Option {
 		financebudget.Module(),
 		financenetworth.Module(),
 		financereview.Module(),
+		financerecurring.Module(),
 	)
 }
 
@@ -211,6 +214,12 @@ type bookkeepingPorts struct {
 	Compare      financeusecase.CompareStatement
 	PostingDates financeusecase.SetPostingDates
 
+	SetCharge    financeusecase.SetNamedCharge
+	StopCharge   financeusecase.StopNamedCharge
+	Charges      financeusecase.GetNamedCharges
+	RecordCharge financeusecase.RecordCharge
+	SettleCharge financeusecase.SettleNamedCharge
+
 	Clock financeclock.Clock
 }
 
@@ -222,6 +231,7 @@ func newBookkeepingRegistrar(p bookkeepingPorts) mcpserver.Registrar {
 		Budgets: p.Budgets, AreaBudget: p.AreaBudget, ProjectBudget: p.ProjectBudget, Project: p.Project,
 		Trade: p.Trade, Instrument: p.Instrument, NetWorth: p.NetWorth, Investments: p.Investments, Review: p.Review, Now: p.Clock.Now,
 		Compare: p.Compare, PostingDates: p.PostingDates,
+		SetCharge: p.SetCharge, StopCharge: p.StopCharge, Charges: p.Charges, RecordCharge: p.RecordCharge, SettleCharge: p.SettleCharge,
 	})
 }
 

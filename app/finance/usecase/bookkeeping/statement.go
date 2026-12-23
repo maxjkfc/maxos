@@ -400,21 +400,16 @@ func maybe(bought, billed model.Movement, m moved, here, inBase bool) bool {
 	case m.matched, !dated:
 		return false
 	case bought.InstrumentID != m.instrument:
-		return inBase && about(bought.Quantity, m.base)
-	case !slices.Contains(m.onLine, true) && about(bought.Quantity, m.total):
+		return inBase && model.AboutEqual(bought.Quantity, m.base)
+	case !slices.Contains(m.onLine, true) && model.AboutEqual(bought.Quantity, m.total):
 		return true
 	}
 	for i, q := range m.parts {
-		if !m.onLine[i] && about(bought.Quantity, q) {
+		if !m.onLine[i] && model.AboutEqual(bought.Quantity, q) {
 			return true
 		}
 	}
 	return false
-}
-
-// about reports whether two amounts have the same sign and are at most a tenth apart.
-func about(a, b decimal.Decimal) bool {
-	return a.Sign() == b.Sign() && a.Sub(b).Abs().Mul(decimal.NewFromInt(10)).LessThanOrEqual(decimal.Max(a.Abs(), b.Abs()))
 }
 
 // totals adds up the lines, by currency.

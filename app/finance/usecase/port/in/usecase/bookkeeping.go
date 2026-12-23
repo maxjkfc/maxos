@@ -368,6 +368,8 @@ type BookkeepingContext struct {
 	Projects         []BookkeepingProject
 	Parties          []string
 	Tags             []string
+	// ChargesDue are the recurring charges that are due; see GetRecurringCharges.
+	ChargesDue []NamedDue
 }
 
 // BookkeepingAccount is an account and the currencies it has been used with.
