@@ -32,6 +32,7 @@ import (
 	financerate "github.com/maxjkfc/maxos/app/finance/usecase/port/out/rate"
 	financerepo "github.com/maxjkfc/maxos/app/finance/usecase/port/out/repo"
 	financetx "github.com/maxjkfc/maxos/app/finance/usecase/port/out/tx"
+	financereview "github.com/maxjkfc/maxos/app/finance/usecase/review"
 	importerfile "github.com/maxjkfc/maxos/app/importer/adapter/out/file"
 	"github.com/maxjkfc/maxos/app/importer/usecase/moze"
 	importermapping "github.com/maxjkfc/maxos/app/importer/usecase/port/out/mapping"
@@ -161,6 +162,7 @@ func FinanceModule() fx.Option {
 		financeledger.Module(),
 		financebudget.Module(),
 		financenetworth.Module(),
+		financereview.Module(),
 	)
 }
 
@@ -199,6 +201,13 @@ type bookkeepingPorts struct {
 	AreaBudget    financeusecase.SetNamedAreaBudget
 	ProjectBudget financeusecase.SetNamedProjectBudget
 	Project       financeusecase.StartProject
+
+	Trade       financeusecase.NoteTrade
+	Instrument  financeusecase.AddInstrument
+	NetWorth    financeusecase.GetNetWorth
+	Investments financeusecase.GetInvestments
+	Review      financeusecase.GetMonthlyReview
+	Clock       financeclock.Clock
 }
 
 func newBookkeepingRegistrar(p bookkeepingPorts) mcpserver.Registrar {
@@ -207,6 +216,7 @@ func newBookkeepingRegistrar(p bookkeepingPorts) mcpserver.Registrar {
 		Dealing: p.Dealing, Reward: p.Reward, Drafts: p.Drafts, Confirm: p.Confirm, Discard: p.Discard,
 		Find: p.Find, Void: p.Void, Reconcile: p.Reconcile, Balances: p.Balances, Dealings: p.Dealings,
 		Budgets: p.Budgets, AreaBudget: p.AreaBudget, ProjectBudget: p.ProjectBudget, Project: p.Project,
+		Trade: p.Trade, Instrument: p.Instrument, NetWorth: p.NetWorth, Investments: p.Investments, Review: p.Review, Now: p.Clock.Now,
 	})
 }
 

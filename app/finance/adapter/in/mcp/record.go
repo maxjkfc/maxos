@@ -229,7 +229,7 @@ type exchangeInput struct {
 
 func addRecordExchangeTool(s *sdk.Server, caller mcpserver.Caller, uc usecase.NoteExchange) {
 	addRecordTool(s, "record_exchange", "Record exchange draft",
-		"Record one currency changed into another, such as TWD into JPY or USDT. Buying or selling what is not a currency, such as BTC or a stock, cannot be recorded with these tools: tell the owner.",
+		"Record one currency changed into another, such as TWD into JPY or USDT. Buying or selling what is not a currency, such as BTC or a stock, is record_trade.",
 		func(ctx context.Context, r *reader, in exchangeInput) (usecase.NoteOutput, error) {
 			n := usecase.NoteExchangeInput{
 				FromAccount: in.FromAccount, FromCurrency: in.FromCurrency, FromAmount: r.amount("from_amount", in.FromAmount),

@@ -382,3 +382,40 @@ type BookkeepingProject struct {
 	ActiveToday          bool
 	ActiveFrom, ActiveTo *time.Time
 }
+
+// NoteTrade notes something that is not a currency bought or sold for one.
+type NoteTrade interface {
+	NoteTrade(ctx context.Context, in NoteTradeInput) (NoteOutput, error)
+}
+
+// NoteTradeInput is a trade to note; see RecordTradeInput. Account holds the instrument, and
+// is CashAccount as well when it is empty.
+type NoteTradeInput struct {
+	NoteDetails
+	Direction   string
+	Instrument  string
+	Quantity    decimal.Decimal
+	Account     string
+	CashAccount string
+	Currency    string
+	Amount      decimal.Decimal
+	Fees        []NoteFee
+}
+
+// AddInstrument adds an instrument that is not a currency, so that it can be traded. When there
+// is one with the code already it is returned as it is, and nothing is added.
+type AddInstrument interface {
+	AddInstrument(ctx context.Context, in AddInstrumentInput) (AddInstrumentOutput, error)
+}
+
+// AddInstrumentInput is the instrument. Kind is "crypto", "stock" or "fund"; the places of its
+// quantities are eight for the first and four for the others.
+type AddInstrumentInput struct {
+	Code, Name, Kind string
+}
+
+// AddInstrumentOutput is the instrument, and whether it was added now.
+type AddInstrumentOutput struct {
+	Code, Name, Kind string
+	Added            bool
+}

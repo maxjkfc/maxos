@@ -137,7 +137,7 @@ func TestNetWorthIsExplainedByWhereItCameFromThroughTheRealUseCases(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !out.Total.Equal(dec("299290")) || len(out.Months) != 1 || out.Months[0].Change != nil || !slices.Equal(out.Months[0].Missing, []uuid.UUID{btc.ID}) || out.Lines[2].Value != nil {
+	if !out.Total.Equal(dec("299290")) || len(out.Months) != 1 || out.Months[0].Change != nil || !slices.Equal(out.Months[0].Missing, []string{"BTC"}) || out.Lines[2].Value != nil {
 		t.Errorf("without a price: %+v", out)
 	}
 	// A price of two weeks ago is one, and an older one is not.

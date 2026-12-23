@@ -99,13 +99,40 @@ func WorthOn(flows []Flow, day time.Time, v Valuer) Worth {
 	return w
 }
 
+// Earnings are what was earned and spent. Income and Rewards add to the net worth, and Expense,
+// which is positive, takes away: their base amounts, what was missed and found by a
+// reconciliation included.
+type Earnings struct {
+	Income, Rewards, Expense decimal.Decimal
+}
+
+// Saved is what is left of what was earned.
+func (e Earnings) Saved() decimal.Decimal { return e.Income.Add(e.Rewards).Sub(e.Expense) }
+
+// EarningsBetween adds up the flows of the days after from, up to and including to.
+func EarningsBetween(flows []Flow, from, to time.Time) Earnings {
+	var e Earnings
+	for _, f := range flows {
+		if !f.Day.After(from) || f.Day.After(to) {
+			continue
+		}
+		switch f.Book {
+		case BookIncome:
+			e.Income = e.Income.Sub(f.Base)
+		case BookReward:
+			e.Rewards = e.Rewards.Sub(f.Base)
+		case BookExpense:
+			e.Expense = e.Expense.Add(f.Base)
+		}
+	}
+	return e
+}
+
 // WorthChange is why the net worth of one day is not that of an earlier one. The parts add
 // up to Total.
 type WorthChange struct {
 	Total decimal.Decimal
-	// Income and Rewards add, and Expense, which is positive, takes away: their base amounts,
-	// what was missed and found by a reconciliation included.
-	Income, Rewards, Expense decimal.Decimal
+	Earnings
 	// Investment is what the instruments that are no currency gained in value or were sold
 	// for, over what was paid for them.
 	Investment decimal.Decimal
@@ -131,6 +158,7 @@ func ChangeBetween(flows []Flow, from, to Worth, v Valuer) (c WorthChange, ok bo
 		return WorthChange{}, false
 	}
 	var intoCurrencies, intoInvestments decimal.Decimal
+	c.Earnings = EarningsBetween(flows, from.Day, to.Day)
 	for _, f := range flows {
 		if !f.Day.After(from.Day) || f.Day.After(to.Day) {
 			continue
@@ -140,14 +168,7 @@ func ChangeBetween(flows []Flow, from, to Worth, v Valuer) (c WorthChange, ok bo
 			into = &intoCurrencies
 		}
 		switch f.Book {
-		case BookIncome:
-			c.Income = c.Income.Sub(f.Base)
-			*into = into.Sub(f.Base)
-		case BookReward:
-			c.Rewards = c.Rewards.Sub(f.Base)
-			*into = into.Sub(f.Base)
-		case BookExpense:
-			c.Expense = c.Expense.Add(f.Base)
+		case BookIncome, BookReward, BookExpense:
 			*into = into.Sub(f.Base)
 		case BookOpening, BookAdjustment:
 			value, priced := v.Value(f.InstrumentID, f.Quantity.Neg(), f.Day)

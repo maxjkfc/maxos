@@ -41,6 +41,14 @@ type Ports struct {
 	AreaBudget    usecase.SetNamedAreaBudget
 	ProjectBudget usecase.SetNamedProjectBudget
 	Project       usecase.StartProject
+
+	Trade       usecase.NoteTrade
+	Instrument  usecase.AddInstrument
+	NetWorth    usecase.GetNetWorth
+	Investments usecase.GetInvestments
+	Review      usecase.GetMonthlyReview
+	// Now is the time in the timezone of the owner.
+	Now func() time.Time
 }
 
 // NewRegistrar returns the registrar that adds the bookkeeping tools to an MCP server.
@@ -65,6 +73,11 @@ func NewRegistrar(p Ports) mcpserver.Registrar {
 		addAreaBudgetTool(s, p.AreaBudget)
 		addProjectBudgetTool(s, p.ProjectBudget)
 		addProjectTool(s, p.Project)
+		addRecordTradeTool(s, caller, p.Trade)
+		addInstrumentTool(s, p.Instrument)
+		addNetWorthTool(s, p.NetWorth)
+		addInvestmentsTool(s, p.Investments)
+		addReviewTool(s, p.Review, p.Now)
 	}
 }
 
@@ -186,7 +199,8 @@ var refusals = []error{
 	model.ErrNotConfirmed, model.ErrInvalidKind, model.ErrInvalidStatus, model.ErrDateRangeReversed,
 	model.ErrBaseAmountNotAllowed, model.ErrBudgetAmountNegative, model.ErrDuplicateAllocation,
 	model.ErrParentAndChildAllocated, model.ErrAllocationsExceedBudget, model.ErrDateRangeRequired,
-	usecase.ErrPeriodReversed, usecase.ErrOutsidePeriod,
+	usecase.ErrPeriodReversed, usecase.ErrOutsidePeriod, usecase.ErrNotAnInvestment, model.ErrIsCurrency,
+	model.ErrInvalidTradeDirection, model.ErrNetWorthMonths, model.ErrCodeEmpty, model.ErrCodeHasSpace, model.ErrNameEmpty,
 }
 
 const (
