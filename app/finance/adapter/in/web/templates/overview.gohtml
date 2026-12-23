@@ -99,7 +99,7 @@
 <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">帳戶</th><th scope="col" role="columnheader" class="num">餘額{{if $preview}}（預覽）{{end}}</th></tr></thead>
 <tbody role="rowgroup">
 {{range .Accounts}}<tr role="row">
-<th scope="row" role="rowheader"><a href="{{.Href}}">{{.Name}}</a>{{if .Archived}} <span class="badge">已封存</span>{{end}}{{if .Institution}}<span class="line muted small">{{.Institution}}</span>{{end}}</th>
+<th scope="row" role="rowheader"><a href="{{.Href}}">{{.Name}}</a>{{if .Archived}} <span class="badge">已封存</span>{{end}}{{if .Institution}}<span class="line muted small">{{.Institution}}</span>{{end}}<span class="line muted small">{{with .Reconciled}}上次對帳 {{.}}{{else}}還沒對過帳{{end}}</span></th>
 <td role="cell" class="num">{{template "balance-lines" .Lines}}</td>
 </tr>
 {{end}}</tbody>

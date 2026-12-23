@@ -34,6 +34,7 @@ type Ports struct {
 
 	GetPreviewBalances    usecase.GetPreviewBalances
 	GetDealings           usecase.GetDealings
+	GetLastReconciled     usecase.GetLastReconciled
 	ListTransactions      usecase.ListTransactions
 	GetTransaction        usecase.GetTransaction
 	GetInstalmentPlan     usecase.GetInstalmentPlan

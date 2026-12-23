@@ -678,3 +678,37 @@ func (r *TransactionRepo) InvestmentPostings(ctx context.Context, day time.Time)
 	}
 	return postings, nil
 }
+
+// InsertMatchedBalance stores a reconciliation that had no difference.
+func (r *TransactionRepo) InsertMatchedBalance(ctx context.Context, m model.MatchedBalance) error {
+	return r.q.InsertMatchedBalance(ctx, dbgen.InsertMatchedBalanceParams{
+		IdempotencyKey: m.IdempotencyKey, AccountID: m.AccountID, InstrumentID: m.InstrumentID, ObservedOn: m.ObservedOn, Quantity: m.Quantity,
+	})
+}
+
+// GetMatchedBalance returns the one stored under the key, or model.ErrNotFound.
+func (r *TransactionRepo) GetMatchedBalance(ctx context.Context, key string) (model.MatchedBalance, error) {
+	row, err := r.q.GetMatchedBalance(ctx, key)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return model.MatchedBalance{}, model.ErrNotFound
+	}
+	if err != nil {
+		return model.MatchedBalance{}, err
+	}
+	return model.MatchedBalance{
+		IdempotencyKey: row.IdempotencyKey, AccountID: row.AccountID, InstrumentID: row.InstrumentID, ObservedOn: row.ObservedOn, Quantity: row.Quantity,
+	}, nil
+}
+
+// LastReconciled reads the last day of each account and instrument.
+func (r *TransactionRepo) LastReconciled(ctx context.Context, day time.Time) ([]model.ReconciledOn, error) {
+	rows, err := r.q.ListLastReconciled(ctx, day)
+	if err != nil {
+		return nil, err
+	}
+	days := make([]model.ReconciledOn, len(rows))
+	for i, row := range rows {
+		days[i] = model.ReconciledOn{AccountID: row.AccountID, InstrumentID: row.InstrumentID, Day: row.ObservedOn}
+	}
+	return days, nil
+}

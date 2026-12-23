@@ -77,6 +77,9 @@ type NamedBalance struct {
 	Instrument         string
 	Quantity           decimal.Decimal
 	UnbilledInstalment decimal.Decimal
+	// LastReconciled is the last day up to today that it was compared with what is really there,
+	// and nil when it never was.
+	LastReconciled *time.Time
 }
 
 // GetNamedDealings is GetDealings by names.

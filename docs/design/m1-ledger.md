@@ -216,7 +216,7 @@ port/in：標的、機構、帳戶、類別的建立、封存、列出、查詢�
   - 有草稿在該帳戶、該標的上有分錄、日期在該天或之前時拒絕，回 `*PendingDraftsError`（`errors.Is` 為 `ErrPendingDrafts`，帶草稿的張數，一張草稿只算一次；`TransactionRepo.PendingDrafts`）：記錄的餘額要等它們確認或捨棄才知道。這也擋下上一次對帳的草稿還在時又對帳一次，否則差額會記兩次。
   - **同一個帳戶的對帳一次只做一個。** 資料庫交易的第一個語句鎖住帳戶列（`AccountRepo.Lock`：`SELECT id FROM fin_account WHERE id = $1 FOR NO KEY UPDATE`，交易結束才放），之後才查鍵、數草稿、讀餘額。後來的對帳在鎖上等，等到前一個提交（或回滾）才往下讀，讀到的就是前一個寫的草稿，所以被 `*PendingDraftsError` 擋下。沒有鎖的話，同時進來、鍵各不相同的對帳在 `READ COMMITTED` 下讀到同一個餘額與同一個「沒有草稿」，每一個都記一筆差額（併發測試在沒有鎖時寫出 4 張草稿，確認後餘額是 1920，不是 1980）。這個做法靠交易是 `READ COMMITTED`：鎖之後的每個語句都看得到前一個對帳提交的內容；`REPEATABLE READ` 的快照在第一個語句（也就是鎖）就定了，鎖之後讀到的仍是舊的資料，擋不住重複。用 `FOR NO KEY UPDATE`，不用 `FOR UPDATE`：記到這個帳戶的分錄，外鍵取的是 `FOR KEY SHARE`，與前者不衝突，所以對帳不會擋住別的交易記帳（有測試）。鎖的是帳戶，不分標的：比檢查需要的粗，但同一個帳戶同時對兩個標的對帳不值得做得更細。
   - **鎖在查冪等鍵之前，不在之後。** 與還在跑的那一次同鍵的重送，先查鍵的話查不到（前一次還沒提交），接著等鎖，等到時前一次的草稿已經在了，重送就被它擋下（`*PendingDraftsError`），而不是拿到那一次的結果。先鎖，重送等到前一次提交之後才查鍵，查到就回傳那一次的草稿（`Duplicate`）（併發測試涵蓋）。帳戶不存在時鎖不算失敗（略過 `ErrNotFound`）：用過的鍵不管它寫的是哪個帳戶都先被回答，帳戶在後面驗證請求時才檢查。
-  - 差額為 0：不寫任何交易，`Transaction` 為空。**M1b 不存「差額為 0 的對帳」這種紀錄**；要保留對帳的日期與結果，等需要時再加。
+  - 差額為 0：不寫任何交易，`Transaction` 為空，只在 `fin_matched_balance` 留下那天對過而且相符（`0010`，見 `m3-mcp-tools.md` 的「對帳、預算與專案」）。
   - 幣別：差額記成「未記錄」類別的支出（比記錄少）或收入（比記錄多）。外幣必須給 `DifferenceBaseAmount`（正數，不論差額的正負）；沒給回 `*DifferenceBaseAmountRequiredError`（`errors.Is` 為 `ErrBaseAmountRequired`），帶著差額與標的代碼，呼叫端算出本位幣金額後帶著再呼叫一次。本位幣可以不給，給了必須等於差額的絕對值。
   - 非幣別標的：用 `adjustment` 只修正數量；給了 `DifferenceBaseAmount` 回 `ErrBaseAmountNotAllowed`。
   - `ActualBalance` 可以是負的（欠款的帳戶），小數位數不超過標的的 `decimals`。結果與其他交易一樣是草稿，確認後帳戶的餘額就是 `ActualBalance`（有測試）。

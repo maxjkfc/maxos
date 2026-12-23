@@ -56,7 +56,7 @@ func (s *Service) NoteReconciliation(ctx context.Context, in usecase.NoteReconci
 				found, err = s.d.Reconcile.Reconcile(ctx, request)
 			}
 			if err != nil || found.Transaction == nil {
-				return usecase.RecordOutput{}, err
+				return usecase.RecordOutput{Duplicate: found.Duplicate}, err
 			}
 			return usecase.RecordOutput{Transaction: *found.Transaction, Duplicate: found.Duplicate}, nil
 		}, nil
@@ -97,11 +97,20 @@ func (s *Service) GetNamedBalances(ctx context.Context, in usecase.GetNamedBalan
 	if err != nil {
 		return usecase.GetNamedBalancesOutput{}, err
 	}
+	reconciled, err := s.d.GetLastReconciled.GetLastReconciled(ctx)
+	if err != nil {
+		return usecase.GetNamedBalancesOutput{}, err
+	}
 	out := usecase.GetNamedBalancesOutput{AsOf: day, Balances: make([]usecase.NamedBalance, len(balances.Balances))}
 	for i, b := range balances.Balances {
 		out.Balances[i] = usecase.NamedBalance{
 			Account: nameOf(b.AccountID, dir.accounts), Instrument: nameOf(b.InstrumentID, dir.instruments),
 			Quantity: b.Quantity, UnbilledInstalment: b.UnbilledInstalment,
+		}
+		for _, r := range reconciled {
+			if r.AccountID == b.AccountID && r.InstrumentID == b.InstrumentID {
+				out.Balances[i].LastReconciled = &r.Day
+			}
 		}
 	}
 	return out, nil

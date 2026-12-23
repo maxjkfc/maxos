@@ -104,6 +104,24 @@ func (q *Queries) DeleteTransaction(ctx context.Context, id uuid.UUID) (int64, e
 	return count, err
 }
 
+const getMatchedBalance = `-- name: GetMatchedBalance :one
+SELECT idempotency_key, account_id, instrument_id, observed_on, quantity, created_at FROM fin_matched_balance WHERE idempotency_key = $1
+`
+
+func (q *Queries) GetMatchedBalance(ctx context.Context, idempotencyKey string) (FinMatchedBalance, error) {
+	row := q.db.QueryRow(ctx, getMatchedBalance, idempotencyKey)
+	var i FinMatchedBalance
+	err := row.Scan(
+		&i.IdempotencyKey,
+		&i.AccountID,
+		&i.InstrumentID,
+		&i.ObservedOn,
+		&i.Quantity,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const getTransaction = `-- name: GetTransaction :one
 SELECT id, kind, status, occurred_on, occurred_at, description, merchant, project_id, area_id, idempotency_key, created_at, confirmed_at, voided_at, plan_id, plan_seq, posted_on, inbox_item_id FROM fin_transaction WHERE id = $1
 `
@@ -234,6 +252,30 @@ func (q *Queries) GetTransactionsByIDs(ctx context.Context, ids []uuid.UUID) ([]
 		return nil, err
 	}
 	return items, nil
+}
+
+const insertMatchedBalance = `-- name: InsertMatchedBalance :exec
+INSERT INTO fin_matched_balance (idempotency_key, account_id, instrument_id, observed_on, quantity)
+VALUES ($1, $2, $3, $4, $5)
+`
+
+type InsertMatchedBalanceParams struct {
+	IdempotencyKey string
+	AccountID      uuid.UUID
+	InstrumentID   uuid.UUID
+	ObservedOn     time.Time
+	Quantity       decimal.Decimal
+}
+
+func (q *Queries) InsertMatchedBalance(ctx context.Context, arg InsertMatchedBalanceParams) error {
+	_, err := q.db.Exec(ctx, insertMatchedBalance,
+		arg.IdempotencyKey,
+		arg.AccountID,
+		arg.InstrumentID,
+		arg.ObservedOn,
+		arg.Quantity,
+	)
+	return err
 }
 
 const insertPosting = `-- name: InsertPosting :exec
@@ -718,6 +760,49 @@ func (q *Queries) ListInvestmentPostings(ctx context.Context, day time.Time) ([]
 			&i.Quantity,
 			&i.BaseAmount,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listLastReconciled = `-- name: ListLastReconciled :many
+SELECT account_id::uuid AS account_id, instrument_id::uuid AS instrument_id, max(observed_on)::date AS observed_on
+FROM (
+    SELECT p.account_id, p.instrument_id, t.occurred_on AS observed_on
+    FROM fin_transaction t
+    JOIN fin_posting p ON p.transaction_id = t.id AND p.book = 'account'
+    WHERE t.status = 'confirmed' AND t.kind = 'reconciliation'
+    UNION ALL
+    SELECT account_id, instrument_id, observed_on FROM fin_matched_balance
+) AS reconciled
+WHERE observed_on <= $1
+GROUP BY account_id, instrument_id
+`
+
+type ListLastReconciledRow struct {
+	AccountID    uuid.UUID
+	InstrumentID uuid.UUID
+	ObservedOn   time.Time
+}
+
+// The last day each account was reconciled in each instrument, of the days up to and including
+// the day: by a confirmed reconciliation, which made up for a difference, or by a balance that
+// had none.
+func (q *Queries) ListLastReconciled(ctx context.Context, day time.Time) ([]ListLastReconciledRow, error) {
+	rows, err := q.db.Query(ctx, listLastReconciled, day)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListLastReconciledRow
+	for rows.Next() {
+		var i ListLastReconciledRow
+		if err := rows.Scan(&i.AccountID, &i.InstrumentID, &i.ObservedOn); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

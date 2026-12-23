@@ -73,6 +73,15 @@ func (s *Service) note(
 	if !errors.Is(err, model.ErrNotFound) {
 		return usecase.NoteOutput{}, fmt.Errorf("look up the idempotency key: %w", err)
 	}
+	if kind != model.KindReconciliation {
+		// A reconciliation that came to nothing has the key too, and no transaction.
+		switch _, err := s.d.Transactions.GetMatchedBalance(ctx, key); {
+		case err == nil:
+			return usecase.NoteOutput{}, fmt.Errorf("%w: a reconciliation that had no difference", model.ErrKindDiffers)
+		case !errors.Is(err, model.ErrNotFound):
+			return usecase.NoteOutput{}, fmt.Errorf("look up the balance of the idempotency key: %w", err)
+		}
+	}
 	if d.Unreadable != nil {
 		return usecase.NoteOutput{}, d.Unreadable
 	}
@@ -100,10 +109,11 @@ func (s *Service) note(
 	if err != nil {
 		return usecase.NoteOutput{}, err
 	}
-	if out.Duplicate {
+	// A reconciliation can have come to nothing the first time too.
+	if out.Duplicate && out.Transaction.ID != uuid.Nil {
 		return duplicate(dir, kind, out.Transaction)
 	}
-	return usecase.NoteOutput{Transaction: dir.named(out.Transaction), Rates: conv.used}, nil
+	return usecase.NoteOutput{Transaction: dir.named(out.Transaction), Duplicate: out.Duplicate, Rates: conv.used}, nil
 }
 
 // duplicate answers a key with what it recorded, when that is what is asked for now.

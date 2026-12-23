@@ -48,6 +48,7 @@ func New(
 // ConfirmTransactions, DiscardDraft, VoidTransaction, RescheduleInstalment,
 // SetPostingDate, GetTransaction, ListTransactions, GetInstalmentPlan,
 // ListInstalmentPlans, GetBalances, GetPreviewBalances, GetDealings, GetRewards,
+// GetLastReconciled,
 // GetDraftSummary, GetCardStatement
 // and ListCardStatements, all backed by one Service. It needs a tx.Transactor, a
 // repo.TransactionRepo, a repo.AccountRepo, a repo.InstrumentRepo, a
@@ -78,6 +79,7 @@ func Module() fx.Option {
 		fx.As(new(usecase.GetPreviewBalances)),
 		fx.As(new(usecase.GetDealings)),
 		fx.As(new(usecase.GetRewards)),
+		fx.As(new(usecase.GetLastReconciled)),
 		fx.As(new(usecase.GetDraftSummary)),
 		fx.As(new(usecase.SetPostingDate)),
 		fx.As(new(usecase.GetCardStatement)),

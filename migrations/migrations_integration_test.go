@@ -143,7 +143,7 @@ func wantSameSchema(t *testing.T, name string, got, want []string) {
 // latestVersion is the version of the newest migration, which the test database is
 // at. The tests of an older migration begin at its version, by rolling the newer
 // ones back, which an empty database lets them do.
-const latestVersion = 9
+const latestVersion = 10
 
 // atVersion returns a database that has the migrations up to the version applied:
 // the template has them all, so the newer ones are rolled back.
@@ -968,4 +968,31 @@ func TestMigration0008GoesDownOverWhatTheEarlierMigrationsHold(t *testing.T) {
 	if accounts != 2 || transactions != 1 {
 		t.Errorf("%d accounts and %d transactions left, want them kept: 2 and 1", accounts, transactions)
 	}
+}
+
+func TestMigration0010GoesDownUnlessAReconciliationIsKept(t *testing.T) {
+	ctx := context.Background()
+	pool, provider := atVersion(t, 10)
+	seedLedger(t, pool, "expense",
+		posting{book: "account", account: "cash", quantity: "-120"},
+		posting{book: "expense", category: "food", quantity: "120", baseAmount: "120"},
+	)
+	atTen := schema(t, pool)
+	if _, err := pool.Exec(ctx, `INSERT INTO fin_matched_balance (idempotency_key, account_id, instrument_id, observed_on, quantity)
+		SELECT 'a-key-of-it', account_id, instrument_id, '2026-11-14', -120 FROM fin_posting WHERE book = 'account'`); err != nil {
+		t.Fatalf("keep a reconciliation: %v", err)
+	}
+	if _, err := provider.Down(ctx); err == nil {
+		t.Fatal("Down succeeded and dropped a reconciliation")
+	}
+	if _, err := pool.Exec(ctx, `DELETE FROM fin_matched_balance`); err != nil {
+		t.Fatalf("clear it, which the refusal has to have left: %v", err)
+	}
+	if _, err := provider.Down(ctx); err != nil {
+		t.Fatalf("Down with none: %v", err)
+	}
+	if _, err := provider.UpTo(ctx, 10); err != nil {
+		t.Fatalf("up to 0010 again: %v", err)
+	}
+	wantSameSchema(t, "the schema after up again", schema(t, pool), atTen)
 }

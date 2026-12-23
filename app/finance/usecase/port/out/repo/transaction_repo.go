@@ -220,6 +220,14 @@ type TransactionRepo interface {
 	// including the day that say where an instrument that is not a currency came from or
 	// went to, and what it was traded for, oldest first.
 	InvestmentPostings(ctx context.Context, day time.Time) ([]model.InvestmentPosting, error)
+	// InsertMatchedBalance stores a reconciliation that had no difference, and
+	// GetMatchedBalance returns the one stored under the key, or model.ErrNotFound.
+	InsertMatchedBalance(ctx context.Context, m model.MatchedBalance) error
+	GetMatchedBalance(ctx context.Context, key string) (model.MatchedBalance, error)
+	// LastReconciled returns the last day, up to and including the day, that each account was
+	// reconciled in each instrument, whether there was a difference or not, in no order that
+	// matters. A reconciliation that is not confirmed is none.
+	LastReconciled(ctx context.Context, day time.Time) ([]model.ReconciledOn, error)
 	// InstalmentPlans returns where each confirmed instalment plan stands on the
 	// day, newest first (by the day of the origin, then the latest made first): what
 	// it splits, what of it has been charged by the day, the day it is charged
