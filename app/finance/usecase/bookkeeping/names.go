@@ -226,6 +226,7 @@ func (dir *directory) named(t usecase.Transaction) usecase.NamedTransaction {
 		Status:      t.Status,
 		Noted:       t.InboxItemID != nil,
 		OccurredOn:  t.OccurredOn,
+		PostedOn:    t.PostedOn,
 		Description: t.Description,
 		Merchant:    t.Merchant,
 		Tags:        make([]string, len(t.TagIDs)),

@@ -91,9 +91,10 @@ func NewRegistrar(p Ports) mcpserver.Registrar {
 type transaction struct {
 	ID          string    `json:"id" jsonschema:"Id of the transaction, for confirm_drafts, discard_draft and void_transaction."`
 	Status      string    `json:"status" jsonschema:"draft until the owner confirms it, then confirmed; void once it is taken back."`
-	ByTools     bool      `json:"recorded_by_tools" jsonschema:"False for one of an import, which these tools can show and not change."`
+	ByTools     bool      `json:"recorded_by_tools" jsonschema:"False for one of an import, which these tools can show and, but for its posting date, not change."`
 	Kind        string    `json:"kind"`
 	Date        string    `json:"date" jsonschema:"The day it happened, YYYY-MM-DD."`
+	PostedOn    string    `json:"posted_on,omitempty" jsonschema:"The day the bank put it on the statement of the card, when it is set."`
 	Description string    `json:"description,omitempty"`
 	Merchant    string    `json:"merchant,omitempty"`
 	Project     string    `json:"project,omitempty"`
@@ -125,6 +126,9 @@ func toTransaction(t usecase.NamedTransaction) transaction {
 		Area:        t.Area,
 		Tags:        t.Tags,
 		Postings:    make([]posting, len(t.Postings)),
+	}
+	if t.PostedOn != nil {
+		out.PostedOn = t.PostedOn.Format(time.DateOnly)
 	}
 	for i, p := range t.Postings {
 		out.Postings[i] = posting{

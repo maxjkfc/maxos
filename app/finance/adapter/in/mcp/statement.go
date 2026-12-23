@@ -13,7 +13,7 @@ import (
 
 type compareInput struct {
 	Account string          `json:"account" jsonschema:"The card, bank account or wallet the statement is of."`
-	From    string          `json:"from,omitempty" jsonschema:"The first day of the statement, YYYY-MM-DD. Leave it out for a credit card statement that does not print it: the closing day of the card says it."`
+	From    string          `json:"from,omitempty" jsonschema:"The first day of the statement, YYYY-MM-DD. Leave it out only for the statement of a credit card, when to is its closing date."`
 	To      string          `json:"to" jsonschema:"The last day of the statement, YYYY-MM-DD: the closing date of a credit card statement, or the last day that a list of transactions covers."`
 	Lines   []statementLine `json:"lines" jsonschema:"Every line of the statement, in its order, up to 500: purchases, fees, refunds, rewards and payments. Not the totals, nor the balance carried over."`
 }
@@ -54,7 +54,13 @@ type doubtfulMatch struct {
 
 type missingLine struct {
 	Line  statementLine `json:"line"`
-	Close []transaction `json:"maybe_with_another_amount,omitempty" jsonschema:"Transactions about the same day that no line has and whose amount is near. If one is this line, it was recorded wrong: do not record the line as well."`
+	Maybe []transaction `json:"maybe_recorded_as,omitempty" jsonschema:"Transactions that no line has and that may be this one: with another amount, in another currency, or on another statement. If one is, do not record the line again."`
+	Equal []equalLine   `json:"equal_lines,omitempty" jsonschema:"Lines of the same amount about the same day that are recorded, and as what. One of all these is missing, not surely this one: tell which by the descriptions, or ask the owner."`
+}
+
+type equalLine struct {
+	Line        statementLine `json:"line"`
+	Transaction transaction   `json:"transaction"`
 }
 
 type extraTransaction struct {
@@ -70,8 +76,9 @@ func addCompareStatementTool(s *sdk.Server, compare usecase.CompareStatement) {
 		Name: "compare_statement",
 		Description: "Compare a statement of a credit card, a bank account or a wallet that the owner shows, as a PDF, a picture or text, with what is recorded, line by line. It changes nothing. " +
 			"Copy every line; do not compare them yourself and do not leave out those you think are recorded. When a line cannot be read, ask the owner. " +
-			"First check totals_read against the totals that the statement prints. Then show the owner what is not recorded, what may be recorded with another amount or twice, and what is not on the statement. " +
-			"Record what the owner agrees is missing with the record tools, on the day of the purchase, and compare again with the same lines: nothing should be missing then. " +
+			"First check totals_read against the totals that the statement prints. Then show the owner all of not_recorded, to_check and not_on_statement. " +
+			"Not everything in not_recorded is missing: look at its maybe_recorded_as first, and for a purchase abroad also for one in the foreign currency in not_on_statement. " +
+			"Record what the owner agrees is missing with the record tools, on the day of the purchase, and compare again with the same lines. If one that was recorded is still in not_recorded, do not record it again. " +
 			"A payment of the card is a transfer from the bank account that paid it, not an income.",
 		Annotations: &sdk.ToolAnnotations{Title: "Compare statement", ReadOnlyHint: true, OpenWorldHint: new(false)},
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, in compareInput) (*sdk.CallToolResult, compareOutput, error) {
@@ -123,7 +130,10 @@ func toCompareOutput(c usecase.StatementComparison, lines []statementLine) compa
 		}
 	}
 	for i, m := range c.Missing {
-		out.Missing[i] = missingLine{Line: lines[m.Line], Close: toTransactions(m.Close)}
+		out.Missing[i] = missingLine{Line: lines[m.Line], Maybe: toTransactions(m.Maybe)}
+		for _, e := range m.Equal {
+			out.Missing[i].Equal = append(out.Missing[i].Equal, equalLine{Line: lines[e.Line], Transaction: toTransaction(e.Transaction)})
+		}
 	}
 	for i, e := range c.Extra {
 		out.Extra[i] = extraTransaction{

@@ -24,11 +24,13 @@ const (
 
 // CompareStatement compares the lines of a statement that an institution sent, of a card
 // or of any other account, with what the ledger has, and changes nothing. A line is a
-// transaction when both move the same amount of the same currency on the account, at most
-// MatchDays apart, and each is only one of the other: of two equal lines with one
-// transaction, one is missing. When a transaction moves the account more than once, as a
-// purchase and its fee do, the statement may have the sum or each. Drafts count, so that
-// what was missing is not once it is noted; void transactions do not.
+// transaction when both move the same amount of the same currency on the account, and each
+// is only one of the other: of two equal lines with one transaction, one is missing. A
+// transaction that the ledger has on this statement may be MatchDays apart from its line;
+// one that it does not has to be of the same day. When a transaction moves the account
+// more than once, as a transfer and its fee do, the statement may have the sum or each.
+// Drafts count, so that what was missing is not once it is noted; void transactions do
+// not.
 type CompareStatement interface {
 	CompareStatement(ctx context.Context, in CompareStatementInput) (StatementComparison, error)
 }
@@ -37,7 +39,7 @@ type CompareStatement interface {
 type CompareStatementInput struct {
 	Account string
 	// From and To are the first and the last day of the statement. From may be nil for a
-	// card with a closing day: the statement that has To on it says it.
+	// card with a closing day when To is a closing date of it.
 	From *time.Time
 	To   time.Time
 	// Lines are all of the statement.
@@ -94,9 +96,18 @@ type StatementMatch struct {
 // MissingLine is a line that is not in the ledger.
 type MissingLine struct {
 	Line int
-	// Close are transactions that may be it with another amount: unmatched, about the same
-	// day, and at most a tenth apart.
-	Close []NamedTransaction
+	// Maybe are transactions that no line has and that may be it: with another amount, at
+	// most a tenth apart, in another currency, or on another statement.
+	Maybe []NamedTransaction
+	// Equal are the lines of the same amount about the same day that are in the ledger: any
+	// of them may be the one that is missing instead.
+	Equal []EqualLine
+}
+
+// EqualLine is a line and the transaction it was matched with.
+type EqualLine struct {
+	Line        int
+	Transaction NamedTransaction
 }
 
 // ExtraTransaction is a transaction that is not on the statement.
