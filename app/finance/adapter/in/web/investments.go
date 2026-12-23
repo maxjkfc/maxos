@@ -19,6 +19,8 @@ type investmentsView struct {
 	Incomplete bool
 	// Estimated is whether any of the rows is.
 	Estimated bool
+	// Corrected is whether the owner set the cost of any.
+	Corrected bool
 }
 
 type investmentRow struct {
@@ -27,7 +29,10 @@ type investmentRow struct {
 	AverageCost string
 	Price       string
 	PriceOn     string
+	CostSetOn   string
 	Estimated   bool
+	// RealisedEstimated is of the realised gain, and Estimated of the cost.
+	RealisedEstimated bool
 	investmentFigures
 }
 
@@ -81,16 +86,20 @@ func buildInvestments(r *refs, in usecase.GetInvestmentsOutput) investmentsView 
 	for _, i := range in.Investments {
 		instrument, _ := r.instrument(i.InstrumentID)
 		row := investmentRow{
-			Code: instrument.Code, Name: instrument.Name, Quantity: r.money(i.InstrumentID, i.Quantity), Estimated: i.Estimated,
+			Code: instrument.Code, Name: instrument.Name, Quantity: r.money(i.InstrumentID, i.Quantity), Estimated: i.Estimated, RealisedEstimated: i.RealisedEstimated,
 			investmentFigures: figures(i.Cost, i.Value, i.Unrealised, i.Realised),
 		}
-		if i.AverageCost != nil && !i.AverageCost.IsZero() {
+		if i.AverageCost != nil && (i.CostSetOn != nil || !i.AverageCost.IsZero()) {
 			row.AverageCost = webserver.FormatAmount(*i.AverageCost, pricePlaces(*i.AverageCost))
+		}
+		if i.CostSetOn != nil {
+			row.CostSetOn = webserver.FormatDate(*i.CostSetOn)
+			v.Corrected = true
 		}
 		if i.Price != nil {
 			row.Price, row.PriceOn = webserver.FormatAmount(*i.Price, pricePlaces(*i.Price)), webserver.FormatDate(*i.PriceOn)
 		}
-		v.Estimated = v.Estimated || i.Estimated
+		v.Estimated = v.Estimated || i.Estimated || i.RealisedEstimated
 		v.Rows = append(v.Rows, row)
 	}
 	return v

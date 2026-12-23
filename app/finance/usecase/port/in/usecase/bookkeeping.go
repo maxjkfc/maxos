@@ -58,9 +58,8 @@ func (e *RateUnavailableError) Error() string {
 
 func (e *RateUnavailableError) Unwrap() error { return e.Err }
 
-// ErrNoRateOfInstrument is the Err of a RateUnavailableError for what is not a currency:
-// there never is a rate of it.
-var ErrNoRateOfInstrument = errors.New("only currencies have one")
+// ErrWorthTooLittle is returned for an amount that rounds to nothing in the base currency.
+var ErrWorthTooLittle = errors.New("is worth less than the ledger can hold")
 
 // NotNotedError is returned for a transaction that was not noted, such as one of an
 // import.
@@ -268,6 +267,8 @@ type UsedRate struct {
 	Currency string
 	Value    decimal.Decimal
 	On       time.Time
+	// Market is true for a price of what is not a currency, and false for a rate of the bank.
+	Market bool
 }
 
 // NoteOutput is the draft.

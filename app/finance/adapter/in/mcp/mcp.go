@@ -57,6 +57,8 @@ type Ports struct {
 	RecordCharge usecase.RecordCharge
 	SettleCharge usecase.SettleNamedCharge
 
+	Cost usecase.SetNamedCost
+
 	// Now is the time in the timezone of the owner.
 	Now func() time.Time
 }
@@ -94,6 +96,7 @@ func NewRegistrar(p Ports) mcpserver.Registrar {
 		addStopChargeTool(s, p.StopCharge)
 		addGetChargesTool(s, p.Charges)
 		addSettleChargesTool(s, caller, p.RecordCharge, p.SettleCharge)
+		addSetCostTool(s, p.Cost, p.Now)
 	}
 }
 
@@ -221,6 +224,7 @@ var refusals = []error{
 	model.ErrInvalidTradeDirection, model.ErrNetWorthMonths, model.ErrCodeEmpty, model.ErrCodeHasSpace, model.ErrNameEmpty,
 	model.ErrNoCardPosting, model.ErrPostedBeforeOccurred, model.ErrTransactionVoid, usecase.ErrStatementUnusable,
 	model.ErrEveryMonthsOutOfRange, usecase.ErrFirstDueTooOld, usecase.ErrChargeNotDue, usecase.ErrNotTheExpense, usecase.ErrUnknownCharge,
+	usecase.ErrCostNegative, usecase.ErrDayToCome, usecase.ErrNoCostBasis,
 }
 
 const (
@@ -252,8 +256,6 @@ func explain(err error, outcome string) error {
 		return fmt.Errorf("refused: %w. %s. If the owner wants it recorded after all, call again with a new idempotency_key", err, outcome)
 	case errors.As(err, &name):
 		return fmt.Errorf("%w. %s. Use a name exactly as bookkeeping_context gives it, or ask the owner, and call again with the same idempotency_key and original_text", err, outcome)
-	case errors.Is(err, usecase.ErrNoRateOfInstrument):
-		return fmt.Errorf("%w. %s. Ask the owner for the amount in TWD and give it in amount_twd; do not guess it", err, outcome)
 	case errors.As(err, &noRate):
 		return fmt.Errorf("%w. %s. Ask the owner for the amount in TWD and give it in amount_twd, or try again later; do not guess it", err, outcome)
 	case errors.Is(err, model.ErrPendingDrafts):
@@ -264,6 +266,10 @@ func explain(err error, outcome string) error {
 		return fmt.Errorf("refused: %w. %s. Show the owner what is in maybe_recorded_as of get_recurring_charges: link it when it is this charge, and record with not_recorded_yet when it is not", err, outcome)
 	case errors.Is(err, usecase.ErrChargeSettled):
 		return fmt.Errorf("refused: %w. %s. If it was after all, use record_expense, and link it", err, outcome)
+	case errors.Is(err, usecase.ErrWorthTooLittle):
+		return fmt.Errorf("refused: %w. %s. When it is a fee, leave it out: reconcile_account puts the quantity right later", err, outcome)
+	case errors.Is(err, usecase.ErrNotHeld):
+		return fmt.Errorf("refused: %w. %s. When the owner does hold it, record what they hold first, with record_trade or reconcile_account, and have it confirmed", err, outcome)
 	case errors.Is(err, usecase.ErrDueDaysDropped):
 		return fmt.Errorf("refused: %w. %s. Record, link or skip those with settle_recurring_charges first, as the owner says, or give the first_due that the charge has", err, outcome)
 	case errors.Is(err, usecase.ErrChargeOutdated):

@@ -3,9 +3,12 @@ package networth
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"slices"
+	"time"
 
+	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 
 	"github.com/maxjkfc/maxos/app/finance/domain/model"
@@ -18,6 +21,10 @@ func (s *Service) GetInvestments(ctx context.Context) (usecase.GetInvestmentsOut
 	postings, err := s.transactions.InvestmentPostings(ctx, today)
 	if err != nil {
 		return usecase.GetInvestmentsOutput{}, fmt.Errorf("get the postings of investments: %w", err)
+	}
+	bases, err := s.bases.List(ctx, today)
+	if err != nil {
+		return usecase.GetInvestmentsOutput{}, fmt.Errorf("list the costs that were set: %w", err)
 	}
 	out := usecase.GetInvestmentsOutput{Day: today}
 	if len(postings) == 0 {
@@ -34,11 +41,14 @@ func (s *Service) GetInvestments(ctx context.Context) (usecase.GetInvestmentsOut
 
 	var cost, value decimal.Decimal
 	known := false
-	for _, h := range model.HoldingsOf(postings, book) {
-		i := usecase.Investment{InstrumentID: h.InstrumentID, Code: book.codes[h.InstrumentID], Quantity: h.Quantity, Estimated: h.Estimated}
+	for _, h := range model.HoldingsOf(postings, bases, book) {
+		i := usecase.Investment{InstrumentID: h.InstrumentID, Code: book.codes[h.InstrumentID], Quantity: h.Quantity, Estimated: h.Estimated, RealisedEstimated: h.RealisedEstimated, CostSetOn: h.CostSetOn}
 		if !h.Unknown {
-			i.Cost, i.Realised = new(h.Cost.Round(book.places)), new(h.Realised.Round(book.places))
+			i.Cost = new(h.Cost.Round(book.places))
 			i.AverageCost = new(h.AverageCost())
+		}
+		if !h.RealisedUnknown {
+			i.Realised = new(h.Realised.Round(book.places))
 		}
 		if price, ok := book.priceOn(h.InstrumentID, today); ok {
 			i.Price, i.PriceOn = &price.Value, &price.On
@@ -48,6 +58,8 @@ func (s *Service) GetInvestments(ctx context.Context) (usecase.GetInvestmentsOut
 		}
 		if i.Realised != nil {
 			out.Realised = out.Realised.Add(*i.Realised)
+		} else {
+			out.Incomplete = true
 		}
 		if i.Value != nil && i.Cost != nil {
 			i.Unrealised = new(i.Value.Sub(*i.Cost))
@@ -72,4 +84,68 @@ func (s *Service) GetInvestments(ctx context.Context) (usecase.GetInvestmentsOut
 		return b.Value.Abs().Cmp(a.Value.Abs())
 	})
 	return out, nil
+}
+
+// SetCostBasis stores the cost, once there is something that has it.
+func (s *Service) SetCostBasis(ctx context.Context, in usecase.SetCostBasisInput) (usecase.Investment, error) {
+	instrument, err := s.instruments.Get(ctx, in.InstrumentID)
+	if err != nil {
+		return usecase.Investment{}, fmt.Errorf("instrument %s: %w", in.InstrumentID, err)
+	}
+	day := model.DateOf(in.AsOf)
+	switch {
+	case instrument.IsCurrency:
+		return usecase.Investment{}, fmt.Errorf("%w: %s", model.ErrIsCurrency, instrument.Code)
+	case in.AsOf.IsZero():
+		return usecase.Investment{}, model.ErrDateRequired
+	case day.After(model.DateOf(s.clock.Now())):
+		return usecase.Investment{}, usecase.ErrDayToCome
+	case in.UnitCost != nil && in.UnitCost.IsNegative():
+		return usecase.Investment{}, usecase.ErrCostNegative
+	}
+	if in.UnitCost == nil {
+		err := s.bases.Delete(ctx, instrument.ID, day)
+		if errors.Is(err, model.ErrNotFound) {
+			return usecase.Investment{}, usecase.ErrNoCostBasis
+		}
+		if err != nil {
+			return usecase.Investment{}, fmt.Errorf("take the cost of %s away: %w", instrument.Code, err)
+		}
+	} else {
+		held, err := s.heldOn(ctx, instrument.ID, day)
+		if err != nil {
+			return usecase.Investment{}, err
+		}
+		if !held.IsPositive() {
+			return usecase.Investment{}, fmt.Errorf("%w: %s", usecase.ErrNotHeld, instrument.Code)
+		}
+		if err := s.bases.Set(ctx, model.CostBasis{InstrumentID: instrument.ID, AsOf: day, UnitCost: *in.UnitCost}); err != nil {
+			return usecase.Investment{}, fmt.Errorf("set the cost of %s: %w", instrument.Code, err)
+		}
+	}
+	now, err := s.GetInvestments(ctx)
+	if err != nil {
+		return usecase.Investment{}, err
+	}
+	i := slices.IndexFunc(now.Investments, func(i usecase.Investment) bool { return i.InstrumentID == instrument.ID })
+	if i < 0 {
+		return usecase.Investment{InstrumentID: instrument.ID, Code: instrument.Code}, nil
+	}
+	return now.Investments[i], nil
+}
+
+// heldOn is how much of the instrument there was on the day, before anything went out on it:
+// what a cost of the day is of.
+func (s *Service) heldOn(ctx context.Context, instrumentID uuid.UUID, day time.Time) (decimal.Decimal, error) {
+	postings, err := s.transactions.InvestmentPostings(ctx, day)
+	if err != nil {
+		return decimal.Zero, fmt.Errorf("get the postings of investments: %w", err)
+	}
+	var held decimal.Decimal
+	for _, p := range postings {
+		if p.InstrumentID == instrumentID && (p.Day.Before(day) || p.Quantity.IsNegative()) {
+			held = held.Sub(p.Quantity) // a posting says where it went
+		}
+	}
+	return held, nil
 }

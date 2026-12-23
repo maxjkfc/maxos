@@ -37,6 +37,12 @@ type Holding struct {
 	// Unknown tells that the cost, and so any gain, cannot be told: a price that it needs is
 	// missing.
 	Unknown bool
+	// RealisedEstimated and RealisedUnknown tell the same of Realised: something was sold while
+	// the cost was so. They stay when the owner says later what the rest had cost.
+	RealisedEstimated, RealisedUnknown bool
+	// CostSetOn is the last day that the owner said the cost of; nil when there is none, and
+	// once nothing is left of it.
+	CostSetOn *time.Time
 	// missing is what reconciliations took away beyond what was held, which is negative. It is in
 	// Quantity, and in no cost: another reconciliation finds it again, as when a transfer between
 	// two accounts was not recorded and each is put right by itself.
@@ -46,12 +52,33 @@ type Holding struct {
 	lost, lostCost decimal.Decimal
 }
 
-// AverageCost is what one unit cost, and zero of nothing.
+// CostBasis is what one unit had cost on average at the end of a day, in the base currency, as
+// the owner says.
+type CostBasis struct {
+	InstrumentID uuid.UUID
+	AsOf         time.Time
+	UnitCost     decimal.Decimal
+}
+
+// set makes the cost what the owner says, of what reconciliations took away too. It is
+// nothing to what is not held.
+func (h *Holding) set(b CostBasis) {
+	if !h.Quantity.IsPositive() && h.lost.IsZero() {
+		return
+	}
+	h.Cost = b.UnitCost.Mul(decimal.Max(h.Quantity, decimal.Zero))
+	h.lostCost = b.UnitCost.Mul(h.lost)
+	h.Estimated, h.Unknown = false, false
+	h.CostSetOn = &b.AsOf
+}
+
+// AverageCost is what one unit cost, and zero of nothing. What is missing carries no cost.
 func (h Holding) AverageCost() decimal.Decimal {
-	if !h.Quantity.IsPositive() {
+	held := h.Quantity.Sub(h.missing)
+	if !held.IsPositive() {
 		return decimal.Zero
 	}
-	return h.Cost.Div(h.Quantity)
+	return h.Cost.Div(held)
 }
 
 // add puts a quantity in at a cost. What fills a quantity that was sold without being there
@@ -94,7 +121,11 @@ func (h *Holding) costOf(quantity decimal.Decimal) decimal.Decimal {
 // found comes in at the price of the day. What one took away, the next
 // one that finds something finds first, at what it cost: so it does not matter in which order
 // two accounts are put right that a transfer was missed between.
-func HoldingsOf(postings []InvestmentPosting, v Valuer) []Holding {
+//
+// A cost basis takes the place of the cost that everything up to its day came to, what came in
+// on the day too. What goes out on the day goes at that cost: it does not change the average.
+// What was gained before stays as it was worked out.
+func HoldingsOf(postings []InvestmentPosting, bases []CostBasis, v Valuer) []Holding {
 	type move struct {
 		InvestmentPosting
 		paid  decimal.Decimal // of a trade, in the base currency
@@ -133,9 +164,21 @@ func HoldingsOf(postings []InvestmentPosting, v Valuer) []Holding {
 		return cmp.Or(a.Day.Compare(b.Day), b.Quantity.Sign()-a.Quantity.Sign())
 	})
 
+	bases = slices.Clone(bases)
+	slices.SortStableFunc(bases, func(a, b CostBasis) int { return a.AsOf.Compare(b.AsOf) })
 	byID := make(map[uuid.UUID]*Holding)
 	var order []uuid.UUID
+	// setUntil applies the bases of before the day, and of the day when it is included.
+	setUntil := func(day time.Time, included bool) {
+		for len(bases) > 0 && (bases[0].AsOf.Before(day) || included && bases[0].AsOf.Equal(day)) {
+			if h := byID[bases[0].InstrumentID]; h != nil {
+				h.set(bases[0])
+			}
+			bases = bases[1:]
+		}
+	}
 	for _, m := range moves {
+		setUntil(m.Day, m.Quantity.IsNegative())
 		h := byID[m.InstrumentID]
 		if h == nil {
 			h = &Holding{InstrumentID: m.InstrumentID}
@@ -175,15 +218,26 @@ func HoldingsOf(postings []InvestmentPosting, v Valuer) []Holding {
 			}
 			m.paid, m.known = v.Value(m.InstrumentID, size, m.Day)
 		}
-		if !m.known {
-			h.Unknown = true
-		}
 		if m.Quantity.IsPositive() {
+			estimated := m.Book == BookOpening || m.Book == BookAdjustment
+			if h.Quantity.IsNegative() {
+				// It is the cost of what was sold before it was there.
+				h.RealisedUnknown = h.RealisedUnknown || !m.known
+				h.RealisedEstimated = h.RealisedEstimated || estimated
+			}
 			h.add(size, m.paid)
-			h.Estimated = h.Estimated || m.Book == BookOpening || m.Book == BookAdjustment
+			h.Unknown, h.Estimated = h.Unknown || !m.known, h.Estimated || estimated
 		} else {
+			h.RealisedUnknown = h.RealisedUnknown || h.Unknown || !m.known
+			h.RealisedEstimated = h.RealisedEstimated || h.Estimated
 			h.take(size, m.paid)
+			if !h.Quantity.IsPositive() {
+				h.CostSetOn = nil
+			}
 		}
+	}
+	if len(bases) > 0 {
+		setUntil(bases[len(bases)-1].AsOf, true)
 	}
 	holdings := make([]Holding, len(order))
 	for i, id := range order {

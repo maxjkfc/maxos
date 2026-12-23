@@ -191,7 +191,7 @@ func TestNetWorthIsExplainedByWhereItCameFromThroughTheRealUseCases(t *testing.T
 				t.Errorf("the one without a price: %+v", i)
 			}
 		case foreign:
-			if i.Cost != nil || i.Realised != nil || i.AverageCost != nil || i.Unrealised != nil {
+			if i.Cost != nil || i.Realised == nil || !i.Realised.IsZero() || i.AverageCost != nil || i.Unrealised != nil {
 				t.Errorf("the one without a rate: %+v", i)
 			}
 		}

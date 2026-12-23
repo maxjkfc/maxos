@@ -60,8 +60,11 @@ type Deps struct {
 	ListParties      catalogusecase.ListParties
 	ListTags         catalogusecase.ListTags
 
-	Rates rate.Source
-	Clock clock.Clock
+	SetCostBasis usecase.SetCostBasis
+
+	Rates  rate.Source
+	Prices rate.History
+	Clock  clock.Clock
 }
 
 // New returns the bookkeeping use cases.
@@ -83,6 +86,7 @@ func Module() fx.Option {
 		fx.As(new(usecase.NoteReconciliation)),
 		fx.As(new(usecase.CompareStatement)),
 		fx.As(new(usecase.SetPostingDates)),
+		fx.As(new(usecase.SetNamedCost)),
 		fx.As(new(usecase.SetNamedCharge)),
 		fx.As(new(usecase.StopNamedCharge)),
 		fx.As(new(usecase.GetNamedCharges)),
