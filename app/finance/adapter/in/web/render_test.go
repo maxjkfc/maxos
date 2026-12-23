@@ -1034,7 +1034,7 @@ func TestTheNetWorth(t *testing.T) {
 		},
 		Months: []usecase.NetWorthMonth{
 			{Month: date(2026, time.October, 1), Total: dec("-1500"), Change: &usecase.NetWorthChange{
-				Total: dec("-1500"), Income: dec("100"), Rewards: dec("5"), Expense: dec("700"), Investment: dec("-10"), FX: dec("5"), Opening: dec("-900"), Other: dec("-900"),
+				Total: dec("-1500"), Income: dec("100"), Rewards: dec("5"), Expense: dec("700"), Investment: dec("-10"), FX: dec("7"), Opening: dec("-900"), Other: dec("-900"),
 			}},
 			{Month: date(2026, time.November, 1), Total: dec("-1000"), Missing: []uuid.UUID{btc}},
 		},
@@ -1045,7 +1045,7 @@ func TestTheNetWorth(t *testing.T) {
 	parts := between(page, "各標的的數量、價格與價值", "</table>")
 	wantIn(t, parts, "帳戶　−5,000.00", "往來　300.00", "未到期分期　−300.00", "0.2000", "2026-11-20", "未計入", "查不到")
 	months := between(page, "每個月的淨資產與變化的原因", "</table>")
-	wantIn(t, months, "&#43;100.00", "&#43;5.00", "−700.00", "−10.00", "&#43;5.00", "−900.00", "不含 BTC", "缺少價格，算不出來")
+	wantIn(t, months, "&#43;100.00", "&#43;5.00", "&#43;7.00", "−700.00", "−10.00", "&#43;5.00", "−900.00", "不含 BTC", "缺少價格，算不出來")
 	wantNotIn(t, page, "chart-columns") // below nothing
 	if strings.Index(months, "2026-11") > strings.Index(months, "2026-10") {
 		t.Error("the latest month is not first")
