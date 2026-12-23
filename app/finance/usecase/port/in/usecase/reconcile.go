@@ -73,7 +73,8 @@ type ReconcileOutput struct {
 	// Duplicate is true when the idempotency key was already used: nothing was
 	// written, and Transaction is the one stored under the key, which may differ
 	// from what was asked this time. RecordedBalance and Difference are not worked
-	// out then.
+	// out then. When the same balance had no difference the first time, Transaction is nil,
+	// RecordedBalance is what it was and Difference is zero.
 	Duplicate bool
 }
 

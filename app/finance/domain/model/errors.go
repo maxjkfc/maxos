@@ -274,6 +274,10 @@ var (
 	// of transaction.
 	ErrKindDiffers = errors.New("the idempotency key has recorded another kind of transaction")
 
+	// ErrReconciliationDiffers is returned for an idempotency key that has reconciled something
+	// else: another account or instrument, another day, or another balance.
+	ErrReconciliationDiffers = errors.New("the idempotency key has reconciled another balance")
+
 	// ErrWordsEmpty and ErrWordsTooLong are returned for the words of the owner that a
 	// transaction is recorded from.
 	ErrWordsEmpty   = errors.New("the original text is empty")

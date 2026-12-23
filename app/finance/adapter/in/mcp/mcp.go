@@ -212,6 +212,8 @@ func explain(err error, outcome string) error {
 		return fmt.Errorf("refused: %w, and may have recorded a transaction then. To retry the same one, call again with exactly the original_text of the first call, or look for its draft in list_drafts. Only for another transaction use a new idempotency_key", err)
 	case errors.Is(err, model.ErrKindDiffers):
 		return fmt.Errorf("refused: %w. %s. If this is one more transaction, leave that one and call again with a new idempotency_key. If that one is wrong, take it back first, when the owner agrees: discard_draft for a draft, void_transaction for a confirmed one", err, outcome)
+	case errors.Is(err, model.ErrReconciliationDiffers):
+		return fmt.Errorf("refused: %w. %s, and this balance was compared with nothing. Call again with a new idempotency_key", err, outcome)
 	case errors.Is(err, model.ErrDiscarded):
 		return fmt.Errorf("refused: %w. %s. If the owner wants it recorded after all, call again with a new idempotency_key", err, outcome)
 	case errors.As(err, &name):

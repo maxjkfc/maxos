@@ -2,6 +2,7 @@ package cmd_test
 
 import (
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -75,6 +76,13 @@ func TestReconcilingRecordsWhatIsMissing(t *testing.T) {
 	if late.Draft != nil || !late.Duplicate || late.Recorded != "-100" {
 		t.Errorf("a late repeat gave %+v, want what came of it then", late)
 	}
+	for field, value := range map[string]any{"actual_balance": "-500", "account": "國泰Cube 信用卡", "currency": "USD", "date": "2026-11-13"} {
+		other := maps.Clone(same)
+		other[field] = value
+		b.refused("reconcile_account", other, "refused", "has reconciled another balance", "new idempotency_key")
+	}
+	spent := expense(map[string]any{"original_text": same["original_text"], "idempotency_key": same["idempotency_key"]})
+	b.refused("record_expense", spent, "refused", "another kind")
 	if _, err := b.pool.Exec(t.Context(), `UPDATE fin_matched_balance SET observed_on = '2026-11-01'`); err != nil {
 		t.Fatal(err)
 	}

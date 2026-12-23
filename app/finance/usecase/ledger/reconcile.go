@@ -55,8 +55,10 @@ import (
 // does for the use cases that record, and is answered right after the lock,
 // before anything else is looked at: the draft it recorded is itself one of the
 // pending drafts.
-// RecordedBalance and Difference are not worked out then. A reconciliation with
-// no difference records nothing, so it has no key to repeat.
+// RecordedBalance and Difference are not worked out then. A reconciliation with no difference
+// is kept under its key as well, and a repeat of it, which has the same account, instrument,
+// day and balance, is answered with it; the key with anything else is
+// model.ErrReconciliationDiffers.
 func (s *Service) Reconcile(ctx context.Context, in usecase.ReconcileInput) (usecase.ReconcileOutput, error) {
 	key, id, err := identify(in.RecordDetails)
 	if err != nil {
@@ -83,6 +85,11 @@ func (s *Service) Reconcile(ctx context.Context, in usecase.ReconcileInput) (use
 		}
 		matched, err := s.transactions.GetMatchedBalance(ctx, key)
 		if err == nil {
+			if matched.AccountID != in.AccountID || matched.InstrumentID != in.InstrumentID ||
+				!matched.ObservedOn.Equal(model.DateOf(in.OccurredOn)) || !matched.Quantity.Equal(in.ActualBalance) {
+				return fmt.Errorf("%w: a balance of %s on %s, which had no difference", model.ErrReconciliationDiffers,
+					matched.Quantity, matched.ObservedOn.Format(time.DateOnly))
+			}
 			out = usecase.ReconcileOutput{RecordedBalance: matched.Quantity, Duplicate: true}
 			return nil
 		}
