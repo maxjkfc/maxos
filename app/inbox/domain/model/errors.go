@@ -9,6 +9,14 @@ import (
 // it is trimmed.
 var ErrTextEmpty = errors.New("text is empty")
 
+// ErrTextHasNUL and ErrIdempotencyKeyHasNUL are returned when the text or the
+// idempotency key of a note contains the NUL character (U+0000), which the store
+// cannot hold.
+var (
+	ErrTextHasNUL           = errors.New("text contains a NUL character")
+	ErrIdempotencyKeyHasNUL = errors.New("idempotency key contains a NUL character")
+)
+
 // TextTooLongError is returned when the text of a note exceeds MaxTextRunes.
 type TextTooLongError struct {
 	// Runes is the length of the rejected text, in characters.

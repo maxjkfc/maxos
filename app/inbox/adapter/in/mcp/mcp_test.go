@@ -156,6 +156,16 @@ func TestCaptureToolExplainsRejectedNotes(t *testing.T) {
 			err:  &model.IdempotencyKeyLengthError{Runes: 3, Min: 8, Max: 128},
 			want: "idempotency_key must be 8 to 128 characters (got 3): generate a random string such as a UUID",
 		},
+		{
+			name: "NUL in the text",
+			err:  model.ErrTextHasNUL,
+			want: "text contains a NUL character (U+0000), which cannot be stored, so the same text is refused every time: remove the character and call again",
+		},
+		{
+			name: "NUL in the idempotency key",
+			err:  model.ErrIdempotencyKeyHasNUL,
+			want: "idempotency_key contains a NUL character (U+0000), which cannot be stored, so the same key is refused every time: generate a new random string such as a UUID",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

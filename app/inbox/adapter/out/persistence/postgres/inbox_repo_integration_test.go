@@ -92,6 +92,24 @@ func TestInsertRefusesADuplicateKeyAndKeepsTheOriginal(t *testing.T) {
 	}
 }
 
+// PostgreSQL holds no NUL character, in jsonb or in text, which is why
+// model.NewNote refuses one. The items here are changed after NewNote made them.
+func TestInsertCannotStoreNUL(t *testing.T) {
+	ctx := context.Background()
+	r := newRepo(t)
+
+	inText := note(t, "key-00000001", "hello")
+	inText.Payload = []byte(`{"text":"a\u0000b"}`)
+	inKey := note(t, "key-00000002", "hello")
+	inKey.IdempotencyKey = "key-\x0000000002"
+
+	for name, item := range map[string]model.InboxItem{"text": inText, "key": inKey} {
+		if _, err := r.Insert(ctx, item); err == nil || errors.Is(err, repo.ErrDuplicateKey) {
+			t.Errorf("NUL in the %s: err = %v, want the database to refuse it", name, err)
+		}
+	}
+}
+
 func TestGetByKeyReportsAnUnknownKey(t *testing.T) {
 	_, err := newRepo(t).GetByKey(context.Background(), "no-such-key")
 	if !errors.Is(err, repo.ErrNotFound) {
