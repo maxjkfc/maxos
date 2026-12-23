@@ -2,11 +2,11 @@ package cfaccess
 
 import (
 	"bytes"
+	"crypto/rsa"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
-	"slices"
 	"sync"
 	"time"
 
@@ -99,7 +99,9 @@ func (t *keyTransport) fetch(req *http.Request) {
 	}
 }
 
-// hasKey tells whether the body is a key set with a key that can be used.
+// hasKey tells whether go-oidc gets a key from the body that can verify a token here,
+// which is an RSA key for RS256. As go-oidc does, it passes over a key for another
+// algorithm or of an unknown type, and takes no key at all from a set with a broken one.
 func hasKey(body []byte) bool {
 	var set struct {
 		Keys []json.RawMessage `json:"keys"`
@@ -107,8 +109,26 @@ func hasKey(body []byte) bool {
 	if json.Unmarshal(body, &set) != nil {
 		return false
 	}
-	return slices.ContainsFunc(set.Keys, func(raw json.RawMessage) bool {
+	found := false
+	for _, raw := range set.Keys {
+		var use struct {
+			Alg string `json:"alg"`
+		}
+		if json.Unmarshal(raw, &use) != nil {
+			return false
+		}
+		if use.Alg != "" && use.Alg != string(jose.RS256) {
+			continue
+		}
 		var key jose.JSONWebKey
-		return json.Unmarshal(raw, &key) == nil
-	})
+		if err := json.Unmarshal(raw, &key); errors.Is(err, jose.ErrUnsupportedKeyType) {
+			continue
+		} else if err != nil {
+			return false
+		}
+		if _, ok := key.Key.(*rsa.PublicKey); ok {
+			found = true
+		}
+	}
+	return found
 }

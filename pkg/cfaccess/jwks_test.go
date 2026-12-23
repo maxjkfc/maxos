@@ -170,6 +170,61 @@ var noKeys = map[string]http.HandlerFunc{
 	"200, unknown key": func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, `{"keys":[{"kty":"?"}]}`) },
 }
 
+// TestHasKey: what go-oidc makes of a set decides, so the keys it passes over do not
+// count, nor do they spoil the set, and a broken one does.
+func TestHasKey(t *testing.T) {
+	encode := func(alg string) string {
+		raw, err := json.Marshal(jose.JSONWebKey{Key: &newKey(t).PublicKey, KeyID: "k", Algorithm: alg})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+	good := encode("RS256")
+	const (
+		ec      = `{"kty":"EC","crv":"P-256","x":"MKBCTNIcKUSDii11ySs3526iDZ8AiTo7Tu6KPAqv7D4","y":"4Etl6SRW2YiLUrN5vfvVHuhp7x8PxltmWWlbbM4IFyM"}`
+		unknown = `{"kty":"?"}`
+		broken  = `{"kty":"RSA","e":"AQAB"}`
+	)
+	tests := []struct {
+		name string
+		keys string
+		want bool
+	}{
+		{"RS256", good, true},
+		{"RSA without an algorithm", encode(""), true},
+		{"RSA for another algorithm", encode("RSA-OAEP"), false},
+		{"EC", ec, false},
+		{"unknown type", unknown, false},
+		{"RS256 among keys that are passed over", ec + "," + unknown + `,{"kty":"RSA","alg":"ES256K"},` + good, true},
+		{"RS256 and a broken key", good + "," + broken, false},
+		{"RS256 and null", good + ",null", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := hasKey([]byte(`{"keys":[` + tt.keys + `]}`)); got != tt.want {
+				t.Errorf("hasKey = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+// TestARedirectIsNotFollowed: the status says what is wrong. Following it would get the
+// same answer again until the client gives up.
+func TestARedirectIsNotFollowed(t *testing.T) {
+	s := newKeyServer(t)
+	s.breakWith(noKeys["redirect"])
+
+	resp, err := s.client.Get(s.url)
+	if err != nil {
+		t.Fatalf("err = %v, want the redirect itself", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusFound {
+		t.Errorf("status = %d, want %d", resp.StatusCode, http.StatusFound)
+	}
+}
+
 // TestAFetchWithoutKeysIsTriedAgainSooner: a failure is not repeated for each request,
 // and it does not keep the owner out for as long as keys that were fetched are kept.
 func TestAFetchWithoutKeysIsTriedAgainSooner(t *testing.T) {
