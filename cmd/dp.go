@@ -26,6 +26,7 @@ import (
 	financeinstitution "github.com/maxjkfc/maxos/app/finance/usecase/institution"
 	financeinstrument "github.com/maxjkfc/maxos/app/finance/usecase/instrument"
 	financeledger "github.com/maxjkfc/maxos/app/finance/usecase/ledger"
+	financeusecase "github.com/maxjkfc/maxos/app/finance/usecase/port/in/usecase"
 	financeclock "github.com/maxjkfc/maxos/app/finance/usecase/port/out/clock"
 	financerate "github.com/maxjkfc/maxos/app/finance/usecase/port/out/rate"
 	financerepo "github.com/maxjkfc/maxos/app/finance/usecase/port/out/repo"
@@ -167,9 +168,35 @@ func FinanceModule() fx.Option {
 // financerate.Source (RateModule).
 func BookkeepingModule() fx.Option {
 	return fx.Module("bookkeeping",
-		fx.Provide(fx.Annotate(financemcp.NewRegistrar, fx.ResultTags(registrarGroup))),
+		fx.Provide(fx.Annotate(newBookkeepingRegistrar, fx.ResultTags(registrarGroup))),
 		financebookkeeping.Module(),
 	)
+}
+
+// bookkeepingPorts are financemcp.Ports as Fx fills them in.
+type bookkeepingPorts struct {
+	fx.In
+
+	Context  financeusecase.GetBookkeepingContext
+	Expense  financeusecase.NoteExpense
+	Income   financeusecase.NoteIncome
+	Transfer financeusecase.NoteTransfer
+	Exchange financeusecase.NoteExchange
+	Dealing  financeusecase.NoteDealing
+	Reward   financeusecase.NoteReward
+	Drafts   financeusecase.ListNotedDrafts
+	Confirm  financeusecase.ConfirmNotedDrafts
+	Discard  financeusecase.DiscardNotedDraft
+	Find     financeusecase.FindTransactions
+	Void     financeusecase.VoidNotedTransaction
+}
+
+func newBookkeepingRegistrar(p bookkeepingPorts) mcpserver.Registrar {
+	return financemcp.NewRegistrar(financemcp.Ports{
+		Context: p.Context, Expense: p.Expense, Income: p.Income, Transfer: p.Transfer, Exchange: p.Exchange,
+		Dealing: p.Dealing, Reward: p.Reward, Drafts: p.Drafts, Confirm: p.Confirm, Discard: p.Discard,
+		Find: p.Find, Void: p.Void,
+	})
 }
 
 // RateModule provides the exchange rates: those of the central bank of Taiwan, over

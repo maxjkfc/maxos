@@ -33,7 +33,8 @@ type entry struct {
 // directory is the names there are, of every kind.
 type directory struct {
 	accounts, expenseCategories, incomeCategories []entry
-	instruments, areas, projects, parties, tags   []entry
+	// currencies are the instruments, of which only the currencies are in use.
+	instruments, currencies, areas, projects, parties, tags []entry
 
 	accountList    []usecase.Account
 	instrumentList []usecase.Instrument
@@ -59,7 +60,8 @@ func (s *Service) directory(ctx context.Context) (*directory, error) {
 	}
 	dir.instrumentList = instruments.Instruments
 	for _, i := range instruments.Instruments {
-		dir.instruments = append(dir.instruments, entry{id: i.ID, name: i.Code, inUse: i.ArchivedAt == nil && i.IsCurrency})
+		dir.instruments = append(dir.instruments, entry{id: i.ID, name: i.Code, inUse: i.ArchivedAt == nil})
+		dir.currencies = append(dir.currencies, entry{id: i.ID, name: i.Code, inUse: i.ArchivedAt == nil && i.IsCurrency})
 	}
 
 	categories, err := s.d.ListCategories.ListCategories(ctx, usecase.ListCategoriesInput{IncludeArchived: true})
@@ -222,6 +224,7 @@ func (dir *directory) named(t usecase.Transaction) usecase.NamedTransaction {
 		ID:          t.ID,
 		Kind:        t.Kind,
 		Status:      t.Status,
+		Noted:       t.InboxItemID != nil,
 		OccurredOn:  t.OccurredOn,
 		Description: t.Description,
 		Merchant:    t.Merchant,

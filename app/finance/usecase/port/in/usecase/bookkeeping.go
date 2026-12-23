@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -13,7 +14,7 @@ import (
 // The use cases of this file are the ledger as a model works it for the owner: things
 // are named, not identified, the words of the owner are kept in the inbox, and what
 // was done already can be asked for again. They act only on the drafts that were noted
-// this way: a draft of an import is confirmed by the import.
+// this way: a draft of an import is confirmed by the import. Reading is of all.
 //
 // Names are matched without regard to case and spaces, among the entries in use. A
 // category is named by its path, "parent/child", or by its own name when only one
@@ -57,8 +58,12 @@ func (e *RateUnavailableError) Error() string {
 
 func (e *RateUnavailableError) Unwrap() error { return e.Err }
 
-// NotNotedError is returned for a draft that was not noted by NoteExpense, such as one
-// of an import.
+// ErrNoRateOfInstrument is the Err of a RateUnavailableError for what is not a currency:
+// there never is a rate of it.
+var ErrNoRateOfInstrument = errors.New("only currencies have one")
+
+// NotNotedError is returned for a transaction that was not noted, such as one of an
+// import.
 type NotNotedError struct{ ID uuid.UUID }
 
 func (e *NotNotedError) Error() string {
@@ -67,9 +72,12 @@ func (e *NotNotedError) Error() string {
 
 // NamedTransaction is a transaction with the names of what it refers to.
 type NamedTransaction struct {
-	ID          uuid.UUID
-	Kind        string
-	Status      string
+	ID     uuid.UUID
+	Kind   string
+	Status string
+	// Noted is whether it was noted, so that it can be confirmed, discarded and voided
+	// here.
+	Noted       bool
 	OccurredOn  time.Time
 	Description string
 	Merchant    string
@@ -92,17 +100,15 @@ type NamedPosting struct {
 	Memo       string
 }
 
-// NoteExpense keeps the words of the owner in the inbox and records the expense they
-// tell of as a draft linked to them. The words are kept even when the expense is
-// refused; the same key, with the same words, then records it once it is put right.
-// With other words the key is refused (ErrWordsDiffer), and so is one whose draft was
-// discarded (ErrDiscarded).
-type NoteExpense interface {
-	NoteExpense(ctx context.Context, in NoteExpenseInput) (NoteExpenseOutput, error)
-}
+// Each of the Note use cases keeps the words of the owner in the inbox and records the
+// transaction they tell of as a draft linked to them. The words are kept even when the
+// transaction is refused; the same key, with the same words, then records it once it is
+// put right. With other words the key is refused (ErrWordsDiffer), and so is one whose
+// draft was discarded (ErrDiscarded) or that recorded another kind of transaction
+// (ErrKindDiffers).
 
-// NoteExpenseInput is an expense to note. The rules are those of RecordExpenseInput.
-type NoteExpenseInput struct {
+// NoteDetails is what every kind of transaction is noted with.
+type NoteDetails struct {
 	// Source and Actor say where the words came from and who sent them.
 	Source, Actor string
 	// IdempotencyKey is the key of the inbox item, which the key of the transaction is
@@ -112,28 +118,131 @@ type NoteExpenseInput struct {
 	Words string
 	// Unreadable, when set, is what the caller could not read of the rest of the
 	// request, such as a date. The words are kept, and it is returned, unless the key has
-	// recorded the expense already.
+	// recorded a transaction already.
 	Unreadable error
 
-	OccurredOn time.Time
-	// Account and PaidBy name what paid: exactly one of them is set.
-	Account string
-	PaidBy  string
-	// Currency is a code, such as TWD.
-	Currency    string
-	Lines       []NoteLine
-	Shares      []NoteShare
+	OccurredOn  time.Time
 	Description string
 	Merchant    string
-	// Project, Area and Tags are optional names. NoProject keeps the expense out of the
-	// project that is active on the day.
+	// Project, Area and Tags are optional names. NoProject keeps the transaction out of
+	// the project that is active on the day.
 	Project   string
 	NoProject bool
 	Area      string
 	Tags      []string
 }
 
-// NoteLine is one category of an expense.
+// NoteExpense notes an expense.
+type NoteExpense interface {
+	NoteExpense(ctx context.Context, in NoteExpenseInput) (NoteOutput, error)
+}
+
+// NoteExpenseInput is an expense to note. The rules are those of RecordExpenseInput.
+type NoteExpenseInput struct {
+	NoteDetails
+	// Account and PaidBy name what paid: exactly one of them is set.
+	Account string
+	PaidBy  string
+	// Currency is a code, such as TWD.
+	Currency string
+	Lines    []NoteLine
+	Shares   []NoteShare
+}
+
+// NoteIncome notes an income.
+type NoteIncome interface {
+	NoteIncome(ctx context.Context, in NoteIncomeInput) (NoteOutput, error)
+}
+
+// NoteIncomeInput is an income to note; see RecordIncomeInput. Its categories are
+// income categories.
+type NoteIncomeInput struct {
+	NoteDetails
+	Account  string
+	Currency string
+	Lines    []NoteLine
+	Fees     []NoteFee
+}
+
+// NoteTransfer notes a transfer between two accounts of the owner.
+type NoteTransfer interface {
+	NoteTransfer(ctx context.Context, in NoteTransferInput) (NoteOutput, error)
+}
+
+// NoteTransferInput is a transfer to note; see RecordTransferInput. Instrument is the
+// code of any instrument, a currency or not.
+type NoteTransferInput struct {
+	NoteDetails
+	FromAccount string
+	ToAccount   string
+	Instrument  string
+	Amount      decimal.Decimal
+	Fees        []NoteFee
+}
+
+// NoteExchange notes one currency changed into another.
+type NoteExchange interface {
+	NoteExchange(ctx context.Context, in NoteExchangeInput) (NoteOutput, error)
+}
+
+// NoteExchangeInput is an exchange to note; see RecordExchangeInput.
+type NoteExchangeInput struct {
+	NoteDetails
+	FromAccount  string
+	FromCurrency string
+	FromAmount   decimal.Decimal
+	ToAccount    string
+	ToCurrency   string
+	ToAmount     decimal.Decimal
+	Fees         []NoteFee
+}
+
+// NoteDealing notes money paid out for or lent to a party, or received from one.
+type NoteDealing interface {
+	NoteDealing(ctx context.Context, in NoteDealingInput) (NoteOutput, error)
+}
+
+// NoteDealingInput is a dealing to note; see RecordDealingInput.
+type NoteDealingInput struct {
+	NoteDetails
+	Account   string
+	Party     string
+	Currency  string
+	Amount    decimal.Decimal
+	Direction string
+	Fees      []NoteFee
+}
+
+// NoteReward notes a reward.
+type NoteReward interface {
+	NoteReward(ctx context.Context, in NoteRewardInput) (NoteOutput, error)
+}
+
+// NoteRewardInput is a reward to note; see RecordRewardInput. Instrument is the code of
+// any instrument. BaseAmount may be left out, as in NoteLine.
+type NoteRewardInput struct {
+	NoteDetails
+	Account    string
+	Instrument string
+	Amount     decimal.Decimal
+	BaseAmount *decimal.Decimal
+	Fees       []NoteFee
+}
+
+// NoteFee is a charge that comes with a transaction; see Fee. Instrument is the code of
+// any instrument, and Category an expense category. BaseAmount may be left out, as in
+// NoteLine.
+type NoteFee struct {
+	Account    string
+	Instrument string
+	Category   string
+	Amount     decimal.Decimal
+	BaseAmount *decimal.Decimal
+	Memo       string
+}
+
+// NoteLine is one category of an expense or an income. Only that of an expense has a
+// Discount.
 type NoteLine struct {
 	Category string
 	Amount   decimal.Decimal
@@ -159,14 +268,14 @@ type UsedRate struct {
 	On       time.Time
 }
 
-// NoteExpenseOutput is the draft.
-type NoteExpenseOutput struct {
+// NoteOutput is the draft.
+type NoteOutput struct {
 	Transaction NamedTransaction
 	// Duplicate is true when the key was used before: nothing was written, and
 	// Transaction is what was recorded then.
 	Duplicate bool
-	// Rate is nil when no rate was needed.
-	Rate *UsedRate
+	// Rates are the rates that were needed, one for each currency.
+	Rates []UsedRate
 }
 
 // ListNotedDrafts lists the drafts that were noted and wait to be confirmed, newest
@@ -203,7 +312,41 @@ type DiscardNotedDraft interface {
 	DiscardNotedDraft(ctx context.Context, id uuid.UUID) (discarded bool, err error)
 }
 
-// GetBookkeepingContext returns what there is to name in an expense, and today.
+// VoidNotedTransaction voids a confirmed transaction that was noted, which stops
+// counting and stays as a record. One that is void already is left as it is, so that
+// the call can be repeated.
+type VoidNotedTransaction interface {
+	VoidNotedTransaction(ctx context.Context, id uuid.UUID) (VoidNotedTransactionOutput, error)
+}
+
+// VoidNotedTransactionOutput is the void transaction.
+type VoidNotedTransactionOutput struct {
+	Transaction NamedTransaction
+	AlreadyVoid bool
+}
+
+// FindTransactions lists transactions of any origin, those of an import too, newest
+// first.
+type FindTransactions interface {
+	FindTransactions(ctx context.Context, in FindTransactionsInput) (FindTransactionsOutput, error)
+}
+
+// FindTransactionsInput filters the list as ListTransactionsInput does, by names, those
+// of archived entries too. What is empty is left open.
+type FindTransactionsInput struct {
+	Status, Kind                  string
+	From, To                      *time.Time
+	Account, Party, Project, Area string
+	Limit, Offset                 int
+}
+
+// FindTransactionsOutput is a page of transactions.
+type FindTransactionsOutput struct {
+	Transactions []NamedTransaction
+	HasMore      bool
+}
+
+// GetBookkeepingContext returns what there is to name in a transaction, and today.
 type GetBookkeepingContext interface {
 	GetBookkeepingContext(ctx context.Context) (BookkeepingContext, error)
 }
@@ -213,13 +356,16 @@ type BookkeepingContext struct {
 	// Today is a date at midnight UTC.
 	Today    time.Time
 	Accounts []BookkeepingAccount
-	// ExpenseCategories are paths, "parent/child" or "parent".
+	// ExpenseCategories and IncomeCategories are paths, "parent/child" or "parent".
 	ExpenseCategories []string
+	IncomeCategories  []string
 	Currencies        []string
-	Areas             []string
-	Projects          []BookkeepingProject
-	Parties           []string
-	Tags              []string
+	// OtherInstruments are those that are not currencies.
+	OtherInstruments []string
+	Areas            []string
+	Projects         []BookkeepingProject
+	Parties          []string
+	Tags             []string
 }
 
 // BookkeepingAccount is an account and the currencies it has been used with.

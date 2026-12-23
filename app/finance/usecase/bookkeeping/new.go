@@ -20,10 +20,16 @@ type Deps struct {
 
 	Transactions     repo.TransactionRepo
 	RecordExpense    usecase.RecordExpense
+	RecordIncome     usecase.RecordIncome
+	RecordTransfer   usecase.RecordTransfer
+	RecordExchange   usecase.RecordExchange
+	RecordDealing    usecase.RecordDealing
+	RecordReward     usecase.RecordReward
 	GetTransaction   usecase.GetTransaction
 	ListTransactions usecase.ListTransactions
 	Confirm          usecase.ConfirmTransactions
 	Discard          usecase.DiscardDraft
+	Void             usecase.VoidTransaction
 	GetBalances      usecase.GetBalances
 
 	ListAccounts    usecase.ListAccounts
@@ -45,6 +51,13 @@ func New(d Deps) *Service { return &Service{d: d} }
 func Module() fx.Option {
 	return fx.Provide(fx.Annotate(New,
 		fx.As(new(usecase.NoteExpense)),
+		fx.As(new(usecase.NoteIncome)),
+		fx.As(new(usecase.NoteTransfer)),
+		fx.As(new(usecase.NoteExchange)),
+		fx.As(new(usecase.NoteDealing)),
+		fx.As(new(usecase.NoteReward)),
+		fx.As(new(usecase.VoidNotedTransaction)),
+		fx.As(new(usecase.FindTransactions)),
 		fx.As(new(usecase.ListNotedDrafts)),
 		fx.As(new(usecase.ConfirmNotedDrafts)),
 		fx.As(new(usecase.DiscardNotedDraft)),
