@@ -19,3 +19,22 @@
 - `record_trade`：買賣非幣別標的，和其他 `record_*` 走同一個流程，先成為草稿。數量與金額都要使用者說，不從價格推算。用標的付的手續費沒有匯率可查，要使用者給台幣金額。
 - `add_instrument`：新增標的，立刻生效，之後不能改，所以要先跟使用者確認。小數位數固定：加密貨幣 8 位，股票與基金 4 位。代碼已存在時回傳原本的。
 - `get_net_worth`、`get_investments`：與網頁同一個 use case。查不到價格的要一起說出來。
+
+## 備份與還原
+
+`make backup` 把正式帳本整個寫成一個檔（預設放 `~/maxos-backups`，只有本人能讀），接著把那個檔還原到旁邊的資料庫，逐列和檔案比對，相符才留下，並印出筆數。所以每次備份都是一次還原演練。`make backup-check FILE=<檔案>` 重驗舊的備份。
+
+檔案沒有加密，也不會自動清掉舊的。**只存在這台電腦的備份擋不住硬碟壞掉，要另外存一份到別的裝置。** 不排程：要自動備份時，用 launchd 或 cron 執行 `make backup`。
+
+還原永遠寫進新的資料庫，不覆蓋既有的：
+
+1. 停掉服務：`docker compose stop maxos`。
+2. `make restore FILE=<檔案> DB=maxos_restored`，中斷或失敗時不會留下這個資料庫。
+3. 核對筆數：`docker compose exec postgres psql -U maxos -d maxos_restored -c 'SELECT status, count(*) FROM fin_transaction GROUP BY status'`，和備份時印出來的一樣。
+4. 換名字，壞掉的那份留著：
+   `docker compose exec postgres psql -U maxos -d postgres -v ON_ERROR_STOP=1 -c 'ALTER DATABASE maxos RENAME TO maxos_broken' -c 'ALTER DATABASE maxos_restored RENAME TO maxos'`
+5. `docker compose up -d`，確認沒問題後再決定要不要刪 `maxos_broken`。
+
+不能只把 `MAXOS_DB_NAME` 改成 `maxos_restored`：`make backup` 與 `make migrate` 固定用 `maxos`，之後的備份會一直備份舊的帳本，而且顯示成功。
+
+新的電腦：取回程式碼，寫好 `.env`，`make up`（會建出空的 `maxos`），再從第 2 步做起；第 4 步的 `maxos_broken` 是那個空的資料庫，可以刪掉。

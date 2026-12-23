@@ -45,14 +45,14 @@ func (s *Service) Capture(ctx context.Context, in usecase.CaptureInput) (usecase
 		return output(stored, false), nil
 	}
 	if !errors.Is(err, repo.ErrDuplicateKey) {
-		return usecase.CaptureOutput{}, fmt.Errorf("insert inbox entry: %w", err)
+		return usecase.CaptureOutput{}, fmt.Errorf("insert inbox item: %w", err)
 	}
 
 	// The key was committed by an earlier call (a concurrent insert blocks until
 	// that call commits), so this read sees it.
 	existing, err := s.repo.GetByKey(ctx, note.IdempotencyKey)
 	if err != nil {
-		return usecase.CaptureOutput{}, fmt.Errorf("get inbox entry by key: %w", err)
+		return usecase.CaptureOutput{}, fmt.Errorf("get inbox item by key: %w", err)
 	}
 	return output(existing, true), nil
 }

@@ -14,31 +14,44 @@ pg() { docker compose exec -T postgres "$@"; }
 # what differs between two dumps of the same data: comments and the word of \restrict.
 data() { sed -e '/^--/d' -e '/^\\restrict /d' -e '/^\\unrestrict /d' | LC_ALL=C sort; }
 
-# Restores the file $1 into the new database $2, and leaves no database when it fails.
-fill() {
-	pg createdb -U maxos -T template0 "$2"
-	if ! pg pg_restore -U maxos -d "$2" --exit-on-error <"$1"; then
-		pg dropdb -U maxos --force "$2"
-		return 1
-	fi
-}
+aside=""      # a database that is dropped at the end
+tmp=""        # a directory that is
+unfinished="" # a file that is
 
-aside=""
-tmp=""
-unfinished=""
+# Every step is tried, whichever fails: the files are of the whole ledger.
 clean() {
-	[ -z "$aside" ] || pg dropdb -U maxos --if-exists --force "$aside"
-	[ -z "$tmp" ] || rm -rf "$tmp"
-	[ -z "$unfinished" ] || rm -f "$unfinished"
+	local code=$?
+	trap - EXIT
+	set +e
+	if [ -n "$tmp" ]; then rm -rf "$tmp" || code=1; fi
+	if [ -n "$unfinished" ]; then rm -f "$unfinished" || code=1; fi
+	if [ -n "$aside" ] && ! pg dropdb -U maxos --if-exists --force "$aside" </dev/null; then
+		echo "the database $aside is left: drop it" >&2
+		code=1
+	fi
+	exit "$code"
 }
 trap clean EXIT
+trap "exit 130" INT
+trap "exit 143" TERM HUP
+
+# Restores the file $1 into the new database $2, which is dropped at the end unless the
+# caller clears aside.
+fill() {
+	pg createdb -U maxos -T template0 "$2" </dev/null
+	aside="$2" # only now: before, it could be one that exists
+	pg pg_restore -U maxos -d "$2" --exit-on-error <"$1"
+}
 
 check() {
 	tmp="$(mktemp -d)" # only its owner can read it
-	aside="maxos_backup_check_$$"
-	fill "$1" "$aside"
+	fill "$1" "maxos_backup_check_$$"
 	pg pg_restore --data-only -f - <"$1" | data >"$tmp/file"
-	pg pg_dump -U maxos --data-only "$aside" 2>/dev/null | data >"$tmp/restored"
+	# It warns of tables that refer to themselves, which does not matter here.
+	if ! pg pg_dump -U maxos --data-only "$aside" 2>"$tmp/errors" | data >"$tmp/restored"; then
+		cat "$tmp/errors" >&2
+		return 1
+	fi
 	if ! cmp -s "$tmp/file" "$tmp/restored"; then
 		echo "what was restored is not what the file holds" >&2
 		return 1
@@ -76,6 +89,7 @@ check)
 restore)
 	[ -f "${2:-}" ] && [ -n "${3:-}" ] || usage
 	fill "$2" "$3"
+	aside=""
 	echo "restored into $3"
 	;;
 *) usage ;;
