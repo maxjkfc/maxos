@@ -53,9 +53,18 @@ func TestTheCostOfAHoldingIsTheAverageOne(t *testing.T) {
 		{"and where it arrived first", [][]p{
 			trade(1, "-1", twd, "80"), trade(1, "1", twd, "-90"), one(posting(10, model.BookAdjustment, coinID, "-1", "0")), one(posting(10, model.BookAdjustment, coinID, "1", "0")),
 		}, "0 0 10", "true false"},
+		{"a transfer of all of it that was missed, where it left first", [][]p{
+			trade(1, "-1", twd, "80"), one(posting(1, model.BookAdjustment, coinID, "1", "0")), one(posting(10, model.BookAdjustment, coinID, "-1", "0")),
+		}, "1 80 0", "false false"},
+		{"and sold before it is found", [][]p{
+			trade(1, "-1", twd, "80"), one(posting(1, model.BookAdjustment, coinID, "1", "0")), trade(1, "1", twd, "-90"), one(posting(10, model.BookAdjustment, coinID, "-1", "0")),
+		}, "0 0 10", "false false"},
+		{"part of what was lost is found", [][]p{
+			trade(1, "-4", twd, "80"), one(posting(1, model.BookAdjustment, coinID, "2", "0")), trade(10, "-2", twd, "400"), one(posting(10, model.BookAdjustment, coinID, "-1", "0")),
+		}, "5 460 0", "false false"},
 		{"more is missing than there is", [][]p{
 			trade(1, "-1", twd, "80"), one(posting(1, model.BookAdjustment, coinID, "3", "0")), trade(10, "-1", twd, "90"), one(posting(10, model.BookAdjustment, coinID, "-3", "0")),
-		}, "2 180 0", "false false"},
+		}, "2 170 0", "false false"},
 		{"what is found of nothing costs the price", [][]p{one(posting(10, model.BookAdjustment, coinID, "-1", "0"))}, "1 110 0", "true false"},
 		{"a rate is missing", [][]p{trade(5, "-1", dollarID, "2")}, "1 0 0", "false true"},
 	} {
