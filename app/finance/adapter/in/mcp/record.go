@@ -35,7 +35,7 @@ type detailsInput struct {
 type feeInput struct {
 	Account   string `json:"account" jsonschema:"The account the fee is paid from."`
 	Currency  string `json:"currency" jsonschema:"The code of what the fee is paid in: a currency, or another instrument such as TRX."`
-	Amount    string `json:"amount" jsonschema:"As a plain number. It is taken out of the account besides the amount of the transaction, so that amount has to be the one before the fee."`
+	Amount    string `json:"amount" jsonschema:"As a plain number. It is taken out of the account besides the amount of the transaction, so it must not be in that amount as well."`
 	AmountTWD string `json:"amount_twd,omitempty" jsonschema:"Only when the fee is not in TWD, and only when the owner or the receipt says the amount in TWD. Otherwise leave it out: the server uses the exchange rate of the day."`
 	Category  string `json:"category" jsonschema:"An expense category, the one for fees."`
 	Memo      string `json:"memo,omitempty"`
@@ -209,7 +209,7 @@ type transferInput struct {
 	FromAccount string     `json:"from_account"`
 	ToAccount   string     `json:"to_account"`
 	Currency    string     `json:"currency" jsonschema:"The code of what moves: a currency, or another instrument such as BTC."`
-	Amount      string     `json:"amount" jsonschema:"What arrives, as a plain number. A fee is not in it."`
+	Amount      string     `json:"amount" jsonschema:"What arrives in to_account, as a plain number. The fee is not in it: when 100 were sent and a fee of 1 was taken out of them, it is 99, with a fee of 1 from from_account."`
 	Fees        []feeInput `json:"fees,omitempty" jsonschema:"Fees that were charged, besides the amount."`
 }
 
@@ -257,7 +257,7 @@ type dealingInput struct {
 	Account   string     `json:"account" jsonschema:"The owner's account that the money left or came into."`
 	Party     string     `json:"party"`
 	Currency  string     `json:"currency"`
-	Amount    string     `json:"amount" jsonschema:"As a plain number, greater than zero in either direction, before any fee."`
+	Amount    string     `json:"amount" jsonschema:"As a plain number, greater than zero in either direction. The fee is not in it: paid_out, it is what the party gets; received, it is what the party paid, before any fee was taken out."`
 	Fees      []feeInput `json:"fees,omitempty" jsonschema:"Fees that were charged, besides the amount."`
 }
 

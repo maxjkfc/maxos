@@ -71,6 +71,13 @@ func TestEachKindIsNotedConfirmedAndCounts(t *testing.T) {
 			balances: []string{"國泰Cube 信用卡 5000 TWD", "國泰銀行 -5015 TWD"},
 		},
 		{
+			// 100 were sent and 1 of them was the fee: as the description of amount says it.
+			name: "a transfer with the fee taken out of it", tool: "record_transfer", kind: "transfer",
+			args:     map[string]any{"from_account": "海妖", "to_account": "國泰銀行", "currency": "USDT", "amount": "99", "fees": fee("海妖", "USDT", "1")},
+			want:     []string{"account(海妖) -99 USDT", "account(國泰銀行) 99 USDT", "account(海妖) -1 USDT", "expense(手續費) 1 USDT =33.11"},
+			balances: []string{"國泰銀行 99 USDT", "海妖 -100 USDT"},
+		},
+		{
 			name: "moving what is not a currency", tool: "record_transfer", kind: "transfer",
 			args:     map[string]any{"from_account": "海妖", "to_account": "國泰銀行", "currency": "btc", "amount": "0.01"},
 			want:     []string{"account(海妖) -0.01 BTC", "account(國泰銀行) 0.01 BTC"},

@@ -375,7 +375,7 @@ type BookkeepingAccount struct {
 	Currencies []string
 }
 
-// BookkeepingProject is a project; ActiveToday says that an expense of today goes to it
+// BookkeepingProject is a project; ActiveToday says that a transaction of today goes to it
 // by itself.
 type BookkeepingProject struct {
 	Name        string
