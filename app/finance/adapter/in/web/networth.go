@@ -21,8 +21,13 @@ type netWorthView struct {
 	// Missing are the codes of what has no price today, which the total is without.
 	Missing []string
 	Lines   []netWorthLine
-	Chart   template.HTML
-	Months  []netWorthMonth
+	// Groups are the ways the total is divided; a way that has no shares is left out.
+	Groups []netWorthGroup
+	// Unsettled tells that the ways by account are left out, because the ledger changed while
+	// the page was being made.
+	Unsettled bool
+	Chart     template.HTML
+	Months    []netWorthMonth
 }
 
 type netWorthLine struct {
@@ -34,6 +39,20 @@ type netWorthLine struct {
 	Price    string
 	PriceOn  string
 	Value    *amountView
+	Percent  string
+}
+
+// netWorthGroup is one way of dividing the net worth, and its shares.
+type netWorthGroup struct {
+	Title  string
+	Column string
+	Shares []netWorthShare
+}
+
+type netWorthShare struct {
+	Label   string
+	Value   amountView
+	Percent string
 }
 
 type netWorthPart struct {
@@ -59,11 +78,11 @@ func (h *handlers) netWorth(r *http.Request) (webserver.Page, error) {
 	if _, err := queryOf(r); err != nil {
 		return webserver.Page{}, err
 	}
-	worth, err := h.p.GetNetWorth.GetNetWorth(ctx, usecase.GetNetWorthInput{})
+	worth, err := h.p.GetNetWorth.GetNetWorth(ctx, usecase.GetNetWorthInput{Composition: true})
 	if err != nil {
 		return webserver.Page{}, fail(err)
 	}
-	names, err := h.loadRefs(ctx, 0)
+	names, err := h.loadRefs(ctx, needInstitutions)
 	if err != nil {
 		return webserver.Page{}, fail(err)
 	}
@@ -71,7 +90,7 @@ func (h *handlers) netWorth(r *http.Request) (webserver.Page, error) {
 }
 
 func buildNetWorth(r *refs, in usecase.GetNetWorthOutput) netWorthView {
-	v := netWorthView{Day: webserver.FormatDate(in.Day), Total: r.base(in.Total)}
+	v := netWorthView{Day: webserver.FormatDate(in.Day), Total: r.base(in.Total), Unsettled: in.Unsettled}
 	for _, l := range in.Lines {
 		i, _ := r.instrument(l.InstrumentID)
 		line := netWorthLine{Code: i.Code, Name: i.Name, Quantity: r.money(l.InstrumentID, l.Quantity)}
@@ -95,7 +114,30 @@ func buildNetWorth(r *refs, in usecase.GetNetWorthOutput) netWorthView {
 		if l.Value != nil {
 			line.Value = new(r.base(*l.Value))
 		}
+		line.Percent = percentText(l.Percent)
 		v.Lines = append(v.Lines, line)
+	}
+
+	classes := netWorthGroup{Title: "依標的的種類", Column: "種類"}
+	for _, s := range in.Classes {
+		classes.Shares = append(classes.Shares, shareView(r, netWorthClassLabel(s.Class), s.NetWorthShare))
+	}
+	kinds := netWorthGroup{Title: "依帳戶的種類", Column: "帳戶的種類"}
+	for _, s := range in.AccountKinds {
+		kinds.Shares = append(kinds.Shares, shareView(r, holderLabel(s, accountKindLabel(s.AccountKind)), s.NetWorthShare))
+	}
+	institutions := netWorthGroup{Title: "依機構", Column: "機構"}
+	for _, s := range in.Institutions {
+		label := "沒有機構"
+		if s.InstitutionID != nil {
+			label = r.name(*s.InstitutionID)
+		}
+		institutions.Shares = append(institutions.Shares, shareView(r, holderLabel(s, label), s.NetWorthShare))
+	}
+	for _, g := range []netWorthGroup{classes, kinds, institutions} {
+		if len(g.Shares) > 0 {
+			v.Groups = append(v.Groups, g)
+		}
 	}
 
 	bars := make([]svgchart.Bar, 0, len(in.Months))
@@ -115,6 +157,26 @@ func buildNetWorth(r *refs, in usecase.GetNetWorthOutput) netWorthView {
 		v.Chart = svgchart.Columns(svgchart.Chart{ID: "net-worth", Title: "每個月底的淨資產"}, bars)
 	}
 	return v
+}
+
+// holderLabel is what the holder of a share is called: the parties, or the label given.
+func holderLabel(s usecase.NetWorthHolderShare, label string) string {
+	if s.Dealings {
+		return dealingLabel
+	}
+	return label
+}
+
+func shareView(r *refs, label string, s usecase.NetWorthShare) netWorthShare {
+	return netWorthShare{Label: label, Value: r.base(s.Value), Percent: percentText(s.Percent)}
+}
+
+// percentText writes a share of the net worth, and a dash when there is none to write.
+func percentText(percent *decimal.Decimal) string {
+	if percent == nil {
+		return "—"
+	}
+	return webserver.FormatAmount(*percent, 1) + "%"
 }
 
 // changeView writes why the net worth changed, and is nil when that is not known.

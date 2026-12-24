@@ -17,14 +17,21 @@ const MaxNetWorthMonths = 120
 //
 // An instrument is worth its price of the day, or of the last day before it that has one,
 // but no more than two weeks before. One that has none is left out of the totals and named.
+//
+// What today's is made of is given, when it is asked for, three ways, each of which adds up
+// to it: by what sort of thing is held, by the kind of account that holds it, and by the
+// institution that keeps the account. What is still to be charged of instalments counts with
+// its account, and what parties owe is a share of its own, for no account holds it.
 type GetNetWorth interface {
 	GetNetWorth(ctx context.Context, in GetNetWorthInput) (GetNetWorthOutput, error)
 }
 
 // GetNetWorthInput says how many months to go back, the one today is in included: 1 to
-// MaxNetWorthMonths, and 12 when it is zero.
+// MaxNetWorthMonths, and 12 when it is zero. Composition asks for what today's is made of,
+// which takes two more reads.
 type GetNetWorthInput struct {
-	Months int
+	Months      int
+	Composition bool
 }
 
 // NetWorthLine is what I have of an instrument.
@@ -40,6 +47,47 @@ type NetWorthLine struct {
 	Price   *decimal.Decimal
 	PriceOn *time.Time
 	Value   *decimal.Decimal
+	// Percent is how much of the net worth Value is, to one place. It is nil when there is no
+	// price, when the net worth is not above nothing, and when the composition is not asked for.
+	Percent *decimal.Decimal
+}
+
+// NetWorthClass is a sort of thing that is held.
+type NetWorthClass string
+
+// The sorts of thing that are held: the base currency, the other currencies (USDT among
+// them), and what is not a currency by its kind.
+const (
+	NetWorthClassBase    NetWorthClass = "base"
+	NetWorthClassForeign NetWorthClass = "foreign"
+	NetWorthClassCrypto  NetWorthClass = "crypto"
+	NetWorthClassStock   NetWorthClass = "stock"
+	NetWorthClassFund    NetWorthClass = "fund"
+)
+
+// NetWorthShare is a part of the net worth of today: what it is worth, which is negative
+// for what is owed, and how much of the net worth that is, to one place. Percent is nil when
+// the net worth is not above nothing.
+type NetWorthShare struct {
+	Value   decimal.Decimal
+	Percent *decimal.Decimal
+}
+
+// NetWorthClassShare is what is held of one sort of thing.
+type NetWorthClassShare struct {
+	Class NetWorthClass
+	NetWorthShare
+}
+
+// NetWorthHolderShare is what one kind of account, or the accounts of one institution, hold.
+// Dealings is true for the share that no account holds: what parties owe me less what I owe
+// them. Otherwise AccountKind is set in the shares by kind of account, and InstitutionID in
+// those by institution, where nil is the accounts that have none.
+type NetWorthHolderShare struct {
+	Dealings      bool
+	AccountKind   string
+	InstitutionID *uuid.UUID
+	NetWorthShare
 }
 
 // NetWorthChange is why the net worth changed. All but Expense, which is positive and takes
@@ -82,6 +130,17 @@ type GetNetWorthOutput struct {
 	// Lines are the instruments that there is something of, by the size of their value, the
 	// largest first, and those without a price last.
 	Lines []NetWorthLine
+	// Classes, AccountKinds and Institutions are what Total is made of, each the largest
+	// first, without the shares that are worth nothing and without what has no price. They
+	// are nil when the composition is not asked for. AccountKinds and Institutions are nil as
+	// well when the balances of the accounts are not those that Total was worked out of,
+	// because a transaction was confirmed or made void in between: then they would not add up.
+	Classes      []NetWorthClassShare
+	AccountKinds []NetWorthHolderShare
+	Institutions []NetWorthHolderShare
+	// Unsettled tells that AccountKinds and Institutions are left out for that reason: asking
+	// again gives them.
+	Unsettled bool
 	// Months are oldest first, from the first month that has a transaction.
 	Months []NetWorthMonth
 }

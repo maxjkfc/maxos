@@ -99,3 +99,38 @@ func TestWhatHappensToTheNetWorthIsOfItsOwnSource(t *testing.T) {
 		}
 	})
 }
+
+func TestAShareOfTheNetWorthIsAPercentageOnlyOfOneThatIsAboveNothing(t *testing.T) {
+	for _, tt := range []struct{ part, whole, want string }{
+		{"1", "3", "33.3"}, {"2", "3", "66.7"}, {"-50", "200", "-25"}, {"300", "200", "150"}, {"0", "200", "0"},
+		{"1", "0", ""}, {"1", "-5", ""},
+	} {
+		got, ok := model.PercentOf(decimal.RequireFromString(tt.part), decimal.RequireFromString(tt.whole))
+		if ok != (tt.want != "") || (ok && !got.Equal(decimal.RequireFromString(tt.want))) {
+			t.Errorf("%s of %s is %s, %v, want %q", tt.part, tt.whole, got, ok, tt.want)
+		}
+	}
+}
+
+func TestPartsThatWereRoundedAreSettledToAddUpToTheWhole(t *testing.T) {
+	for _, tt := range []struct {
+		name, whole string
+		parts       []string
+		want        string
+	}{
+		{"three thirds lack a cent, which the first of the largest gets", "100.00", []string{"33.33", "33.33", "33.33"}, "[33.34 33.33 33.33]"},
+		{"what is over is taken from the largest", "10", []string{"3", "6", "2"}, "[3 5 2]"},
+		{"a debt is the largest by its size", "-90", []string{"10", "-101"}, "[10 -100]"},
+		{"parts that add up are left", "5", []string{"2", "3"}, "[2 3]"},
+		{"none", "5", nil, "[]"},
+	} {
+		parts := make([]decimal.Decimal, len(tt.parts))
+		for i, p := range tt.parts {
+			parts[i] = decimal.RequireFromString(p)
+		}
+		model.SettleParts(decimal.RequireFromString(tt.whole), parts)
+		if got := fmt.Sprint(parts); got != tt.want {
+			t.Errorf("%s: %s, want %s", tt.name, got, tt.want)
+		}
+	}
+}

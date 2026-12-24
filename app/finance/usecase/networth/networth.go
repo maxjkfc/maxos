@@ -27,6 +27,7 @@ const defaultMonths = 12
 // Service implements usecase.GetNetWorth, GetInvestments and SetCostBasis.
 type Service struct {
 	transactions repo.TransactionRepo
+	accounts     repo.AccountRepo
 	instruments  repo.InstrumentRepo
 	bases        repo.CostBasisRepo
 	prices       rate.History
@@ -40,8 +41,8 @@ var (
 )
 
 // New returns the use cases.
-func New(transactions repo.TransactionRepo, instruments repo.InstrumentRepo, bases repo.CostBasisRepo, prices rate.History, clk clock.Clock) *Service {
-	return &Service{transactions: transactions, instruments: instruments, bases: bases, prices: prices, clock: clk}
+func New(transactions repo.TransactionRepo, accounts repo.AccountRepo, instruments repo.InstrumentRepo, bases repo.CostBasisRepo, prices rate.History, clk clock.Clock) *Service {
+	return &Service{transactions: transactions, accounts: accounts, instruments: instruments, bases: bases, prices: prices, clock: clk}
 }
 
 // Module provides the use cases to the Fx graph.
@@ -110,6 +111,11 @@ func (s *Service) GetNetWorth(ctx context.Context, in usecase.GetNetWorthInput) 
 	}
 	out.Total = worth.Total
 	out.Lines = book.lines(model.PositionsOn(flows, today), today)
+	if in.Composition {
+		if err := s.compose(ctx, &out, book, today); err != nil {
+			return usecase.GetNetWorthOutput{}, err
+		}
+	}
 	return out, nil
 }
 
@@ -151,6 +157,7 @@ type movedInstruments map[uuid.UUID]bool
 type priceBook struct {
 	codes    map[uuid.UUID]string
 	currency map[uuid.UUID]bool
+	kinds    map[uuid.UUID]model.InstrumentKind
 	prices   map[uuid.UUID][]rate.Rate // oldest first
 	places   int32
 }
@@ -164,7 +171,10 @@ func (s *Service) priceBook(ctx context.Context, moved movedInstruments, from, t
 	if err != nil {
 		return nil, fmt.Errorf("list the instruments: %w", err)
 	}
-	b := &priceBook{codes: make(map[uuid.UUID]string), currency: make(map[uuid.UUID]bool), prices: make(map[uuid.UUID][]rate.Rate)}
+	b := &priceBook{
+		codes: make(map[uuid.UUID]string), currency: make(map[uuid.UUID]bool), kinds: make(map[uuid.UUID]model.InstrumentKind),
+		prices: make(map[uuid.UUID][]rate.Rate),
+	}
 	type answer struct {
 		id     uuid.UUID
 		prices []rate.Rate
@@ -174,6 +184,7 @@ func (s *Service) priceBook(ctx context.Context, moved movedInstruments, from, t
 	for _, i := range instruments {
 		b.currency[i.ID] = i.IsCurrency
 		b.codes[i.ID] = i.Code
+		b.kinds[i.ID] = i.Kind
 		switch {
 		case i.ID == model.BaseCurrencyID:
 			b.places = int32(i.Decimals)

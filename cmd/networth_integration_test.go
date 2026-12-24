@@ -85,7 +85,7 @@ func TestNetWorthIsExplainedByWhereItCameFromThroughTheRealUseCases(t *testing.T
 	recorded(w.RecordReward.RecordReward(ctx, usecase.RecordRewardInput{RecordDetails: at(nov), AccountID: w.card, InstrumentID: twd, Amount: dec("20")}))
 	w.expense(nov, &w.home, nil, w.cash, w.food, "99999") // a draft
 
-	out, err := w.GetNetWorth.GetNetWorth(ctx, usecase.GetNetWorthInput{})
+	out, err := w.GetNetWorth.GetNetWorth(ctx, usecase.GetNetWorthInput{Composition: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,6 +113,30 @@ func TestNetWorthIsExplainedByWhereItCameFromThroughTheRealUseCases(t *testing.T
 	}
 	if !out.Total.Equal(dec("301090")) || len(out.Lines) != 3 || out.Lines[2].InstrumentID != btc.ID || !out.Lines[2].Value.Equal(dec("1800")) {
 		t.Errorf("today %s of %+v", out.Total, out.Lines)
+	}
+	// What it is made of, three ways: the cash has 99,500, the bank 96,800 and 90 dollars at 33,
+	// the wallet 100,000 and the 1.5 BTC, and the card the reward. No account has an institution.
+	var classes, kinds, institutions []string
+	for _, s := range out.Classes {
+		classes = append(classes, fmt.Sprint(s.Class, " ", s.Value, " ", *s.Percent))
+	}
+	for _, s := range out.AccountKinds {
+		kinds = append(kinds, fmt.Sprint(s.AccountKind, " ", s.Value, " ", *s.Percent))
+	}
+	for _, s := range out.Institutions {
+		institutions = append(institutions, fmt.Sprint(s.InstitutionID, " ", s.Dealings, " ", s.Value, " ", *s.Percent))
+	}
+	if want := []string{"base 296320 98.4", "foreign 2970 1", "crypto 1800 0.6"}; !slices.Equal(classes, want) {
+		t.Errorf("by what is held: %v, want %v", classes, want)
+	}
+	if want := []string{"wallet 101800 33.8", "bank 99770 33.1", "cash 99500 33", "card 20 0"}; !slices.Equal(kinds, want) {
+		t.Errorf("by kind of account: %v, want %v", kinds, want)
+	}
+	if want := []string{"<nil> false 301090 100"}; !slices.Equal(institutions, want) {
+		t.Errorf("by institution: %v, want %v", institutions, want)
+	}
+	if p := out.Lines[2].Percent; p == nil || !p.Equal(dec("0.6")) {
+		t.Errorf("the bitcoin is %v of it, want 0.6", p)
 	}
 	// The two cost 60 dollars at 31; one of them, 930 of cost, went for 1,600, and the half that was
 	// found keeps the average.

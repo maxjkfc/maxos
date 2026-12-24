@@ -99,6 +99,32 @@ func WorthOn(flows []Flow, day time.Time, v Valuer) Worth {
 	return w
 }
 
+// PercentOf is how many hundredths of the whole a part is, to one place. ok is false when the
+// whole is not above nothing: a share of what is owed says nothing.
+func PercentOf(part, whole decimal.Decimal) (percent decimal.Decimal, ok bool) {
+	if !whole.IsPositive() {
+		return decimal.Zero, false
+	}
+	return part.Shift(2).DivRound(whole, 1), true
+}
+
+// SettleParts makes parts that were each rounded add up to the whole, which was rounded
+// once: what they lack of it goes to the largest of them, the first of those that are as
+// large. It does nothing when there are no parts.
+func SettleParts(whole decimal.Decimal, parts []decimal.Decimal) {
+	if len(parts) == 0 {
+		return
+	}
+	largest, lack := 0, whole
+	for i, p := range parts {
+		lack = lack.Sub(p)
+		if p.Abs().GreaterThan(parts[largest].Abs()) {
+			largest = i
+		}
+	}
+	parts[largest] = parts[largest].Add(lack)
+}
+
 // Earnings are what was earned and spent. Income and Rewards add to the net worth, and Expense,
 // which is positive, takes away: their base amounts, what was missed and found by a
 // reconciliation included.
