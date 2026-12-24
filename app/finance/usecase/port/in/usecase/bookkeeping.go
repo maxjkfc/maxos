@@ -82,6 +82,8 @@ type NamedTransaction struct {
 	PostedOn    *time.Time
 	Description string
 	Merchant    string
+	// DividendOf is the code of what an income is the dividend of, and empty otherwise.
+	DividendOf string
 	// Project and Area are empty when it has none.
 	Project  string
 	Area     string
@@ -163,6 +165,8 @@ type NoteIncomeInput struct {
 	Currency string
 	Lines    []NoteLine
 	Fees     []NoteFee
+	// DividendOf is the code of what it is the cash dividend of; empty when it is none.
+	DividendOf string
 }
 
 // NoteTransfer notes a transfer between two accounts of the owner.
@@ -407,6 +411,19 @@ type NoteTradeInput struct {
 	Fees        []NoteFee
 }
 
+// NoteShareChange notes a split, a stock dividend or a reverse split.
+type NoteShareChange interface {
+	NoteShareChange(ctx context.Context, in NoteShareChangeInput) (NoteOutput, error)
+}
+
+// NoteShareChangeInput is a change to note; see RecordShareChangeInput.
+type NoteShareChangeInput struct {
+	NoteDetails
+	Instrument string
+	Account    string
+	Change     decimal.Decimal
+}
+
 // AddInstrument adds an instrument that is not a currency, so that it can be traded. When there
 // is one with the code already it is returned as it is, and nothing is added.
 type AddInstrument interface {
@@ -414,7 +431,8 @@ type AddInstrument interface {
 }
 
 // AddInstrumentInput is the instrument. Kind is "crypto", "stock" or "fund"; the places of its
-// quantities are eight for the first and four for the others.
+// quantities are eight for the first, none for a security of Taiwan, which has whole shares, six
+// for another stock and four for another fund.
 type AddInstrumentInput struct {
 	Code, Name, Kind string
 }

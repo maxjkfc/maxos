@@ -43,6 +43,9 @@ type TransactionFilter struct {
 	// CategoryID limits the list to the transactions with a posting of that category or of a
 	// subcategory of it.
 	CategoryID *uuid.UUID
+	// InstrumentID limits the list to the transactions that move that instrument or are a
+	// dividend of it.
+	InstrumentID *uuid.UUID
 	// PlanID limits the list to the transactions of that instalment plan.
 	PlanID *uuid.UUID
 	// ProjectID and AreaID limit the list to the transactions of that project and
@@ -220,6 +223,9 @@ type TransactionRepo interface {
 	// Flows returns what the confirmed transactions up to and including the day added to
 	// each book, for each day, kind and instrument, in no order that matters.
 	Flows(ctx context.Context, day time.Time) ([]model.Flow, error)
+	// Dividends returns what each instrument paid in cash dividends up to and including the
+	// day, by the confirmed transactions, in no order.
+	Dividends(ctx context.Context, day time.Time) ([]model.Dividends, error)
 	// InvestmentPostings returns the postings of the confirmed transactions up to and
 	// including the day that say where an instrument that is not a currency came from or
 	// went to, and what it was traded for, oldest first.

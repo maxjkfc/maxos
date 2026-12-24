@@ -25,6 +25,9 @@ type Cached struct {
 	source rate.History
 	now    func() time.Time
 	logger *slog.Logger
+	fresh  time.Duration
+	// honest is whether a failure is told even when there are prices from before.
+	honest bool
 
 	mu      sync.Mutex
 	entries map[rate.Instrument]*entry
@@ -43,7 +46,16 @@ var _ rate.History = (*Cached)(nil)
 // NewCached returns the history with a memory. now is the time it is,
 // and the logger is told of the failures, which the answers do not show.
 func NewCached(source rate.History, now func() time.Time, logger *slog.Logger) *Cached {
-	return &Cached{source: source, now: now, logger: logger, entries: make(map[rate.Instrument]*entry)}
+	return &Cached{source: source, now: now, logger: logger, fresh: freshFor, entries: make(map[rate.Instrument]*entry)}
+}
+
+// NewShared returns the history for another that is remembered itself, and that asks for the same
+// thing many times at once: it is asked once, and forgets soon. A failure is told, for what is
+// worked out of prices that lack days must not be remembered as if it had them all.
+func NewShared(source rate.History, now func() time.Time, logger *slog.Logger) *Cached {
+	c := NewCached(source, now, logger)
+	c.fresh, c.honest = failedFor, true
+	return c
 }
 
 // Prices answers from memory when it has the days and they are fresh.
@@ -62,7 +74,7 @@ func (c *Cached) Prices(ctx context.Context, i rate.Instrument, from, to time.Ti
 	if !known || c.now().After(e.until) {
 		e.ask(ctx, c, i, from, to)
 	}
-	if e.err != nil && len(e.prices) == 0 {
+	if e.err != nil && (c.honest || len(e.prices) == 0) {
 		return nil, e.err
 	}
 	var out []rate.Rate
@@ -100,5 +112,5 @@ func (e *entry) ask(ctx context.Context, c *Cached, i rate.Instrument, from, to 
 		e.until = c.now().Add(failedFor)
 		return
 	}
-	e.prices, e.until = prices, c.now().Add(freshFor)
+	e.prices, e.until = prices, c.now().Add(c.fresh)
 }

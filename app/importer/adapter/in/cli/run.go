@@ -27,6 +27,7 @@ var ledgerKindText = map[string]string{
 	"transfer":       "轉帳",
 	"exchange":       "換匯",
 	"trade":          "買賣",
+	"share_change":   "配股與分割",
 	"reward":         "回饋",
 	"dealing":        "往來增減",
 	"instalment":     "分期",

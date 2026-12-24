@@ -1103,6 +1103,46 @@ func TestTheInvestments(t *testing.T) {
 	wantIn(t, table, "200.00", "含估計", "2026-11-20 訂正", "160.00", "2026-11-20", `amt neg">−20.00`, "算不出來", "查不到")
 }
 
+func TestTheDividendsAndTheTransactionsOfAnInvestment(t *testing.T) {
+	f := newFake()
+	stock := seqID(50)
+	f.instruments = append(f.instruments, usecase.Instrument{ID: stock, Code: "0050", Name: "元大台灣50", Kind: "stock"})
+	f.invested = usecase.GetInvestmentsOutput{Day: date(2026, 11, 21), Dividends: dec("270"), Investments: []usecase.Investment{
+		{InstrumentID: stock, Quantity: dec("450"), Dividends: dec("270"), Since: date(2025, 3, 4)}, {InstrumentID: btc, Quantity: dec("1"), Since: date(2025, 3, 4)},
+	}}
+	s := f.site(t)
+	page := s.page("/app/investments")
+	wantIn(t, textOf(page), "領過的股利 270.00 TWD", "0050 元大台灣50 股票 450 股（0050）")
+	if n := strings.Count(textOf(page), "查不到"); n != 2 {
+		t.Errorf("%d have no price to be found, want the two that are held", n)
+	}
+	f.invested.Investments[0].Quantity = dec("0")
+	if n := strings.Count(textOf(s.page("/app/investments")), "查不到"); n != 1 {
+		t.Errorf("%d have no price to be found, want the one that is held", n)
+	}
+	href := "/app/transactions?from=2025-03-04&amp;instrument=" + stock.String() + "&amp;to=2026-11-21&amp;view=range"
+	wantIn(t, page, `<a href="`+href+`">0050</a>`)
+
+	dividend := transaction(seqID(1), "income", "confirmed", date(2026, 11, 6), accountPosting(1, checking, twd, "270"),
+		usecase.Posting{Seq: 2, Book: "income", CategoryID: &salary, InstrumentID: twd, Quantity: dec("-270")})
+	dividend.DividendOf = &stock
+	split := transaction(seqID(2), "share_change", "confirmed", date(2026, 11, 4), accountPosting(1, checking, stock, "300"),
+		usecase.Posting{Seq: 2, Book: "conversion", InstrumentID: stock, Quantity: dec("-300")})
+	f.listed = []usecase.Transaction{dividend, split}
+	f.byID[dividend.ID] = dividend
+	page = s.page("/app/transactions?month=2026-11&instrument=" + stock.String())
+	if in := f.listedIn; in.InstrumentID == nil || *in.InstrumentID != stock {
+		t.Errorf("asked %+v", in)
+	}
+	wantIn(t, page, `<option value="`+stock.String()+`" selected>0050 元大台灣50</option>`, `instrument=`+stock.String()+`&amp;month=2026-10" rel="prev"`)
+	wantIn(t, between(page, `<form class="range"`, "</form>"), `name="instrument" value="`+stock.String()+`"`)
+	wantCell(t, rowOf(page, dividend), "tx-sub", "0050 元大台灣50 的股利")
+	wantCell(t, rowOf(page, split), "tx-cat", "配股與分割")
+	wantIn(t, textOf(s.page("/app/transactions/"+dividend.ID.String())), "股利來自 0050 元大台灣50")
+	f.byID[split.ID] = split
+	wantIn(t, textOf(s.page("/app/transactions/"+split.ID.String())), "中介（配股與分割）")
+}
+
 func TestTheReviewOfAMonth(t *testing.T) {
 	f := newFake() // the 21st of November
 	s := f.site(t)

@@ -21,6 +21,7 @@ var kindOptions = []option{
 	{string(model.KindTransfer), "轉帳"},
 	{string(model.KindExchange), "換匯"},
 	{string(model.KindTrade), "買賣"},
+	{string(model.KindShareChange), "配股與分割"},
 	{string(model.KindReward), "回饋"},
 	{string(model.KindDealing), "往來增減"},
 	{string(model.KindInstalment), "分期"},
@@ -66,5 +67,19 @@ func accountKindLabel(kind string) string {
 		return "貸款"
 	default:
 		return kind
+	}
+}
+
+// instrumentKindLabel is what an instrument of that kind is.
+func instrumentKindLabel(kind string) string {
+	switch model.InstrumentKind(kind) {
+	case model.InstrumentKindStock:
+		return "股票"
+	case model.InstrumentKindFund:
+		return "基金"
+	case model.InstrumentKindCrypto:
+		return "加密貨幣"
+	default:
+		return ""
 	}
 }

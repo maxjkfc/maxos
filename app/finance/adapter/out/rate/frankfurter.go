@@ -30,7 +30,10 @@ type Frankfurter struct {
 	client  *http.Client
 }
 
-var _ rate.Source = (*Frankfurter)(nil)
+var (
+	_ rate.Source  = (*Frankfurter)(nil)
+	_ rate.History = (*Frankfurter)(nil)
+)
 
 // NewFrankfurter returns a source that asks the API at baseURL.
 func NewFrankfurter(baseURL string) *Frankfurter {

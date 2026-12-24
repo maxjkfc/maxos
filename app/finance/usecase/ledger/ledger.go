@@ -53,6 +53,7 @@ var (
 	_ usecase.RecordTransfer       = (*Service)(nil)
 	_ usecase.RecordExchange       = (*Service)(nil)
 	_ usecase.RecordTrade          = (*Service)(nil)
+	_ usecase.RecordShareChange    = (*Service)(nil)
 	_ usecase.RecordDealing        = (*Service)(nil)
 	_ usecase.RecordReward         = (*Service)(nil)
 	_ usecase.RecordBillInstalment = (*Service)(nil)

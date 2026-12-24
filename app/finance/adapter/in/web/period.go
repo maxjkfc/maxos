@@ -193,7 +193,7 @@ func (p period) nav(path string, others url.Values, today time.Time) periodNav {
 // params are the parameters that have a value, each once, in a fixed order.
 func params(q url.Values) []param {
 	var out []param
-	for _, name := range []string{"month", "view", "on", "from", "to", "account", "category", "status", "kind", "periods"} {
+	for _, name := range []string{"month", "view", "on", "from", "to", "account", "category", "instrument", "status", "kind", "periods"} {
 		if value := q.Get(name); value != "" {
 			out = append(out, param{name, value})
 		}

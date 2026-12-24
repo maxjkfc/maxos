@@ -117,6 +117,7 @@ type FinTransaction struct {
 	PlanSeq        *int32
 	PostedOn       *time.Time
 	InboxItemID    uuid.NullUUID
+	DividendOf     uuid.NullUUID
 }
 
 type FinTransactionTag struct {

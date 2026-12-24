@@ -41,9 +41,11 @@ type filterView struct {
 	Period     []param
 	Accounts   []choice
 	Categories []choiceGroup
-	Statuses   []choice
-	Kinds      []choice
-	Reset      string
+	// Instruments are those that are no currency; there is no filter when there are none.
+	Instruments []choice
+	Statuses    []choice
+	Kinds       []choice
+	Reset       string
 	// WithoutPeriods is whether the list leaves the periods of instalment plans out,
 	// which the form keeps, and WithPeriods is the link to the same list with them.
 	WithoutPeriods bool
@@ -110,7 +112,7 @@ type movement struct {
 // asks for one page, and reads the lists that name the rows once.
 func (h *handlers) transactions(r *http.Request) (webserver.Page, error) {
 	ctx := r.Context()
-	q, err := queryOf(r, append([]string{"account", "category", "status", "kind", "periods", "page"}, periodParams...)...)
+	q, err := queryOf(r, append([]string{"account", "category", "instrument", "status", "kind", "periods", "page"}, periodParams...)...)
 	if err != nil {
 		return webserver.Page{}, err
 	}
@@ -127,6 +129,10 @@ func (h *handlers) transactions(r *http.Request) (webserver.Page, error) {
 	if err != nil {
 		return webserver.Page{}, err
 	}
+	instrument, err := idParam(q, "instrument")
+	if err != nil {
+		return webserver.Page{}, err
+	}
 	withoutPeriods, err := periodsParam(q)
 	if err != nil {
 		return webserver.Page{}, err
@@ -136,7 +142,7 @@ func (h *handlers) transactions(r *http.Request) (webserver.Page, error) {
 		return webserver.Page{}, err
 	}
 	f := listFilter{
-		Period: p, Account: account, WithoutAccount: withoutAccount, Category: category,
+		Period: p, Account: account, WithoutAccount: withoutAccount, Category: category, Instrument: instrument,
 		WithoutPeriods: withoutPeriods, Status: q.Get("status"), Kind: q.Get("kind"),
 	}
 	out, err := h.p.ListTransactions.ListTransactions(ctx, usecase.ListTransactionsInput{
@@ -145,6 +151,7 @@ func (h *handlers) transactions(r *http.Request) (webserver.Page, error) {
 		From:               &p.Days.From,
 		To:                 &p.Days.To,
 		CategoryID:         category,
+		InstrumentID:       instrument,
 		AccountID:          account,
 		WithoutAccount:     withoutAccount,
 		ExcludePlanPeriods: withoutPeriods,
@@ -163,7 +170,7 @@ func (h *handlers) transactions(r *http.Request) (webserver.Page, error) {
 		Nav:      p.nav(transactionsHref, f.others(), today),
 		Filters:  f.form(names),
 		Page:     page,
-		Filtered: f.Account != nil || f.WithoutAccount || f.Category != nil || f.WithoutPeriods || f.Status != "" || f.Kind != "",
+		Filtered: f.Account != nil || f.WithoutAccount || f.Category != nil || f.Instrument != nil || f.WithoutPeriods || f.Status != "" || f.Kind != "",
 	}
 	if page > 1 {
 		v.PrevPage = f.link(page - 1)
@@ -183,6 +190,8 @@ type listFilter struct {
 	Account *uuid.UUID
 	// Category lists the transactions of the category and of those under it.
 	Category *uuid.UUID
+	// Instrument lists the transactions that move it, and its dividends.
+	Instrument *uuid.UUID
 	// WithoutAccount lists the transactions that are of no account, which an account
 	// cannot be chosen for.
 	WithoutAccount bool
@@ -217,6 +226,9 @@ func (f listFilter) others() url.Values {
 	}
 	if f.Category != nil {
 		q.Set("category", f.Category.String())
+	}
+	if f.Instrument != nil {
+		q.Set("instrument", f.Instrument.String())
 	}
 	if f.WithoutPeriods {
 		q.Set("periods", noPeriods)
@@ -277,6 +289,15 @@ func (f listFilter) form(r *refs) filterView {
 			v.Categories = append(v.Categories, g)
 		}
 	}
+	for _, i := range r.instruments {
+		if !i.IsCurrency {
+			v.Instruments = append(v.Instruments, choice{Value: i.ID.String(), Label: r.instrumentName(i.ID), Selected: f.Instrument != nil && *f.Instrument == i.ID})
+		}
+	}
+	if len(v.Instruments) > 0 {
+		slices.SortFunc(v.Instruments, func(a, b choice) int { return strings.Compare(a.Label, b.Label) })
+		v.Instruments = slices.Insert(v.Instruments, 0, choice{Value: "", Label: "全部標的", Selected: f.Instrument == nil})
+	}
 	v.Statuses = choices(statusOptions, "全部狀態", f.Status)
 	v.Kinds = choices(kindOptions, "全部種類", f.Kind)
 	return v
@@ -324,6 +345,9 @@ func buildRow(r *refs, t usecase.Transaction, loc *time.Location) txRow {
 	case t.Kind != string(model.KindExpense) && t.Kind != string(model.KindIncome):
 		// The fee of a transfer has a category, which does not say that it is a transfer.
 		details = append(details, kind)
+	}
+	if t.DividendOf != nil {
+		details = append(details, r.instrumentName(*t.DividendOf)+" 的股利")
 	}
 	if t.PlanSeq != nil {
 		details = append(details, planLabel(*t.PlanSeq))

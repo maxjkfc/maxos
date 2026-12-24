@@ -24,6 +24,7 @@ func toTransaction(t model.Transaction) usecase.Transaction {
 		AreaID:         clone(t.AreaID),
 		IdempotencyKey: t.IdempotencyKey,
 		InboxItemID:    clone(t.InboxItemID),
+		DividendOf:     clone(t.DividendOf),
 		TagIDs:         slices.Clone(t.TagIDs),
 		Postings:       make([]usecase.Posting, len(t.Postings)),
 		PlanID:         clone(t.PlanID),

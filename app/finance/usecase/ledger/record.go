@@ -112,6 +112,15 @@ func (s *Service) RecordIncome(ctx context.Context, in usecase.RecordIncomeInput
 			return model.Transaction{}, err
 		}
 
+		var dividendOf *model.Instrument
+		if in.DividendOf != nil {
+			of, err := s.instrument(ctx, *in.DividendOf)
+			if err != nil {
+				return model.Transaction{}, err
+			}
+			dividendOf = &of
+		}
+
 		return model.NewIncome(model.IncomeParams{
 			Header:       h,
 			Account:      account,
@@ -119,6 +128,7 @@ func (s *Service) RecordIncome(ctx context.Context, in usecase.RecordIncomeInput
 			BaseCurrency: base,
 			Lines:        lines,
 			Fees:         fees,
+			DividendOf:   dividendOf,
 		})
 	})
 }
@@ -241,6 +251,21 @@ func (s *Service) RecordTrade(ctx context.Context, in usecase.RecordTradeInput) 
 			BaseCurrency: base,
 			Fees:         fees,
 		})
+	})
+}
+
+// RecordShareChange records a change in how many shares an account holds.
+func (s *Service) RecordShareChange(ctx context.Context, in usecase.RecordShareChangeInput) (usecase.RecordOutput, error) {
+	return s.record(ctx, in.RecordDetails, func(ctx context.Context, h model.Header) (model.Transaction, error) {
+		account, err := s.account(ctx, in.AccountID)
+		if err != nil {
+			return model.Transaction{}, err
+		}
+		instrument, err := s.instrument(ctx, in.InstrumentID)
+		if err != nil {
+			return model.Transaction{}, err
+		}
+		return model.NewShareChange(model.ShareChangeParams{Header: h, Account: account, Instrument: instrument, Change: in.Change})
 	})
 }
 

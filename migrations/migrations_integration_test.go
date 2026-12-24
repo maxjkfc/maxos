@@ -143,7 +143,7 @@ func wantSameSchema(t *testing.T, name string, got, want []string) {
 // latestVersion is the version of the newest migration, which the test database is
 // at. The tests of an older migration begin at its version, by rolling the newer
 // ones back, which an empty database lets them do.
-const latestVersion = 12
+const latestVersion = 13
 
 // atVersion returns a database that has the migrations up to the version applied:
 // the template has them all, so the newer ones are rolled back.
@@ -1045,4 +1045,46 @@ func TestMigration0012GoesDownUnlessACostIsKept(t *testing.T) {
 		t.Fatalf("up to 0012 again: %v", err)
 	}
 	wantSameSchema(t, "the schema after up again", schema(t, pool), atTwelve)
+}
+
+func TestMigration0013GoesDownUnlessAChangeOfSharesOrADividendIsKept(t *testing.T) {
+	ctx := context.Background()
+	pool, provider := atVersion(t, 13)
+	atThirteen := schema(t, pool)
+	exec := func(sql string) error {
+		tx, err := pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback(ctx) }()
+		if _, err := tx.Exec(ctx, sql); err != nil {
+			return err
+		}
+		return tx.Commit(ctx)
+	}
+	if err := exec(`INSERT INTO fin_transaction (id, kind, status, occurred_on, idempotency_key, dividend_of)
+		SELECT gen_random_uuid(), 'expense', 'draft', '2026-11-14', 'not-a-dividend', id FROM fin_instrument LIMIT 1`); err == nil || pgError(t, err).ConstraintName != "fin_transaction_dividend_of_check" {
+		t.Errorf("an expense that is a dividend: %v", err)
+	}
+	for _, kept := range []struct{ kind, dividend string }{{"share_change", "NULL"}, {"income", "id"}} {
+		if err := exec(`WITH t AS (INSERT INTO fin_transaction (id, kind, status, occurred_on, idempotency_key, dividend_of)
+				SELECT gen_random_uuid(), '` + kept.kind + `', 'draft', '2026-11-14', 'kept-` + kept.kind + `', ` + kept.dividend + ` FROM fin_instrument LIMIT 1 RETURNING id)
+			INSERT INTO fin_posting (id, transaction_id, seq, book, instrument_id, quantity)
+				SELECT gen_random_uuid(), t.id, s.seq, 'conversion', (SELECT id FROM fin_instrument LIMIT 1), s.quantity FROM t, (VALUES (1, 1), (2, -1)) AS s(seq, quantity)`); err != nil {
+			t.Fatalf("keep one: %v", err)
+		}
+		if _, err := provider.Down(ctx); err == nil {
+			t.Fatalf("Down succeeded with a %s", kept.kind)
+		}
+		if err := exec(`DELETE FROM fin_transaction`); err != nil {
+			t.Fatalf("clear it, which the refusal has to have left: %v", err)
+		}
+	}
+	if _, err := provider.Down(ctx); err != nil {
+		t.Fatalf("Down with none: %v", err)
+	}
+	if _, err := provider.UpTo(ctx, 13); err != nil {
+		t.Fatalf("up to 0013 again: %v", err)
+	}
+	wantSameSchema(t, "the schema after up again", schema(t, pool), atThirteen)
 }

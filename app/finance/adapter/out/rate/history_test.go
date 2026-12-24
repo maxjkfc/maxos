@@ -49,7 +49,7 @@ func TestPricesOfCryptoAreItsClosesAtTheRateOfTheDollarOfTheDayOrBefore(t *testi
 		_, _ = fmt.Fprint(w, "]")
 	}))
 	defer srv.Close()
-	m := adapter.NewMarket(adapter.NewFrankfurter(srv.URL), srv.URL)
+	m := adapter.NewMarket(adapter.NewFrankfurter(srv.URL), srv.URL, adapter.NewYahoo(srv.URL))
 	ctx := context.Background()
 
 	got, err := m.Prices(ctx, rate.Instrument{Code: "BTC", Kind: "crypto"}, dayOf("2026-10-03"), dayOf("2026-10-05"))
@@ -62,9 +62,6 @@ func TestPricesOfCryptoAreItsClosesAtTheRateOfTheDollarOfTheDayOrBefore(t *testi
 	}
 	if want := "/v2/rates?USD /api/v3/klines?BTCUSDT /v2/rates?USD"; strings.Join(asked, " ") != want {
 		t.Errorf("asked %q, want %q", asked, want)
-	}
-	if _, err := m.Prices(ctx, rate.Instrument{Code: "2330", Kind: "stock"}, dayOf("2026-10-02"), dayOf("2026-10-05")); !errors.Is(err, rate.ErrNoSource) {
-		t.Errorf("a stock: %v, want ErrNoSource", err)
 	}
 }
 
@@ -90,7 +87,7 @@ func TestMoreDaysThanACallHoldsAreAskedForInTurn(t *testing.T) {
 		_, _ = fmt.Fprint(w, "["+strings.Join(rows, ",")+"]")
 	}))
 	defer srv.Close()
-	got, err := adapter.NewMarket(adapter.NewFrankfurter(srv.URL), srv.URL).Prices(context.Background(),
+	got, err := adapter.NewMarket(adapter.NewFrankfurter(srv.URL), srv.URL, adapter.NewYahoo(srv.URL)).Prices(context.Background(),
 		rate.Instrument{Code: "BTC", Kind: "crypto"}, from, from.AddDate(0, 0, 1499))
 	if err != nil || len(got) != 1500 || calls != 2 || !got[1499].On.Equal(from.AddDate(0, 0, 1499)) {
 		t.Errorf("%d prices in %d calls, %v, want 1500 in 2", len(got), calls, err)
@@ -111,7 +108,7 @@ func TestWhatIsNoPriceIsRefused(t *testing.T) {
 				_, _ = fmt.Fprint(w, body)
 			}))
 			defer srv.Close()
-			if got, err := adapter.NewMarket(adapter.NewFrankfurter(srv.URL), srv.URL).Prices(context.Background(),
+			if got, err := adapter.NewMarket(adapter.NewFrankfurter(srv.URL), srv.URL, adapter.NewYahoo(srv.URL)).Prices(context.Background(),
 				rate.Instrument{Code: "BTC", Kind: "crypto"}, dayOf("2026-10-03"), dayOf("2026-10-03")); err == nil {
 				t.Errorf("prices %s, want an error", lines(got))
 			}
@@ -183,7 +180,7 @@ func TestACloseIsNotTurnedIntoTheBaseCurrencyAtARateThatIsTooOld(t *testing.T) {
 		_, _ = fmt.Fprintf(w, `[[%d,"1","1","1","2"],[%d,"1","1","1","3"]]`, dayOf("2026-10-15").UnixMilli(), dayOf("2026-10-16").UnixMilli())
 	}))
 	defer srv.Close()
-	got, err := adapter.NewMarket(adapter.NewFrankfurter(srv.URL), srv.URL).Prices(context.Background(),
+	got, err := adapter.NewMarket(adapter.NewFrankfurter(srv.URL), srv.URL, adapter.NewYahoo(srv.URL)).Prices(context.Background(),
 		rate.Instrument{Code: "BTC", Kind: "crypto"}, dayOf("2026-10-15"), dayOf("2026-10-16"))
 	if err != nil || lines(got) != "10-15=60" {
 		t.Errorf("prices %s, %v, want only the day that has a rate of two weeks before", lines(got), err)

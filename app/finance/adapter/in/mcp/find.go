@@ -14,7 +14,7 @@ import (
 type findInput struct {
 	From    string `json:"from,omitempty" jsonschema:"The first day, YYYY-MM-DD."`
 	To      string `json:"to,omitempty" jsonschema:"The last day, YYYY-MM-DD, which is included."`
-	Kind    string `json:"kind,omitempty" jsonschema:"expense, income, transfer, exchange, dealing, reward, trade, instalment, reconciliation or opening."`
+	Kind    string `json:"kind,omitempty" jsonschema:"expense, income, transfer, exchange, dealing, reward, trade, share_change, instalment, reconciliation or opening."`
 	Status  string `json:"status,omitempty" jsonschema:"draft, confirmed or void. All of them when left out."`
 	Account string `json:"account,omitempty"`
 	Party   string `json:"party,omitempty"`

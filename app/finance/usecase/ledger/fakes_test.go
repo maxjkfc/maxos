@@ -358,6 +358,10 @@ func (f *fakeTransactions) Flows(context.Context, time.Time) ([]model.Flow, erro
 	return nil, f.readErr
 }
 
+func (f *fakeTransactions) Dividends(context.Context, time.Time) ([]model.Dividends, error) {
+	return nil, f.readErr
+}
+
 func (f *fakeTransactions) InvestmentPostings(context.Context, time.Time) ([]model.InvestmentPosting, error) {
 	return nil, f.readErr
 }

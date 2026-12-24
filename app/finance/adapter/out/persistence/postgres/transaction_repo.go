@@ -72,6 +72,7 @@ func (r *TransactionRepo) Insert(ctx context.Context, txn model.Transaction) (mo
 		PlanSeq:        planSeqColumn(txn.PlanSeq),
 		PostedOn:       txn.PostedOn,
 		InboxItemID:    nullUUID(txn.InboxItemID),
+		DividendOf:     nullUUID(txn.DividendOf),
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return model.Transaction{}, repo.ErrDuplicateKey
@@ -578,6 +579,7 @@ func toTransaction(row dbgen.FinTransaction) model.Transaction {
 		PlanSeq:        planSeq(row.PlanSeq),
 		PostedOn:       row.PostedOn,
 		InboxItemID:    optionalUUID(row.InboxItemID),
+		DividendOf:     optionalUUID(row.DividendOf),
 		CreatedAt:      row.CreatedAt,
 		ConfirmedAt:    row.ConfirmedAt,
 		VoidedAt:       row.VoidedAt,
@@ -677,6 +679,19 @@ func (r *TransactionRepo) InvestmentPostings(ctx context.Context, day time.Time)
 		}
 	}
 	return postings, nil
+}
+
+// Dividends adds up what each instrument paid.
+func (r *TransactionRepo) Dividends(ctx context.Context, day time.Time) ([]model.Dividends, error) {
+	rows, err := r.q.ListDividends(ctx, day)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]model.Dividends, len(rows))
+	for i, row := range rows {
+		out[i] = model.Dividends(row)
+	}
+	return out, nil
 }
 
 // InsertMatchedBalance stores a reconciliation that had no difference.

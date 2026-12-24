@@ -26,23 +26,49 @@ func (s *Service) GetInvestments(ctx context.Context) (usecase.GetInvestmentsOut
 	if err != nil {
 		return usecase.GetInvestmentsOutput{}, fmt.Errorf("list the costs that were set: %w", err)
 	}
+	paid, err := s.transactions.Dividends(ctx, today)
+	if err != nil {
+		return usecase.GetInvestmentsOutput{}, fmt.Errorf("get the dividends: %w", err)
+	}
 	out := usecase.GetInvestmentsOutput{Day: today}
-	if len(postings) == 0 {
+	if len(postings) == 0 && len(paid) == 0 {
 		return out, nil
+	}
+	since := make(map[uuid.UUID]time.Time)
+	first := today
+	if len(postings) > 0 {
+		first = postings[0].Day
 	}
 	moved := make(movedInstruments)
 	for _, p := range postings {
 		moved[p.InstrumentID] = true
+		if _, seen := since[p.InstrumentID]; !seen {
+			since[p.InstrumentID] = p.Day // the oldest come first
+		}
 	}
-	book, err := s.priceBook(ctx, moved, postings[0].Day, today)
+	book, err := s.priceBook(ctx, moved, first, today)
 	if err != nil {
 		return usecase.GetInvestmentsOutput{}, err
 	}
 
+	dividends := make(map[uuid.UUID]decimal.Decimal, len(paid))
+	holdings := model.HoldingsOf(postings, bases, book)
+	for _, d := range paid {
+		dividends[d.InstrumentID] = d.Amount
+		out.Dividends = out.Dividends.Add(d.Amount)
+		day, held := since[d.InstrumentID]
+		if !held {
+			holdings = append(holdings, model.Holding{InstrumentID: d.InstrumentID})
+		}
+		if !held || d.First.Before(day) {
+			since[d.InstrumentID] = d.First
+		}
+	}
+
 	var cost, value decimal.Decimal
 	known := false
-	for _, h := range model.HoldingsOf(postings, bases, book) {
-		i := usecase.Investment{InstrumentID: h.InstrumentID, Code: book.codes[h.InstrumentID], Quantity: h.Quantity, Estimated: h.Estimated, RealisedEstimated: h.RealisedEstimated, CostSetOn: h.CostSetOn}
+	for _, h := range holdings {
+		i := usecase.Investment{InstrumentID: h.InstrumentID, Code: book.codes[h.InstrumentID], Quantity: h.Quantity, Estimated: h.Estimated, RealisedEstimated: h.RealisedEstimated, CostSetOn: h.CostSetOn, Dividends: dividends[h.InstrumentID], Since: since[h.InstrumentID]}
 		if !h.Unknown {
 			i.Cost = new(h.Cost.Round(book.places))
 			i.AverageCost = new(h.AverageCost())

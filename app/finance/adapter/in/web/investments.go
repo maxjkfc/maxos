@@ -2,6 +2,7 @@ package web
 
 import (
 	"net/http"
+	"net/url"
 
 	"github.com/shopspring/decimal"
 
@@ -16,6 +17,7 @@ type investmentsView struct {
 	Rows []investmentRow
 	// Total has the sums of those that everything is known of.
 	Total      investmentFigures
+	Dividends  amountView
 	Incomplete bool
 	// Estimated is whether any of the rows is.
 	Estimated bool
@@ -24,13 +26,19 @@ type investmentsView struct {
 }
 
 type investmentRow struct {
-	Code, Name  string
+	Code, Name string
+	// Kind is what it is, and Href the list of its transactions.
+	Kind, Href string
+	// Dividends is nil for what has paid none.
+	Dividends   *amountView
 	Quantity    amountView
 	AverageCost string
 	Price       string
-	PriceOn     string
-	CostSetOn   string
-	Estimated   bool
+	// Held is whether there is any of it now.
+	Held      bool
+	PriceOn   string
+	CostSetOn string
+	Estimated bool
 	// RealisedEstimated is of the realised gain, and Estimated of the cost.
 	RealisedEstimated bool
 	investmentFigures
@@ -81,17 +89,23 @@ func buildInvestments(r *refs, in usecase.GetInvestmentsOutput) investmentsView 
 	}
 	v := investmentsView{
 		Day: webserver.FormatDate(in.Day), Incomplete: in.Incomplete,
-		Total: figures(in.Cost, in.Value, in.Unrealised, &in.Realised),
+		Total:     figures(in.Cost, in.Value, in.Unrealised, &in.Realised),
+		Dividends: r.base(in.Dividends),
 	}
 	for _, i := range in.Investments {
 		instrument, _ := r.instrument(i.InstrumentID)
 		row := investmentRow{
-			Code: instrument.Code, Name: instrument.Name, Quantity: r.money(i.InstrumentID, i.Quantity), Estimated: i.Estimated, RealisedEstimated: i.RealisedEstimated,
+			Code: instrument.Code, Name: instrument.Name, Quantity: r.money(i.InstrumentID, i.Quantity), Held: !i.Quantity.IsZero(), Estimated: i.Estimated, RealisedEstimated: i.RealisedEstimated,
 			investmentFigures: figures(i.Cost, i.Value, i.Unrealised, i.Realised),
 		}
 		if i.AverageCost != nil && (i.CostSetOn != nil || !i.AverageCost.IsZero()) {
 			row.AverageCost = webserver.FormatAmount(*i.AverageCost, pricePlaces(*i.AverageCost))
 		}
+		if !i.Dividends.IsZero() {
+			row.Dividends = new(r.base(i.Dividends))
+		}
+		row.Kind = instrumentKindLabel(instrument.Kind)
+		row.Href = period{Days: model.Days{From: i.Since, To: in.Day}}.link(transactionsHref, url.Values{"instrument": {i.InstrumentID.String()}})
 		if i.CostSetOn != nil {
 			row.CostSetOn = webserver.FormatDate(*i.CostSetOn)
 			v.Corrected = true

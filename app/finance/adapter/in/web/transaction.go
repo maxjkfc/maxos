@@ -29,11 +29,13 @@ type transactionView struct {
 	Voided      string
 	Description string
 	Merchant    string
-	Area        string
-	Project     string
-	Tags        []string
-	Parts       []partView
-	Plan        *planView
+	// DividendOf is what an income is the dividend of.
+	DividendOf string
+	Area       string
+	Project    string
+	Tags       []string
+	Parts      []partView
+	Plan       *planView
 	// Month is the list of the month the transaction happened in.
 	Month string
 	Back  string
@@ -116,6 +118,9 @@ func buildTransaction(r *refs, loc *time.Location, t usecase.Transaction, plan *
 		Parts:       partsOf(r, t),
 		Month:       webserver.FormatMonth(t.OccurredOn),
 		Back:        link("/app/transactions", url.Values{"month": {webserver.FormatMonth(t.OccurredOn)}}),
+	}
+	if t.DividendOf != nil {
+		v.DividendOf = r.instrumentName(*t.DividendOf)
 	}
 	if t.PostedOn != nil {
 		v.Posted = webserver.FormatDate(*t.PostedOn)
@@ -225,6 +230,9 @@ func roleOf(kind string, p usecase.Posting) string {
 	case model.BookInstalment:
 		return unbilledLabel
 	case model.BookConversion:
+		if model.Kind(kind) == model.KindShareChange {
+			return "中介（配股與分割）"
+		}
 		return "中介（換匯、買賣）"
 	case model.BookOpening:
 		return "期初餘額"

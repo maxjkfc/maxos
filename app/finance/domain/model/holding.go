@@ -50,6 +50,9 @@ type Holding struct {
 	// lost and lostCost are what reconciliations took of what was held, and what it cost: what is
 	// found later comes back at that cost.
 	lost, lostCost decimal.Decimal
+	// short tells that shares were taken away that are not recorded: while some are missing, the
+	// cost of what is recorded is of more shares than there are.
+	short bool
 }
 
 // CostBasis is what one unit had cost on average at the end of a day, in the base currency, as
@@ -111,6 +114,43 @@ func (h *Holding) costOf(quantity decimal.Decimal) decimal.Decimal {
 	return h.Cost.Mul(quantity).Div(h.Quantity)
 }
 
+// changeShares changes how many shares there are and not what they cost. Those that it cannot
+// tell of are of an account whose shares are not recorded, or were taken away by a reconciliation
+// of another: then the change is of what was lost, at its cost, and is no sale. It reports false
+// for new shares of nothing at all, whose cost is not known.
+func (h *Holding) changeShares(change decimal.Decimal) bool {
+	if change.IsNegative() {
+		taken := decimal.Min(change.Neg(), decimal.Max(h.Quantity, decimal.Zero))
+		h.Quantity = h.Quantity.Sub(taken)
+		rest := change.Neg().Sub(taken)
+		h.missing = h.missing.Sub(rest)
+		h.short = h.short || rest.IsPositive()
+		if rest.LessThan(h.lost) {
+			h.lost = h.lost.Sub(rest)
+		}
+		return true
+	}
+	if h.Quantity.IsPositive() {
+		h.Quantity = h.Quantity.Add(change)
+		return true
+	}
+	if h.Quantity.IsNegative() || h.lost.IsZero() {
+		return false
+	}
+	cost := h.lostCost.Mul(change).Div(h.lost.Add(change))
+	h.lostCost = h.lostCost.Sub(cost)
+	h.Quantity, h.Cost = change, h.Cost.Add(cost)
+	return true
+}
+
+// changesShares is 1 for a change of shares and 0 for anything else.
+func changesShares(p InvestmentPosting) int {
+	if p.Kind == KindShareChange {
+		return 1
+	}
+	return 0
+}
+
 // HoldingsOf works the holdings out of the postings, by the order of their days; on one day
 // what comes in goes before what goes out. What a trade was paid with is worth the rate of
 // its day.
@@ -121,6 +161,9 @@ func (h *Holding) costOf(quantity decimal.Decimal) decimal.Decimal {
 // found comes in at the price of the day. What one took away, the next
 // one that finds something finds first, at what it cost: so it does not matter in which order
 // two accounts are put right that a transfer was missed between.
+//
+// A change of shares comes before the trades of its day, which are of the new shares. It changes
+// the quantity and not the cost, so each share costs less, or more when there are fewer.
 //
 // A cost basis takes the place of the cost that everything up to its day came to, what came in
 // on the day too. What goes out on the day goes at that cost: it does not change the average.
@@ -147,6 +190,9 @@ func HoldingsOf(postings []InvestmentPosting, bases []CostBasis, v Valuer) []Hol
 		m.Quantity = p.Quantity.Neg()
 		switch p.Book {
 		case BookConversion:
+			if p.Kind == KindShareChange {
+				break // nobody paid for it
+			}
 			side, found := trades[p.TransactionID]
 			if !found {
 				m.known = false
@@ -161,7 +207,7 @@ func HoldingsOf(postings []InvestmentPosting, bases []CostBasis, v Valuer) []Hol
 		moves = append(moves, m)
 	}
 	slices.SortStableFunc(moves, func(a, b move) int {
-		return cmp.Or(a.Day.Compare(b.Day), b.Quantity.Sign()-a.Quantity.Sign())
+		return cmp.Or(a.Day.Compare(b.Day), changesShares(b.InvestmentPosting)-changesShares(a.InvestmentPosting), b.Quantity.Sign()-a.Quantity.Sign())
 	})
 
 	bases = slices.Clone(bases)
@@ -178,7 +224,7 @@ func HoldingsOf(postings []InvestmentPosting, bases []CostBasis, v Valuer) []Hol
 		}
 	}
 	for _, m := range moves {
-		setUntil(m.Day, m.Quantity.IsNegative())
+		setUntil(m.Day, m.Quantity.IsNegative() && m.Kind != KindShareChange)
 		h := byID[m.InstrumentID]
 		if h == nil {
 			h = &Holding{InstrumentID: m.InstrumentID}
@@ -186,7 +232,14 @@ func HoldingsOf(postings []InvestmentPosting, bases []CostBasis, v Valuer) []Hol
 			order = append(order, m.InstrumentID)
 		}
 		size := m.Quantity.Abs()
+		if m.Kind == KindShareChange && h.changeShares(m.Quantity) {
+			continue
+		}
 		switch {
+		case m.Kind == KindShareChange:
+			// New shares of what is not there: something was not recorded, as when a
+			// reconciliation finds it.
+			m.paid, m.known = v.Value(m.InstrumentID, size, m.Day)
 		case m.Book != BookAdjustment:
 		case m.Quantity.IsNegative():
 			taken := decimal.Min(size, decimal.Max(h.Quantity, decimal.Zero))
@@ -219,7 +272,7 @@ func HoldingsOf(postings []InvestmentPosting, bases []CostBasis, v Valuer) []Hol
 			m.paid, m.known = v.Value(m.InstrumentID, size, m.Day)
 		}
 		if m.Quantity.IsPositive() {
-			estimated := m.Book == BookOpening || m.Book == BookAdjustment
+			estimated := m.Book == BookOpening || m.Book == BookAdjustment || m.Kind == KindShareChange
 			if h.Quantity.IsNegative() {
 				// It is the cost of what was sold before it was there.
 				h.RealisedUnknown = h.RealisedUnknown || !m.known
@@ -242,6 +295,9 @@ func HoldingsOf(postings []InvestmentPosting, bases []CostBasis, v Valuer) []Hol
 	holdings := make([]Holding, len(order))
 	for i, id := range order {
 		holdings[i] = *byID[id]
+		if holdings[i].short && !holdings[i].missing.IsZero() {
+			holdings[i].Estimated = true
+		}
 		holdings[i].Quantity = holdings[i].Quantity.Add(holdings[i].missing)
 	}
 	return holdings

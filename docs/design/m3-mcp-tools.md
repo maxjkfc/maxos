@@ -10,7 +10,7 @@
 | 2 | `record_income`、`record_transfer`、`record_exchange`、`record_dealing`、`record_reward`、`find_transactions`、`void_transaction` | 完成 |
 | 3 | `reconcile_account`、`get_balances`、`get_dealings`、`get_budgets`、`set_area_budget`、`set_project_budget`、`set_active_project` | 完成 |
 
-買賣在 M5 補上（`record_trade`，與新增標的的 `add_instrument`）；分期、信用卡結帳日不在工具裡：真實帳本裡分期只有個位數。
+買賣在 M5 補上（`record_trade`，新增標的的 `add_instrument`，與配股、分割的 `record_share_change`）；分期、信用卡結帳日不在工具裡：真實帳本裡分期只有個位數。
 
 ## 決定
 
@@ -62,7 +62,7 @@
 - 幣別的來源是 Frankfurter API，只取台灣央行（provider `CBC`，銀行間市場收盤）。送出去的只有幣別與日期。
 - 當天沒有就用前一個有資料的日子；超過 14 天視為沒有。未來日期的交易用今天的匯率。
 - USDT 用 USD 的匯率，與 MOZE 匯入相同。
-- 不是幣別的（用 TRX 付的手續費、ETH 的質押獎勵）用當天的市價：幣安的公開日收盤乘以美元匯率，來源同 `m4-net-worth.md`，送出去的只有代碼與日期。市場每天都有價格，所以只往前找 2 天，更舊就是連不上來源。股票與基金沒有來源。
+- 不是幣別的（用 TRX 付的手續費、ETH 的質押獎勵）用當天的市價：幣安的公開日收盤乘以美元匯率，來源同 `m4-net-worth.md`，送出去的只有代碼與日期。市場每天都有價格，所以只往前找 2 天，更舊就是連不上來源。股票與在交易所買賣的基金用收盤價，和匯率一樣往前找 14 天。
 - 查不到就拒絕，請使用者提供台幣金額，不猜。
 - **記帳當下才查，不排程、不存表**：來源查得到歷史匯率，存一份只是多一個會過期的副本。用到的匯率寫在第一次的回應裡，換算結果存在分錄的 `base_amount`；重複呼叫只回傳台幣金額，不重查匯率。
 

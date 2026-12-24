@@ -17,7 +17,7 @@
 |---|---|---|---|
 | `/app/dashboard` | 儀表板：一天、一週、一個月、一年或指定區間的支出、收入、回饋與存下來的錢，和之前一段比；分段的支出圖、支出的類別、最近 20 筆交易 | 期間（見下） | `GetPeriodReport`、`ListTransactions` |
 | `/app/` | 總覽（首頁）：帳戶餘額（各標的的合計，有草稿等著確認時是預覽）、一排卡片（本月支出、等著確認的草稿、往來）、信用卡的繳款日（自成一張與頁面一樣寬的卡片）、兩張支出的圖、帳戶依種類的餘額、未到期分期 | | `GetPreviewBalances`、`GetDealings`、`GetLastReconciled`、`ListInstalmentPlans`、`GetDraftSummary`、`GetSpending`、`GetSpendingTrend`、`ListCardStatements`（每張使用中、設了結帳日的卡一次） |
-| `/app/transactions` | 一段期間的交易，可篩帳戶、類別、狀態、種類 | 期間（見下）、`category`（含它的子類別）、`account`（帳戶 id，或 `none`：沒有帳戶的交易）、`status`、`kind`、`periods`（只能是 `none`：分期計畫只列起點，不列各期）、`page` | `ListTransactions`（一頁 100 筆） |
+| `/app/transactions` | 一段期間的交易，可篩帳戶、類別、狀態、種類 | 期間（見下）、`category`（含它的子類別）、`instrument`（非幣別標的，含它的股利）、`account`（帳戶 id，或 `none`：沒有帳戶的交易）、`status`、`kind`、`periods`（只能是 `none`：分期計畫只列起點，不列各期）、`page` | `ListTransactions`（一頁 100 筆） |
 | `/app/transactions/{id}` | 一筆交易的所有部分、標籤、所屬的分期計畫 | | `GetTransaction`、`GetInstalmentPlan`（屬於計畫時） |
 | `/app/drafts` | 草稿依月份再依帳戶分組，附筆數與金額 | | `GetDraftSummary` |
 | `/app/cards` | 信用卡：進行中的一期與最近結帳的十二期 | | `ListCardStatements`（每張設了結帳日的卡一次） |
@@ -28,7 +28,7 @@
 | `/app/rewards` | 各帳戶每年的回饋 | | `GetRewards` |
 | `/app/review` | 月回顧：存下來的錢、支出與上個月比、淨資產的變化、預算、還沒確認與還沒對帳的 | `month=YYYY-MM`（預設上個月） | `GetMonthlyReview` |
 | `/app/networth` | 淨資產：今天的合計、每個標的的數量與價格、最近十二個月底的數字與變化的原因 | | `GetNetWorth` |
-| `/app/investments` | 投資：非幣別標的的數量、平均成本、現值、未實現與已實現損益 | | `GetInvestments` |
+| `/app/investments` | 投資：非幣別標的的數量、平均成本、現值、未實現與已實現損益、領過的股利，連到各標的的交易 | | `GetInvestments` |
 | `/app/static/app.css` | 唯一的樣式表 | | |
 | `/app` | 轉到 `/app/`（驗證之後才轉） | | |
 

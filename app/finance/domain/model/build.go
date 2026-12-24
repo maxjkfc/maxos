@@ -314,6 +314,9 @@ type IncomeParams struct {
 	Lines []CategoryLine
 	// Fees are charges that came with the income, each an expense of its own.
 	Fees []Fee
+	// DividendOf is what the income is the cash dividend of, which is not a currency; nil when
+	// it is none.
+	DividendOf *Instrument
 }
 
 // NewIncome returns the draft of an income: money into an account, earned from
@@ -352,7 +355,14 @@ func NewIncome(p IncomeParams) (Transaction, error) {
 	postings = append(postings, Posting{Book: BookAccount, AccountID: &accountID, InstrumentID: p.Instrument.ID, Quantity: total})
 	postings = append(postings, lines...)
 	postings = append(postings, fees...)
-	return newTransaction(KindIncome, h, postings)
+	t, err := newTransaction(KindIncome, h, postings)
+	if err == nil && p.DividendOf != nil {
+		if p.DividendOf.IsCurrency {
+			return Transaction{}, fmt.Errorf("%w: %s pays no dividends", ErrIsCurrency, p.DividendOf.Code)
+		}
+		t.DividendOf = new(p.DividendOf.ID)
+	}
+	return t, err
 }
 
 // categoryPostings checks the lines of an expense or an income and returns their

@@ -235,6 +235,9 @@ func (dir *directory) named(t usecase.Transaction) usecase.NamedTransaction {
 	if t.ProjectID != nil {
 		out.Project = nameOf(*t.ProjectID, dir.projects)
 	}
+	if t.DividendOf != nil {
+		out.DividendOf = nameOf(*t.DividendOf, dir.instruments)
+	}
 	if t.AreaID != nil {
 		out.Area = nameOf(*t.AreaID, dir.areas)
 	}

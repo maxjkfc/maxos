@@ -5,30 +5,31 @@
 <h2 class="card-title" id="hero-title">未實現損益</h2>
 <p class="hero-figure">{{template "gain" .Total.Unrealised}}</p>
 {{if .Total.Unrealised}}<p class="hero-sub muted"><span class="nowrap">現值 {{template "amount" .Total.Value}}</span>　<span class="nowrap">成本 {{template "amount" .Total.Cost}}</span>{{with .Total.Rate}}　{{.}}{{end}}</p>
-{{end}}<p class="hero-sub muted">已實現損益 {{template "amount" .Total.Realised}}</p>
+{{end}}<p class="hero-sub muted"><span class="nowrap">已實現損益 {{template "amount" .Total.Realised}}</span>　<span class="nowrap">領過的股利 {{template "amount" .Dividends}}</span></p>
 {{if .Incomplete}}<p class="hero-sub">有標的缺少價格或匯率，沒有算進它缺的合計。</p>
-{{end}}<p class="hero-note muted small">到今天（{{.Day}}）為止已確認的非幣別標的。成本是平均成本，不分帳戶；用外幣付的以付款當天的匯率換算，所以損益包含匯率的漲跌。手續費是支出，不算進成本。</p>
+{{end}}<p class="hero-note muted small">到今天（{{.Day}}）為止已確認的非幣別標的。成本是平均成本，不分帳戶；用外幣付的以付款當天的匯率換算，所以損益包含匯率的漲跌。手續費與交易稅是支出，不算進成本；股利是收入，不算進損益。</p>
 </section>
 
 <div class="table-wrap">
 <table class="stack" role="table">
 <caption class="sr-only">各標的的成本、現值與損益</caption>
-<thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">標的</th><th scope="col" role="columnheader" class="num">數量</th><th scope="col" role="columnheader" class="num">平均成本</th><th scope="col" role="columnheader" class="num">價格</th><th scope="col" role="columnheader" class="num">成本</th><th scope="col" role="columnheader" class="num">現值</th><th scope="col" role="columnheader" class="num">未實現損益</th><th scope="col" role="columnheader" class="num">已實現損益</th></tr></thead>
+<thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">標的</th><th scope="col" role="columnheader" class="num">數量</th><th scope="col" role="columnheader" class="num">平均成本</th><th scope="col" role="columnheader" class="num">價格</th><th scope="col" role="columnheader" class="num">成本</th><th scope="col" role="columnheader" class="num">現值</th><th scope="col" role="columnheader" class="num">未實現損益</th><th scope="col" role="columnheader" class="num">已實現損益</th><th scope="col" role="columnheader" class="num">股利</th></tr></thead>
 <tbody role="rowgroup">
 {{range .Rows}}<tr role="row">
-<th scope="row" role="rowheader">{{.Code}}<span class="line muted small">{{.Name}}</span></th>
+<th scope="row" role="rowheader"><a href="{{.Href}}">{{.Code}}</a><span class="line muted small">{{if ne .Name .Code}}{{.Name}}　{{end}}<span class="nowrap">{{.Kind}}</span></span></th>
 <td role="cell" data-label="數量" class="num">{{template "amount" .Quantity}}</td>
 <td role="cell" data-label="平均成本" class="num"><span>{{with .AverageCost}}{{.}}{{else}}—{{end}}{{if .Estimated}}<span class="line muted small">含估計</span>{{end}}{{with .CostSetOn}}<span class="line muted small">{{.}} 訂正</span>{{end}}</span></td>
-<td role="cell" data-label="價格" class="num">{{if .Price}}<span>{{.Price}}<span class="line muted small">{{.PriceOn}}</span></span>{{else}}查不到{{end}}</td>
+<td role="cell" data-label="價格" class="num">{{if .Price}}<span>{{.Price}}<span class="line muted small">{{.PriceOn}}</span></span>{{else if .Held}}查不到{{else}}—{{end}}</td>
 <td role="cell" data-label="成本" class="num">{{template "gain" .Cost}}</td>
 <td role="cell" data-label="現值" class="num">{{template "gain" .Value}}</td>
 <td role="cell" data-label="未實現損益" class="num"><span>{{template "gain" .Unrealised}}{{with .Rate}}<span class="line muted small">{{.}}</span>{{end}}</span></td>
 <td role="cell" data-label="已實現損益" class="num"><span>{{template "gain" .Realised}}{{if .RealisedEstimated}}<span class="line muted small">含估計</span>{{end}}</span></td>
+<td role="cell" data-label="股利" class="num">{{with .Dividends}}{{template "amount" .}}{{else}}—{{end}}</td>
 </tr>
 {{end}}</tbody>
 </table>
 </div>
-{{if .Estimated}}<p class="muted small">「含估計」：期初餘額，和原本沒有持有、對帳時才找到的數量，不知道當初付了多少，用記下那天的價格當成本。可以請 AI 照交易所顯示的平均成本訂正。</p>
+{{if .Estimated}}<p class="muted small">「含估計」：期初餘額，和原本沒有持有、對帳時才找到的數量，不知道當初付了多少，用記下那天的價格當成本。可以請 AI 照交易所顯示的平均成本訂正。合併的股數比帳上持有的多時也會標，那是漏記了股數，要先對帳。</p>
 {{end}}{{if .Corrected}}<p class="muted small">「訂正」：成本以那天使用者說的為準。用外幣說的，以那天的匯率換算，所以那天以前匯率的漲跌算在成本裡，不在損益裡。</p>
 {{end}}{{else}}<p class="empty">還沒有已確認的投資標的。</p>
 {{end}}

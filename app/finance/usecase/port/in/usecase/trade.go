@@ -48,3 +48,18 @@ type RecordTradeInput struct {
 	// besides the amount.
 	Fees []Fee
 }
+
+// RecordShareChange records that an account holds more or fewer shares that nobody paid for, as a
+// draft: a split, a stock dividend, or a reverse split. What they cost in all stays as it was.
+type RecordShareChange interface {
+	RecordShareChange(ctx context.Context, in RecordShareChangeInput) (RecordOutput, error)
+}
+
+// RecordShareChangeInput is a change to record. Change is how many more there are, and is
+// negative when there are fewer; InstrumentID must not be a currency (ErrIsCurrency).
+type RecordShareChangeInput struct {
+	RecordDetails
+	AccountID    uuid.UUID
+	InstrumentID uuid.UUID
+	Change       decimal.Decimal
+}

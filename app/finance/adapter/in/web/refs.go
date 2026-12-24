@@ -179,13 +179,22 @@ type amountView struct {
 // money writes a quantity of an instrument.
 func (r *refs) money(instrument uuid.UUID, quantity decimal.Decimal) amountView {
 	i, decimals := r.instrument(instrument)
-	return amountView{Text: webserver.FormatAmount(quantity, decimals), Unit: i.Code, Negative: quantity.IsNegative()}
+	return amountView{Text: webserver.FormatAmount(quantity, decimals), Unit: unitOf(i), Negative: quantity.IsNegative()}
+}
+
+// unitOf is what is written after a quantity of the instrument: its code, but a code that is a
+// number is not to be read as one, so that 100 of 2330 are 100 股（2330）.
+func unitOf(i usecase.Instrument) string {
+	if model.IsTaiwanCode(i.Code) {
+		return "股（" + i.Code + "）"
+	}
+	return i.Code
 }
 
 // signed writes a quantity that moves something, with a plus sign when it adds.
 func (r *refs) signed(instrument uuid.UUID, quantity decimal.Decimal) amountView {
 	i, decimals := r.instrument(instrument)
-	return amountView{Text: webserver.FormatSigned(quantity, decimals), Unit: i.Code, Negative: quantity.IsNegative()}
+	return amountView{Text: webserver.FormatSigned(quantity, decimals), Unit: unitOf(i), Negative: quantity.IsNegative()}
 }
 
 // changed writes a quantity that moves something, with a plus sign when it adds and a minus
@@ -193,14 +202,14 @@ func (r *refs) signed(instrument uuid.UUID, quantity decimal.Decimal) amountView
 // is no loss, since nothing of it has happened.
 func (r *refs) changed(instrument uuid.UUID, quantity decimal.Decimal) amountView {
 	i, decimals := r.instrument(instrument)
-	return amountView{Text: webserver.FormatSigned(quantity, decimals), Unit: i.Code}
+	return amountView{Text: webserver.FormatSigned(quantity, decimals), Unit: unitOf(i)}
 }
 
 // taken writes a quantity that is taken out of a total: with a minus sign, which says
 // what is done with it and not that it is a loss, so it has no colour for one.
 func (r *refs) taken(instrument uuid.UUID, quantity decimal.Decimal) amountView {
 	i, decimals := r.instrument(instrument)
-	return amountView{Text: webserver.FormatAmount(quantity.Neg(), decimals), Unit: i.Code}
+	return amountView{Text: webserver.FormatAmount(quantity.Neg(), decimals), Unit: unitOf(i)}
 }
 
 // plain writes a quantity with its minus sign when it is negative and no colour for a loss.
@@ -210,7 +219,7 @@ func (r *refs) taken(instrument uuid.UUID, quantity decimal.Decimal) amountView 
 // nothing red until there is something confirmed that it is a loss of.
 func (r *refs) plain(instrument uuid.UUID, quantity decimal.Decimal) amountView {
 	i, decimals := r.instrument(instrument)
-	return amountView{Text: webserver.FormatAmount(quantity, decimals), Unit: i.Code}
+	return amountView{Text: webserver.FormatAmount(quantity, decimals), Unit: unitOf(i)}
 }
 
 // countText writes how many of something there are, with the commas between its thousands as
@@ -231,6 +240,15 @@ func (r *refs) instrument(id uuid.UUID) (usecase.Instrument, int) {
 		return i, i.Decimals
 	}
 	return usecase.Instrument{ID: id, Code: id.String()}, 2
+}
+
+// instrumentName is the code of an instrument with its name after it, when that is another.
+func (r *refs) instrumentName(id uuid.UUID) string {
+	i, _ := r.instrument(id)
+	if i.Name == "" || i.Name == i.Code {
+		return i.Code
+	}
+	return i.Code + " " + i.Name
 }
 
 // code is the code of an instrument.

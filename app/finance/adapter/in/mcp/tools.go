@@ -20,7 +20,7 @@ type contextOutput struct {
 	ExpenseCategories []string         `json:"expense_categories" jsonschema:"Written parent/child, or the parent alone."`
 	IncomeCategories  []string         `json:"income_categories"`
 	Currencies        []string         `json:"currencies"`
-	OtherInstruments  []string         `json:"other_instruments" jsonschema:"What the owner holds that is not a currency, such as BTC. record_trade buys and sells them."`
+	OtherInstruments  []string         `json:"other_instruments" jsonschema:"What the owner holds that is not a currency, such as BTC. record_trade buys and sells them, record_share_change records a split or a stock dividend."`
 	Areas             []string         `json:"areas" jsonschema:"The sides of the owner's life a transaction can belong to."`
 	Projects          []contextProject `json:"projects"`
 	Parties           []string         `json:"parties" jsonschema:"People and organisations the owner settles money with."`
