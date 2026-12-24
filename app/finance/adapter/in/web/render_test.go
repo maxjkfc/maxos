@@ -1151,7 +1151,7 @@ func TestTheInvestments(t *testing.T) {
 	wantNotIn(t, unknown, "現值 ")
 	table := between(page, "各標的的成本、現值與損益", "</table>")
 	wantIn(t, table, "200.00", "含估計", "2026-11-20 訂正", "160.00", "2026-11-20", `amt neg">−20.00`, "算不出來", "查不到")
-	wantNotIn(t, page, "年化")
+	wantNotIn(t, page, "報酬率 <span", "，自 ")
 
 	// The return: of a year or of less, with its sign, and a dash for what has none.
 	since := date(2025, time.March, 4)
