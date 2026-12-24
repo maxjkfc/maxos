@@ -27,6 +27,10 @@ type holder struct {
 // Each line that has a value is divided among the accounts that hold the instrument, each
 // with what is still to be charged to it, and the parties; the parts are rounded one by one
 // and settled, so that every way of dividing adds up to the total.
+//
+// The balances are read after the flows that the lines come from. When a transaction was
+// confirmed or made void in between, they are not of the same ledger, and what is divided
+// among the accounts would not add up: then only the sorts of thing are given.
 func (s *Service) compose(ctx context.Context, out *usecase.GetNetWorthOutput, book *priceBook, day time.Time) error {
 	balances, err := s.transactions.Balances(ctx, repo.BalanceFilter{Day: day})
 	if err != nil {
@@ -48,6 +52,29 @@ func (s *Service) compose(ctx context.Context, out *usecase.GetNetWorthOutput, b
 	classes := make(map[usecase.NetWorthClass]decimal.Decimal)
 	kinds := make(map[holder]decimal.Decimal)
 	institutions := make(map[holder]decimal.Decimal)
+	// same is whether the accounts hold of each instrument what its line says, and nothing of
+	// one that has no line.
+	lines := make(map[uuid.UUID]usecase.NetWorthLine, len(out.Lines))
+	for _, l := range out.Lines {
+		lines[l.InstrumentID] = l
+	}
+	same := true
+	for id, of := range held {
+		var quantity, unbilled decimal.Decimal
+		for _, b := range of {
+			quantity, unbilled = quantity.Add(b.Quantity), unbilled.Add(b.UnbilledInstalment)
+		}
+		same = same && quantity.Equal(lines[id].Held) && unbilled.Equal(lines[id].Unbilled)
+	}
+	for _, l := range out.Lines {
+		same = same && (len(held[l.InstrumentID]) > 0 || l.Held.IsZero() && l.Unbilled.IsZero())
+	}
+	// whole is what there is of an instrument that has a price, to be divided among its holders.
+	type whole struct {
+		instrument      uuid.UUID
+		value, dealings decimal.Decimal
+	}
+	var wholes []whole
 	for i := range out.Lines {
 		l := &out.Lines[i]
 		if l.Value == nil {
@@ -58,15 +85,27 @@ func (s *Service) compose(ctx context.Context, out *usecase.GetNetWorthOutput, b
 		}
 		class := book.class(l.InstrumentID)
 		classes[class] = classes[class].Add(*l.Value)
-
+		wholes = append(wholes, whole{l.InstrumentID, *l.Value, l.Dealings})
+	}
+	// What one account holds and another owes comes to nothing and has no line, and is still
+	// held by the one and owed by the other.
+	for id := range held {
+		if _, listed := lines[id]; listed {
+			continue
+		}
+		if _, priced := book.priceOn(id, day); priced {
+			wholes = append(wholes, whole{instrument: id})
+		}
+	}
+	for _, w := range wholes {
 		var byKind, byInstitution []holder
 		var parts []decimal.Decimal
 		add := func(kind, institution holder, quantity decimal.Decimal) {
-			if value, _ := book.Value(l.InstrumentID, quantity, day); !quantity.IsZero() {
+			if value, _ := book.Value(w.instrument, quantity, day); !quantity.IsZero() {
 				byKind, byInstitution, parts = append(byKind, kind), append(byInstitution, institution), append(parts, value)
 			}
 		}
-		for _, b := range held[l.InstrumentID] {
+		for _, b := range held[w.instrument] {
 			a := byID[b.AccountID]
 			of := holder{}
 			if a.InstitutionID != nil {
@@ -74,8 +113,8 @@ func (s *Service) compose(ctx context.Context, out *usecase.GetNetWorthOutput, b
 			}
 			add(holder{accountKind: string(a.Kind)}, of, b.Quantity.Add(b.UnbilledInstalment))
 		}
-		add(holder{dealings: true}, holder{dealings: true}, l.Dealings)
-		model.SettleParts(*l.Value, parts)
+		add(holder{dealings: true}, holder{dealings: true}, w.dealings)
+		model.SettleParts(w.value, parts)
 		for j, value := range parts {
 			kinds[byKind[j]] = kinds[byKind[j]].Add(value)
 			institutions[byInstitution[j]] = institutions[byInstitution[j]].Add(value)
@@ -90,7 +129,9 @@ func (s *Service) compose(ctx context.Context, out *usecase.GetNetWorthOutput, b
 	slices.SortFunc(out.Classes, func(a, b usecase.NetWorthClassShare) int {
 		return cmp.Or(b.Value.Cmp(a.Value), cmp.Compare(a.Class, b.Class))
 	})
-	out.AccountKinds, out.Institutions = holderShares(kinds, out.Total), holderShares(institutions, out.Total)
+	if same {
+		out.AccountKinds, out.Institutions = holderShares(kinds, out.Total), holderShares(institutions, out.Total)
+	}
 	return nil
 }
 

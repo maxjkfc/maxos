@@ -111,8 +111,10 @@ func (s *Service) GetNetWorth(ctx context.Context, in usecase.GetNetWorthInput) 
 	}
 	out.Total = worth.Total
 	out.Lines = book.lines(model.PositionsOn(flows, today), today)
-	if err := s.compose(ctx, &out, book, today); err != nil {
-		return usecase.GetNetWorthOutput{}, err
+	if in.Composition {
+		if err := s.compose(ctx, &out, book, today); err != nil {
+			return usecase.GetNetWorthOutput{}, err
+		}
 	}
 	return out, nil
 }
