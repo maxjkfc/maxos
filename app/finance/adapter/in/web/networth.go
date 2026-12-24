@@ -26,8 +26,8 @@ type netWorthView struct {
 	// Unsettled tells that the ways by account are left out, because the ledger changed while
 	// the page was being made.
 	Unsettled bool
-	Chart  template.HTML
-	Months []netWorthMonth
+	Chart     template.HTML
+	Months    []netWorthMonth
 }
 
 type netWorthLine struct {
