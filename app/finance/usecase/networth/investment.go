@@ -114,7 +114,7 @@ func (s *Service) GetInvestments(ctx context.Context) (usecase.GetInvestmentsOut
 		case told:
 			i.Return = &usecase.InvestmentReturn{Percent: r.Percent, Annualised: r.Annualised, Since: r.Since}
 			payments, worth, held = append(payments, paidFor...), worth.Add(*i.Value), held || !h.Quantity.IsZero()
-		case len(h.Payments) > 0 || !h.Quantity.IsZero():
+		case h.PaymentsUnknown || len(h.Payments) > 0 || !h.Quantity.IsZero():
 			returns = false
 		}
 		out.Investments = append(out.Investments, i)

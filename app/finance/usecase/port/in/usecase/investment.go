@@ -17,10 +17,11 @@ import (
 // another currency is worth the rate of the day it was paid on, so the gain has the change of
 // the rate in it. Fees are expenses, and are not in the cost.
 //
-// The return is what the money that was put in has earned, weighted by how long it was in:
-// of what was paid for purchases, what sales gave, the cash dividends, and what is left at
-// the price of today. A cost that was set with SetCostBasis is the one payment that it begins
-// with, on the day it was set for, and what was before is not in it.
+// The return is what the money that was put in has earned: what is left at the price of
+// today, with what sales gave and the cash dividends, less what was paid for purchases, over
+// the most that was in at one time (model.Return). A cost that was set with SetCostBasis is
+// the one payment that it begins with, on the day it was set for, and what was before is not
+// in it.
 type GetInvestments interface {
 	GetInvestments(ctx context.Context) (GetInvestmentsOutput, error)
 }
@@ -54,15 +55,16 @@ type Investment struct {
 	// Since is the day it was first recorded on.
 	Since time.Time
 	// Return is nil when it cannot be told: a price or a rate that it needs is missing, nothing
-	// was paid for it, its cost was set to nothing, or more of it was sold than was recorded
-	// before it was bought. It rests on what the cost rests on: with Estimated, on the price of
-	// the day that some of it was first recorded on.
+	// was paid for it, its cost was set to nothing, or more of it is sold than was recorded. It
+	// rests on what the cost rests on: with Estimated, on the price of the day that some of it
+	// was first recorded on.
 	Return *InvestmentReturn
 }
 
 // InvestmentReturn is what the money that was put in has earned. Percent is in hundredths, to
-// one place: of a year when Annualised, and otherwise of the whole time since Since, which is
-// less than a year. Since is the day of the first payment that is in it.
+// one place: of the whole time since Since, over the most money that was in at one time, or,
+// when Annualised, of a year, which it is only when the money was in for a year or more.
+// Since is the day of the first payment that is in it.
 type InvestmentReturn struct {
 	Percent    decimal.Decimal
 	Annualised bool

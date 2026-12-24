@@ -52,7 +52,7 @@ type investmentRow struct {
 type returnView struct {
 	Percent  string
 	Negative bool
-	// Note is "年化" for a rate of a year, and otherwise says that it is not one.
+	// Note is "年化" for a rate of a year, and otherwise says that it is of the whole time.
 	Note  string
 	Since string
 }
@@ -61,7 +61,7 @@ func returnOf(r *usecase.InvestmentReturn) *returnView {
 	if r == nil {
 		return nil
 	}
-	v := &returnView{Percent: webserver.FormatAmount(r.Percent, 1) + "%", Negative: r.Percent.IsNegative(), Note: "未滿一年，未年化", Since: webserver.FormatDate(r.Since)}
+	v := &returnView{Percent: webserver.FormatAmount(r.Percent, 1) + "%", Negative: r.Percent.IsNegative(), Note: "整段期間，未年化", Since: webserver.FormatDate(r.Since)}
 	if r.Percent.IsPositive() {
 		v.Percent = "+" + v.Percent
 	}

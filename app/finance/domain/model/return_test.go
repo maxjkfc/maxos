@@ -39,17 +39,28 @@ func TestTheReturnWeighsMoneyByHowLongItWasIn(t *testing.T) {
 		// 5/√g + 100/g = 100, with the dividend half way
 		{"a dividend is money that came out", []pay{{0, "100"}, {365, "-5"}}, "100", 730, false, "2.5 true 0"},
 		{"it begins with the first payment", []pay{{100, "100"}}, "110", 465, false, "10 true 100"},
-		{"all of it is lost, and still held", []pay{{0, "100"}}, "0", 400, false, "-100 true 0"},
-		{"part was sold for little, and the rest held until it was worth nothing", []pay{{0, "100"}, {30, "-10"}}, "0", 1095, false, "-100 true 0"},
+		// No rate of a year makes these even: they are of the whole time.
+		{"all of it is lost, and still held", []pay{{0, "100"}}, "0", 400, false, "-100 false 0"},
+		{"part was sold for little, and the rest held until it was worth nothing", []pay{{0, "100"}, {30, "-10"}}, "0", 1095, false, "-90 false 0"},
 		{"all of it was given away", []pay{{0, "100"}, {30, "0"}}, "0", 400, true, "-100 false 0"},
+		// Money that was in for two weeks is not made to have been in for the whole time.
+		{"two weeks", []pay{{0, "1000"}, {14, "-1100"}}, "0", 500, true, "10 false 0"},
+		{"two weeks, and a dividend long after", []pay{{0, "1000"}, {14, "-1100"}, {60, "-10"}}, "0", 500, true, "11 false 0"},
+		{"two weeks, and a purchase long after", []pay{{0, "1000"}, {14, "-1100"}, {290, "1000"}}, "1000", 300, false, "10 false 0"},
+		{"two weeks of two years", []pay{{0, "1000"}, {14, "-1100"}, {720, "1000"}}, "1000", 730, false, "10 false 0"},
+		{"a purchase of today that is worth a little less", []pay{{0, "100"}, {30, "-90"}, {300, "1000"}}, "995", 300, false, "-1.5 false 0"},
+		{"a gain that was taken out, and a purchase of today", []pay{{0, "100"}, {30, "-300"}, {300, "1000"}}, "995", 300, false, "19.5 false 0"},
+		{"a little that was held, and much that was bought today", []pay{{0, "100"}, {300, "100000"}}, "99000", 300, false, "-1.1 false 0"},
 		{"nothing was paid", nil, "100", 10, false, ""},
 		{"nothing was paid for what is there", []pay{{0, "0"}}, "100", 10, false, ""},
 		{"more came out than there is, with nothing put in", []pay{{0, "-50"}}, "100", 10, false, ""},
 		{"what is left is owed", []pay{{0, "100"}}, "-10", 10, false, ""},
-		// Money that came out before it went in is a loan, and its rate is no return.
-		{"sold before it was recorded, and bought back for more", []pay{{0, "-300"}, {10, "400"}}, "0", 20, true, ""},
-		{"and for less", []pay{{0, "-400"}, {10, "300"}}, "0", 20, true, ""},
-		{"more was sold than there was, and bought back", []pay{{0, "80"}, {0, "-300"}, {9, "400"}}, "220", 13, false, ""},
+		// What was sold before it was recorded is paid for when it is bought back: a loss is a loss.
+		{"sold before it was recorded, and bought back for more", []pay{{0, "-300"}, {10, "400"}}, "0", 20, true, "-25 false 0"},
+		{"and for less", []pay{{0, "-400"}, {10, "300"}}, "0", 20, true, "33.3 false 0"},
+		{"more was sold than there was, and bought back", []pay{{0, "80"}, {0, "-300"}, {9, "400"}}, "220", 13, false, "10 false 0"},
+		{"sold for more than was in, bought back for less, and sold", []pay{{0, "100"}, {10, "-500"}, {50, "300"}}, "0", 60, true, "33.3 false 0"},
+		{"and the same over years is still no rate of a year", []pay{{0, "-400"}, {800, "300"}}, "0", 1600, true, "33.3 false 0"},
 	} {
 		payments := make([]model.Payment, len(tt.payments))
 		for i, p := range tt.payments {

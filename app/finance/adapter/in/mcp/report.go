@@ -156,8 +156,8 @@ type investmentItem struct {
 
 // returnItem is what the money that was put in has earned.
 type returnItem struct {
-	Percent    string `json:"percent" jsonschema:"What the money that was put in has earned, weighted by how long it was in: of the purchases, the sales, the cash dividends and what is left at the price of today. What was held before the ledger began, or was found by a reconciliation, counts as bought at the price of that day, and what a reconciliation took away as given back at its cost. Negative for a loss."`
-	Annualised bool   `json:"annualised" jsonschema:"True when percent is of a year. False when it is of the whole time since the day in since, which is less than a year: say so, and do not turn it into a rate of a year."`
+	Percent    string `json:"percent" jsonschema:"What the money that was put in has earned: what is left at the price of today, with what sales gave and the cash dividends, less what was paid for purchases, over the most money that was in at one time. What was held before the ledger began counts as bought at the price of that day; what a reconciliation found counts at the average cost, or at the price of that day when none was held, and what one took away as given back at its cost. Negative for a loss."`
+	Annualised bool   `json:"annualised" jsonschema:"False when percent is of the whole time since the day in since, whatever its length: say so, and do not turn it into a rate of a year. True when the money was in for a year or more, weighed by its amount: then percent is the rate of a year that makes the payments what is left, in which money that was in for longer weighs more."`
 	Since      string `json:"since" jsonschema:"The day of the first payment that is in it, YYYY-MM-DD: the day it was first bought or recorded, or the day that the average cost was last set for with set_average_cost, when what was before is not in it."`
 }
 

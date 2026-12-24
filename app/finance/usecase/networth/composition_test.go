@@ -118,6 +118,7 @@ func newBook() *book {
 	}
 	b.instruments.instruments = []model.Instrument{
 		{ID: coin, Code: "BTC", Kind: crypto, Decimals: 8},
+		{ID: euro, Code: "EUR", Kind: fiat, IsCurrency: currency, Decimals: 2}, // which has no price
 		{ID: model.BaseCurrencyID, Code: "TWD", Kind: fiat, IsCurrency: currency, Decimals: 2},
 		{ID: yen, Code: "JPY", Kind: fiat, IsCurrency: currency}, {ID: dollar, Code: "USD", Kind: fiat, IsCurrency: currency, Decimals: 2},
 		{ID: stock, Code: "2330", Kind: shares}, {ID: fund, Code: "FND", Kind: mutual, Decimals: 4},

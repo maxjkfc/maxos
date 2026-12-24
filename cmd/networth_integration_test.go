@@ -148,10 +148,10 @@ func TestNetWorthIsExplainedByWhereItCameFromThroughTheRealUseCases(t *testing.T
 		t.Errorf("bitcoin: %s for %s, realised %s, worth %s, %s over", i.Quantity, i.Cost, i.Realised, i.Value, i.Unrealised)
 	}
 	// 1,860 went in on the 5th of October; on the 2nd of November 1,600 came out and the half that
-	// was found came in at the average, 465; 1,800 are left 40 days after the first. It is not made
-	// into a rate of a year.
+	// was found came in at the average, 465; 1,800 are left. 1,075 were gained on the 1,860 that
+	// were in at most, and 40 days are not made into a rate of a year.
 	for name, r := range map[string]*usecase.InvestmentReturn{"the bitcoin": held.Investments[0].Return, "all": held.Return} {
-		if r == nil || fmt.Sprint(r.Percent, " ", r.Annualised, " ", r.Since.Format(time.DateOnly)) != "68.1 false 2026-10-05" {
+		if r == nil || fmt.Sprint(r.Percent, " ", r.Annualised, " ", r.Since.Format(time.DateOnly)) != "57.8 false 2026-10-05" {
 			t.Errorf("the return of %s is %+v", name, r)
 		}
 	}

@@ -1160,7 +1160,7 @@ func TestTheInvestments(t *testing.T) {
 	page = s.page("/app/investments")
 	wantIn(t, between(page, `id="hero-title"`, "</section>"), `報酬率 <span class="amt">&#43;12.3%</span>`, "年化，自 2025-03-04")
 	rows := strings.Split(between(page, "<tbody", "</tbody>"), "</tr>")
-	wantIn(t, rows[0], `data-label="報酬率" class="num"><span><span class="amt neg">−8.5%</span>`, "未滿一年，未年化", "自 2026-11-20")
+	wantIn(t, rows[0], `data-label="報酬率" class="num"><span><span class="amt neg">−8.5%</span>`, "整段期間，未年化", "自 2026-11-20")
 	wantIn(t, rows[1], `data-label="報酬率" class="num">—<`)
 }
 

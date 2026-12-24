@@ -53,8 +53,16 @@ type portfolio struct {
 	n           int
 }
 
+// euro is a currency that has no rate.
+var euro = id(6)
+
 // trade buys the quantity for the amount, or with a quantity below nothing sells it.
 func (p *portfolio) trade(day string, instrument uuid.UUID, quantity, amount string) {
+	p.tradeIn(model.BaseCurrencyID, day, instrument, quantity, amount)
+}
+
+// tradeIn is a trade that is paid in the currency.
+func (p *portfolio) tradeIn(currency uuid.UUID, day string, instrument uuid.UUID, quantity, amount string) {
 	p.n++
 	q, a := decimal.RequireFromString(quantity), decimal.RequireFromString(amount)
 	if q.IsNegative() {
@@ -64,7 +72,7 @@ func (p *portfolio) trade(day string, instrument uuid.UUID, quantity, amount str
 	// A posting says where it went: what came in is below nothing.
 	p.investments.postings = append(p.investments.postings,
 		model.InvestmentPosting{TransactionID: tx, Day: dayOf(day), Kind: model.KindTrade, Book: model.BookConversion, InstrumentID: instrument, Quantity: q.Neg()},
-		model.InvestmentPosting{TransactionID: tx, Day: dayOf(day), Kind: model.KindTrade, Book: model.BookConversion, InstrumentID: model.BaseCurrencyID, Quantity: a})
+		model.InvestmentPosting{TransactionID: tx, Day: dayOf(day), Kind: model.KindTrade, Book: model.BookConversion, InstrumentID: currency, Quantity: a})
 }
 
 func (p *portfolio) dividend(day string, instrument uuid.UUID, amount string) {
@@ -175,10 +183,11 @@ func TestTheReturnOfAllIsOnlyToldWhenThatOfEachIs(t *testing.T) {
 		"one without a price":                   func(p *portfolio) { p.trade("2026-03-01", fund, "3", "300") },
 		"one whose cost was set to nothing":     func(p *portfolio) { p.trade("2026-03-01", coin, "1", "400"); p.cost("2026-03-02", coin, "0") },
 		"one that was sold before it was there": func(p *portfolio) { p.trade("2026-03-01", coin, "-1", "450") },
-		"one that was sold before it was bought": func(p *portfolio) {
-			p.trade("2026-03-01", coin, "-1", "450")
-			p.trade("2026-04-01", coin, "1", "400")
+		"one that was bought and sold at a rate that is missing": func(p *portfolio) {
+			p.tradeIn(euro, "2026-03-01", coin, "1", "10")
+			p.tradeIn(euro, "2026-04-01", coin, "-1", "12")
 		},
+		"one that is held and was bought at a rate that is missing": func(p *portfolio) { p.tradeIn(euro, "2026-03-01", coin, "1", "10") },
 	} {
 		p := stockAlone()
 		more(p)
@@ -191,6 +200,16 @@ func TestTheReturnOfAllIsOnlyToldWhenThatOfEachIs(t *testing.T) {
 				t.Errorf("with %s: it has a return of %s", name, returned(i.Return))
 			}
 		}
+	}
+
+	// What was sold before it was recorded and bought back later is paid for when it is bought:
+	// 50 were gained on 400.
+	p = stockAlone()
+	p.trade("2026-03-01", coin, "-1", "450")
+	p.trade("2026-04-01", coin, "1", "400")
+	out = p.read(t)
+	if got := returned(of(out, coin)); got != "12.5 false 2026-03-01" || out.Return == nil {
+		t.Errorf("sold before it was bought: %s, and all together %s", got, returned(out.Return))
 	}
 
 	// One that only paid a dividend was never paid for: it is not in it, and takes nothing away.
