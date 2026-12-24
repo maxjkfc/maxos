@@ -86,7 +86,10 @@ func TestTheCostOfAHoldingIsTheAverageOne(t *testing.T) {
 		}, "400 1000 0", "false false"},
 		{"new shares of nothing cost the price", [][]p{shares(10, "-50"), one(posting(10, model.BookAdjustment, coinID, "-1000", "0"))}, "1050 115500 0", "true false"},
 		{"new shares of nothing without a price", [][]p{shares(5, "-50")}, "50 0 0", "true true"},
-		{"a reverse split of nothing is no loss", [][]p{shares(1, "90"), one(posting(10, model.BookOpening, coinID, "-100", "0"))}, "10 11000 0", "true false"},
+		{"a reverse split of nothing is no sale, and leaves the cost in doubt", [][]p{shares(1, "90"), one(posting(10, model.BookOpening, coinID, "-100", "0"))}, "10 11000 0", "true false"},
+		{"of what was bought too", [][]p{shares(1, "90"), trade(10, "-100", twd, "1000")}, "10 1000 0", "true false"},
+		{"until it is put right", [][]p{shares(1, "90"), trade(1, "-100", twd, "1000"), one(posting(10, model.BookAdjustment, coinID, "-90", "0"))}, "100 1000 0", "false false"},
+		{"more was sold than there is, and then it is split", [][]p{trade(1, "10", twd, "-900"), shares(10, "-30")}, "20 2200 -200", "true false"},
 		{"a reverse split too", [][]p{trade(1, "-10", twd, "800"), trade(10, "1", twd, "-500"), shares(10, "8")}, "1 400 100", "false false"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

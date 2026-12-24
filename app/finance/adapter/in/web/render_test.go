@@ -1113,6 +1113,13 @@ func TestTheDividendsAndTheTransactionsOfAnInvestment(t *testing.T) {
 	s := f.site(t)
 	page := s.page("/app/investments")
 	wantIn(t, textOf(page), "領過的股利 270.00 TWD", "0050 元大台灣50 股票 450 股（0050）")
+	if n := strings.Count(textOf(page), "查不到"); n != 2 {
+		t.Errorf("%d have no price to be found, want the two that are held", n)
+	}
+	f.invested.Investments[0].Quantity = dec("0")
+	if n := strings.Count(textOf(s.page("/app/investments")), "查不到"); n != 1 {
+		t.Errorf("%d have no price to be found, want the one that is held", n)
+	}
 	href := "/app/transactions?from=2025-03-04&amp;instrument=" + stock.String() + "&amp;to=2026-11-21&amp;view=range"
 	wantIn(t, page, `<a href="`+href+`">0050</a>`)
 

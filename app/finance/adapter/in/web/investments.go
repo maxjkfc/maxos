@@ -34,9 +34,11 @@ type investmentRow struct {
 	Quantity    amountView
 	AverageCost string
 	Price       string
-	PriceOn     string
-	CostSetOn   string
-	Estimated   bool
+	// Held is whether there is any of it now.
+	Held      bool
+	PriceOn   string
+	CostSetOn string
+	Estimated bool
 	// RealisedEstimated is of the realised gain, and Estimated of the cost.
 	RealisedEstimated bool
 	investmentFigures
@@ -93,7 +95,7 @@ func buildInvestments(r *refs, in usecase.GetInvestmentsOutput) investmentsView 
 	for _, i := range in.Investments {
 		instrument, _ := r.instrument(i.InstrumentID)
 		row := investmentRow{
-			Code: instrument.Code, Name: instrument.Name, Quantity: r.money(i.InstrumentID, i.Quantity), Estimated: i.Estimated, RealisedEstimated: i.RealisedEstimated,
+			Code: instrument.Code, Name: instrument.Name, Quantity: r.money(i.InstrumentID, i.Quantity), Held: !i.Quantity.IsZero(), Estimated: i.Estimated, RealisedEstimated: i.RealisedEstimated,
 			investmentFigures: figures(i.Cost, i.Value, i.Unrealised, i.Realised),
 		}
 		if i.AverageCost != nil && (i.CostSetOn != nil || !i.AverageCost.IsZero()) {

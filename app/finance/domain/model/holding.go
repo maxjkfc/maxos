@@ -50,6 +50,9 @@ type Holding struct {
 	// lost and lostCost are what reconciliations took of what was held, and what it cost: what is
 	// found later comes back at that cost.
 	lost, lostCost decimal.Decimal
+	// short tells that shares were taken away that are not recorded: while some are missing, the
+	// cost of what is recorded is of more shares than there are.
+	short bool
 }
 
 // CostBasis is what one unit had cost on average at the end of a day, in the base currency, as
@@ -121,6 +124,7 @@ func (h *Holding) changeShares(change decimal.Decimal) bool {
 		h.Quantity = h.Quantity.Sub(taken)
 		rest := change.Neg().Sub(taken)
 		h.missing = h.missing.Sub(rest)
+		h.short = h.short || rest.IsPositive()
 		if rest.LessThan(h.lost) {
 			h.lost = h.lost.Sub(rest)
 		}
@@ -291,6 +295,9 @@ func HoldingsOf(postings []InvestmentPosting, bases []CostBasis, v Valuer) []Hol
 	holdings := make([]Holding, len(order))
 	for i, id := range order {
 		holdings[i] = *byID[id]
+		if holdings[i].short && !holdings[i].missing.IsZero() {
+			holdings[i].Estimated = true
+		}
 		holdings[i].Quantity = holdings[i].Quantity.Add(holdings[i].missing)
 	}
 	return holdings

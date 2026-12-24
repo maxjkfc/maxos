@@ -74,6 +74,14 @@ func TestAStockFromItsPurchaseToItsDividends(t *testing.T) {
 		t.Errorf("0050 is %+v", i)
 	}
 
+	// The last close is six days before the 8th, which a price of crypto may not be.
+	var charged recorded
+	b.ok("record_trade", asked(map[string]any{
+		"date": "2026-11-08", "direction": "buy", "instrument": "0050", "quantity": "1", "account": "海妖", "cash_account": "國泰銀行", "currency": "TWD", "amount": "50",
+		"fees": []map[string]any{{"account": "海妖", "currency": "0050", "amount": "1", "category": "手續費"}},
+	}), &charged)
+	b.ok("discard_draft", map[string]any{"id": charged.Draft.ID}, &struct{}{})
+
 	b.refused("record_income", asked(map[string]any{
 		"account": "國泰銀行", "currency": "TWD", "lines": []map[string]any{{"category": "薪水", "amount": "1"}}, "dividend_of": "USD",
 	}), "refused", "currency")

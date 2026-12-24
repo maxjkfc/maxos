@@ -129,7 +129,7 @@ func TestTheRatesOfACurrencyAreAskedForOnce(t *testing.T) {
 		_, _ = fmt.Fprint(w, quotes("USD", 0, 9*3600, [][2]string{{"2025-06-02", "2"}}, ""))
 	}))
 	defer srv.Close()
-	bank := adapter.NewCached(adapter.NewFrankfurter(srv.URL), func() time.Time { return dayOf("2025-06-30") }, slog.New(slog.DiscardHandler))
+	bank := adapter.NewShared(adapter.NewFrankfurter(srv.URL), func() time.Time { return dayOf("2025-06-30") }, slog.New(slog.DiscardHandler))
 	m := adapter.NewMarket(bank, srv.URL, adapter.NewYahoo(srv.URL))
 	var asking sync.WaitGroup
 	for _, code := range []string{"AAPL", "MSFT", "NVDA", "TSLA"} {
@@ -143,5 +143,40 @@ func TestTheRatesOfACurrencyAreAskedForOnce(t *testing.T) {
 	asking.Wait()
 	if n := rates.Load(); n != 1 {
 		t.Errorf("the rates were asked for %d times", n)
+	}
+}
+
+// TestAFailureOfTheRatesIsNotRememberedAsPricesThatLackDays: once the rates are there again, so
+// are the prices, a minute later and not an hour.
+func TestAFailureOfTheRatesIsNotRememberedAsPricesThatLackDays(t *testing.T) {
+	down := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path != "/v2/rates":
+			_, _ = fmt.Fprint(w, quotes("USD", 0, 9*3600, [][2]string{{"2024-06-03", "1"}, {"2025-06-02", "2"}}, ""))
+		case down:
+			w.WriteHeader(http.StatusServiceUnavailable)
+		case r.URL.Query().Get("from") < "2024-06-03":
+			_, _ = fmt.Fprint(w, `[{"date":"2024-06-03","base":"USD","quote":"TWD","rate":32},{"date":"2025-06-02","base":"USD","quote":"TWD","rate":30}]`)
+		default:
+			_, _ = fmt.Fprint(w, `[{"date":"2025-06-02","base":"USD","quote":"TWD","rate":30}]`)
+		}
+	}))
+	defer srv.Close()
+	now, quiet := dayOf("2025-06-30"), slog.New(slog.DiscardHandler)
+	clock := func() time.Time { return now }
+	h := adapter.NewCached(adapter.NewMarket(adapter.NewShared(adapter.NewFrankfurter(srv.URL), clock, quiet), srv.URL, adapter.NewYahoo(srv.URL)), clock, quiet)
+	apple, dollar := rate.Instrument{Code: "AAPL", Kind: "stock"}, rate.Instrument{Code: "USD", Kind: "fiat", IsCurrency: true}
+	ctx := context.Background()
+	if _, err := h.Prices(ctx, dollar, dayOf("2025-05-20"), dayOf("2025-06-30")); err != nil {
+		t.Fatal(err)
+	}
+	down = true
+	if got, err := h.Prices(ctx, apple, dayOf("2024-06-01"), dayOf("2025-06-30")); err == nil {
+		t.Errorf("without all the rates: %s", lines(got))
+	}
+	down, now = false, now.Add(2*time.Minute)
+	if got, err := h.Prices(ctx, apple, dayOf("2024-06-01"), dayOf("2025-06-30")); err != nil || lines(got) != "06-03=32 06-02=60" {
+		t.Errorf("two minutes later: %s, %v", lines(got), err)
 	}
 }

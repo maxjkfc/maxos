@@ -19,7 +19,7 @@
 <th scope="row" role="rowheader"><a href="{{.Href}}">{{.Code}}</a><span class="line muted small">{{if ne .Name .Code}}{{.Name}}　{{end}}<span class="nowrap">{{.Kind}}</span></span></th>
 <td role="cell" data-label="數量" class="num">{{template "amount" .Quantity}}</td>
 <td role="cell" data-label="平均成本" class="num"><span>{{with .AverageCost}}{{.}}{{else}}—{{end}}{{if .Estimated}}<span class="line muted small">含估計</span>{{end}}{{with .CostSetOn}}<span class="line muted small">{{.}} 訂正</span>{{end}}</span></td>
-<td role="cell" data-label="價格" class="num">{{if .Price}}<span>{{.Price}}<span class="line muted small">{{.PriceOn}}</span></span>{{else}}查不到{{end}}</td>
+<td role="cell" data-label="價格" class="num">{{if .Price}}<span>{{.Price}}<span class="line muted small">{{.PriceOn}}</span></span>{{else if .Held}}查不到{{else}}—{{end}}</td>
 <td role="cell" data-label="成本" class="num">{{template "gain" .Cost}}</td>
 <td role="cell" data-label="現值" class="num">{{template "gain" .Value}}</td>
 <td role="cell" data-label="未實現損益" class="num"><span>{{template "gain" .Unrealised}}{{with .Rate}}<span class="line muted small">{{.}}</span>{{end}}</span></td>

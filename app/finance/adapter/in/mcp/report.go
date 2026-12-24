@@ -49,7 +49,7 @@ func addRecordShareChangeTool(s *sdk.Server, caller mcpserver.Caller, uc usecase
 	addRecordTool(s, "record_share_change", "Record share change draft",
 		"Record that the owner holds more or fewer shares that nobody paid for: a stock split, a stock dividend, or a reverse split. What they cost in all stays the same, so each costs less, or more. "+
 			"The date is the day the price of the market changed, which is before the broker shows the new shares: for a stock dividend the ex-dividend day, and for a split, a reverse split or a reduction of capital the first day that trading was halted, or without a halt the first day at the new price. With another day the investment is worth too much or too little in between, so ask the owner which it was, and say that until the new shares arrive the ledger has more than the broker. "+
-			"Take the number from what the broker shows. A cash dividend is record_income with dividend_of; shares that were bought are record_trade; a balance that is wrong for no known reason is reconcile_account.",
+			"Take the number from what the broker shows. A cash dividend is record_income with dividend_of. Cash that a reduction of capital pays back is neither a dividend nor another income, and these tools have no record for it: say so, and leave it to the owner. Shares that were bought are record_trade; a balance that is wrong for no known reason is reconcile_account.",
 		func(ctx context.Context, r *reader, in shareChangeInput) (usecase.NoteOutput, error) {
 			n := usecase.NoteShareChangeInput{Instrument: in.Instrument, Account: in.Account, Change: r.amount("change", in.Change)}
 			n.NoteDetails = r.details(caller, in.detailsInput)
