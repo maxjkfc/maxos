@@ -132,6 +132,7 @@ func (s *Service) compose(ctx context.Context, out *usecase.GetNetWorthOutput, b
 	if same {
 		out.AccountKinds, out.Institutions = holderShares(kinds, out.Total), holderShares(institutions, out.Total)
 	}
+	out.Unsettled = !same
 	return nil
 }
 
