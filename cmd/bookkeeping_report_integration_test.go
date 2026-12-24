@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/maxjkfc/maxos/app/finance/usecase/port/in/usecase"
@@ -486,17 +487,23 @@ func TestTheOwnerSetsTheMixTheyWant(t *testing.T) {
 	b.refused("set_target_mix", map[string]any{"twd_percent": "60", "crypto_percent": "30"}, "refused", "add up to 100, not 90", "Nothing was changed")
 	b.refused("set_target_mix", map[string]any{"twd_percent": "60.25", "crypto_percent": "39.75"}, "refused", "one decimal place")
 	b.refused("set_target_mix", map[string]any{"twd_percent": "110", "crypto_percent": "-10"}, "refused", "0 or more")
+	// A percent that cannot be read is the only thing that is wrong with it.
+	if text := toolText(b.call("set_target_mix", map[string]any{"twd_percent": "100%"})); !strings.Contains(text, "twd_percent") || strings.Contains(text, "give either") {
+		t.Errorf("a percent that is no number: %s", text)
+	}
 	b.ok("set_target_mix", map[string]any{"remove": true}, &struct{}{}) // none is set: it is done
 
 	var got struct {
 		Total string `json:"net_worth_twd"`
 		Mix   *mix   `json:"target_mix"`
 	}
-	b.ok("set_target_mix", map[string]any{"twd_percent": "50", "crypto_percent": "40", "stock_percent": "10"}, &got)
+	b.ok("set_target_mix", map[string]any{"twd_percent": "40", "foreign_currency_percent": "25", "crypto_percent": "27.5", "stock_percent": "4.5", "fund_percent": "3"}, &got)
 	want := mix{Compared: true, Band: "5", Shares: []share{
-		{Class: "twd", Target: "50", Value: "68000", Percent: "69.4", Wanted: "49000", Move: "-19000", Off: true},
-		{Class: "crypto", Target: "40", Value: "30000", Percent: "30.6", Wanted: "39200", Move: "9200", Off: true},
-		{Class: "stock", Target: "10", Value: "0", Percent: "0", Wanted: "9800", Move: "9800", Off: true},
+		{Class: "twd", Target: "40", Value: "68000", Percent: "69.4", Wanted: "39200", Move: "-28800", Off: true},
+		{Class: "foreign_currency", Target: "25", Value: "0", Percent: "0", Wanted: "24500", Move: "24500", Off: true},
+		{Class: "crypto", Target: "27.5", Value: "30000", Percent: "30.6", Wanted: "26950", Move: "-3050"},
+		{Class: "stock", Target: "4.5", Value: "0", Percent: "0", Wanted: "4410", Move: "4410"},
+		{Class: "fund", Target: "3", Value: "0", Percent: "0", Wanted: "2940", Move: "2940"},
 	}}
 	if got.Total != "98000" || got.Mix == nil || fmt.Sprint(*got.Mix) != fmt.Sprint(want) {
 		t.Fatalf("set: %+v of %s, want %+v", got.Mix, got.Total, want)

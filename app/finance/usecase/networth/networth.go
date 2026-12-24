@@ -24,7 +24,8 @@ import (
 
 const defaultMonths = 12
 
-// Service implements usecase.GetNetWorth, GetInvestments, SetCostBasis, SetGoal and GetCashFlow.
+// Service implements usecase.GetNetWorth, GetInvestments, SetCostBasis, SetGoal, GetCashFlow
+// and SetTargetMix.
 type Service struct {
 	transactions repo.TransactionRepo
 	accounts     repo.AccountRepo

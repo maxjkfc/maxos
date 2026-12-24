@@ -81,7 +81,8 @@ type MixShare struct {
 	// nothing for what is to be taken away. All three are nil when the net worth is not above
 	// nothing, of which no share says anything.
 	Percent, TargetValue, Move *decimal.Decimal
-	// Off tells that Percent is RebalanceBand or more away from Target.
+	// Off tells that Value is RebalanceBand hundredths of the net worth or more away from what
+	// Target comes to, by what they are before any rounding.
 	Off bool
 }
 
@@ -108,7 +109,7 @@ func (m TargetMix) Compare(values map[MixClass]decimal.Decimal, worth decimal.De
 		s := &shares[i]
 		percent, _ := PercentOf(s.Value, worth)
 		s.Percent, s.TargetValue, s.Move = &percent, &wanted[i], new(wanted[i].Sub(s.Value))
-		s.Off = percent.Sub(s.Target).Abs().GreaterThanOrEqual(RebalanceBand)
+		s.Off = s.Value.Shift(2).Sub(s.Target.Mul(worth)).Abs().GreaterThanOrEqual(RebalanceBand.Mul(worth))
 	}
 	return shares
 }

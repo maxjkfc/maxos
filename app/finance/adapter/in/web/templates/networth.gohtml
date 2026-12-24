@@ -87,7 +87,8 @@
 
 {{/* The mix that the owner wants beside what the net worth is made of; the data is a mixView. */}}
 {{define "networth-mix"}}<h2>目標配置</h2>
-<div class="table-wrap">
+{{with .Missing}}<p class="muted small">查不到 {{template "missing" .}} 的價格：下面的比例與要增加或減少的金額都不含它，等有價格再看。</p>
+{{end}}<div class="table-wrap">
 <table class="stack" role="table">
 <caption class="sr-only">各種標的現在佔淨資產的比例與想要的比例</caption>
 <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">種類</th><th scope="col" role="columnheader" class="num">現在的價值</th><th scope="col" role="columnheader" class="num">佔淨資產</th><th scope="col" role="columnheader" class="num">目標</th>{{if .Compared}}<th scope="col" role="columnheader" class="num">目標的價值</th><th scope="col" role="columnheader" class="num">要增加或減少</th>{{end}}</tr></thead>
@@ -103,7 +104,7 @@
 {{end}}</tbody>
 </table>
 </div>
-<p class="muted small">{{if .Compared}}{{if .Off}}有種類離目標 {{.Band}} 個百分點以上，「要增加或減少」是把它調回目標要動的金額。{{else}}每一種離目標都不到 {{.Band}} 個百分點。{{end}}各種類的「要增加或減少」加起來是零：一種要減少的，就是另一種要增加的。這只是算術，不是建議：沒有算稅與手續費，也不代表現在該調整。{{else}}淨資產不大於零，比例沒有意義，只列出目標與現在的價值。{{end}}種類的算法和上面「依標的的種類」相同：信用卡欠的、未到期分期與往來算在它們的幣別裡，所以本位幣可能是負的；沒有價格的標的不在任何一種裡。</p>
+<p class="muted small">{{if .Compared}}{{if .Off}}有種類離目標 {{.Band}} 個百分點以上，「要增加或減少」是把它調回目標要動的金額。{{else}}每一種離目標都不到 {{.Band}} 個百分點。{{end}}各種類的「要增加或減少」加起來是零：一種要減少的，就是另一種要增加的。這只是算術，不是建議：沒有算稅與手續費，也不代表現在該調整。{{else}}淨資產不大於零，比例沒有意義，只列出目標與現在的價值。{{end}}信用卡與貸款欠的、未到期分期與往來算在它們的幣別裡，所以本位幣可能是負的；股票與基金照標的的種類分，ETF 是股票；沒有價格的標的不在任何一種裡。</p>
 {{end}}
 
 {{/* The goal of the owner and how far the net worth is from it; the data is a goalView. */}}

@@ -48,6 +48,8 @@ type mixView struct {
 	// Off is whether any sort is that far from what is wanted.
 	Off  bool
 	Rows []mixRow
+	// Missing are the codes of what has no price today, which every figure is without.
+	Missing []string
 }
 
 type mixRow struct {
@@ -227,7 +229,7 @@ func buildNetWorth(r *refs, in usecase.GetNetWorthOutput) netWorthView {
 		v.Goal = goal
 	}
 	if m := in.Mix; m != nil {
-		mix := &mixView{Compared: m.Compared, Band: webserver.FormatAmount(m.Band, 0)}
+		mix := &mixView{Compared: m.Compared, Band: webserver.FormatAmount(m.Band, 0), Missing: v.Missing}
 		for _, s := range m.Shares {
 			row := mixRow{
 				Label: netWorthClassLabel(s.Class), Target: webserver.FormatAmount(s.Target, 1) + "%", Percent: percentText(s.Percent), Value: r.base(s.Value), Off: s.Off,

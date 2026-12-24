@@ -13,6 +13,9 @@ CREATE TABLE fin_target_mix (
     set_at      timestamptz NOT NULL DEFAULT now(),
     CONSTRAINT fin_target_mix_single_check CHECK (single),
     CONSTRAINT fin_target_mix_share_check CHECK (LEAST(base_pct, foreign_pct, crypto_pct, stock_pct, fund_pct) >= 0),
+    CONSTRAINT fin_target_mix_places_check CHECK (
+        base_pct = round(base_pct, 1) AND foreign_pct = round(foreign_pct, 1) AND crypto_pct = round(crypto_pct, 1)
+        AND stock_pct = round(stock_pct, 1) AND fund_pct = round(fund_pct, 1)),
     CONSTRAINT fin_target_mix_whole_check CHECK (base_pct + foreign_pct + crypto_pct + stock_pct + fund_pct = 100)
 );
 

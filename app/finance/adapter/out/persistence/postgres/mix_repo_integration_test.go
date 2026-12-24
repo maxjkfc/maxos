@@ -44,6 +44,7 @@ func TestThereIsOneTargetMixOrNone(t *testing.T) {
 	// The database refuses what the model does.
 	wantConstraint(t, mixes.Set(ctx, model.TargetMix{model.MixBase: dec("99")}), checkViolation, "fin_target_mix_whole_check")
 	wantConstraint(t, mixes.Set(ctx, model.TargetMix{model.MixBase: dec("110"), model.MixStock: dec("-10")}), checkViolation, "fin_target_mix_share_check")
+	wantConstraint(t, mixes.Set(ctx, model.TargetMix{model.MixBase: dec("50.25"), model.MixStock: dec("49.75")}), checkViolation, "fin_target_mix_places_check")
 	if err := mixes.Delete(ctx); err != nil {
 		t.Fatalf("Delete: %v", err)
 	}

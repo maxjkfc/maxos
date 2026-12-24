@@ -105,7 +105,7 @@ type mixItem struct {
 }
 
 type mixShare struct {
-	Class       string `json:"class" jsonschema:"twd is TWD, with what the cards owe and what parties owe in it taken off or added; foreign_currency the other currencies, USDT among them; crypto, stock and fund the rest. What has no price is in none."`
+	Class       string `json:"class" jsonschema:"twd is TWD, with what cards and loans owe and what instalments are still to charge in it taken off, and what parties owe in it added; foreign_currency the other currencies, USDT among them, counted the same way; crypto, stock and fund are the instruments of that kind, an ETF being a stock. What has no price is in none, and the net worth is without it: when get_net_worth or set_target_mix names any in without_price, say that the percents and moves are without them."`
 	Target      string `json:"target_percent"`
 	Value       string `json:"value_twd"`
 	Percent     string `json:"percent,omitempty" jsonschema:"How much of the net worth value_twd is, in hundredths."`
@@ -138,8 +138,8 @@ type mixInput struct {
 	Base    string `json:"twd_percent,omitempty" jsonschema:"How much of the net worth is to be TWD, in hundredths, as a plain number with at most one decimal place. Left out is zero."`
 	Foreign string `json:"foreign_currency_percent,omitempty" jsonschema:"The other currencies together, USDT among them."`
 	Crypto  string `json:"crypto_percent,omitempty"`
-	Stock   string `json:"stock_percent,omitempty" jsonschema:"Stocks, and funds that are traded on an exchange."`
-	Fund    string `json:"fund_percent,omitempty" jsonschema:"Funds that are not traded on an exchange."`
+	Stock   string `json:"stock_percent,omitempty" jsonschema:"The instruments of the kind stock, an ETF among them."`
+	Fund    string `json:"fund_percent,omitempty" jsonschema:"The instruments of the kind fund. One that has no price, as a fund that is not traded on an exchange has none, counts as nothing: a share that is wanted of such funds is never met, so say that before you set one."`
 	Remove  bool   `json:"remove,omitempty" jsonschema:"True to take the mix away. Give nothing else with it."`
 }
 
@@ -172,7 +172,8 @@ func addSetMixTool(s *sdk.Server, uc usecase.SetTargetMix) {
 				shares[f.class] = *share
 			}
 		}
-		if in.Remove == (len(shares) > 0) {
+		// A percent that cannot be read is not one that was left out.
+		if len(r.problems) == 0 && in.Remove == (len(shares) > 0) {
 			r.check(errors.New("give either the percents, or remove"))
 		}
 		if err := errors.Join(r.problems...); err != nil {

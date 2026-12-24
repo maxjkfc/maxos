@@ -66,7 +66,7 @@ func TestAMixIsSetBesideWhatThereIs(t *testing.T) {
 	// A third of 1,000.01 is 333.00 twice and 334.00, which lack a cent that the largest gets.
 	want := strings.Join([]string{
 		"base 33.3% of -100 is -10%: 333 by 433 true",
-		"foreign 33.3% of 383.5 is 38.3%: 333 by -50.5 true", // 5.0 away, which is the band
+		"foreign 33.3% of 383.5 is 38.3%: 333 by -50.5 true", // 5.05 away
 		"crypto 0% of 50.05 is 5%: 0 by -50.05 true",
 		"stock 33.4% of 666.56 is 66.7%: 334.01 by -332.55 true",
 	}, "\n")
@@ -77,6 +77,15 @@ func TestAMixIsSetBesideWhatThereIs(t *testing.T) {
 	near := compared(mix.Compare(shares("base", "350", "foreign", "300", "stock", "350"), decimal.NewFromInt(1000), 2))
 	if strings.Contains(near, "true") {
 		t.Errorf("near the mix:\n%s", near)
+	}
+	// It is what they are that is measured, not what they are written as: 4.95 away is written
+	// as 55 and 45.1 of a hundred, and neither is off; 5 away is.
+	half, _ := model.NewTargetMix(shares("base", "50", "stock", "50"))
+	if got := compared(half.Compare(shares("base", "5495", "stock", "4505"), decimal.NewFromInt(10000), 2)); strings.Contains(got, "true") || !strings.Contains(got, "is 55%") {
+		t.Errorf("4.95 away:\n%s", got)
+	}
+	if got := compared(half.Compare(shares("base", "5500", "stock", "4500"), decimal.NewFromInt(10000), 2)); strings.Count(got, "true") != 2 {
+		t.Errorf("5 away:\n%s", got)
 	}
 	if got, want := compared(mix.Compare(shares("base", "-500", "stock", "100"), decimal.NewFromInt(-400), 2)),
 		"base 33.3% of -500 is -%: - by - false\nforeign 33.3% of 0 is -%: - by - false\nstock 33.4% of 100 is -%: - by - false"; got != want {
