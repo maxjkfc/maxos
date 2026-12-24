@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/google/uuid"
@@ -29,9 +30,12 @@ type GetNetWorth interface {
 // GetNetWorthInput says how many months to go back, the one today is in included: 1 to
 // MaxNetWorthMonths, and 12 when it is zero. Composition asks for what today's is made of,
 // and for how long the money at hand would last, which take two more reads.
+//
+// Goal asks for how far the net worth is from the goal of the owner, which takes one more.
 type GetNetWorthInput struct {
 	Months      int
 	Composition bool
+	Goal        bool
 }
 
 // NetWorthLine is what I have of an instrument.
@@ -189,4 +193,60 @@ type GetNetWorthOutput struct {
 	// the codes of those.
 	Reserve        *NetWorthReserve
 	ReserveWithout []string
+	// Goal is nil when it is not asked for, and when the owner has set none.
+	Goal *NetWorthGoal
+}
+
+// NetWorthGoal is the goal of the owner, and how far the net worth of today is from it.
+//
+// Left is what is missing, and nothing once it is reached; Percent is how many hundredths of
+// the goal the net worth is, to one place. MonthlySaved is what was saved in a month on
+// average in the months of NetWorthSavings, nil when there are none. MonthsToGo is how many
+// more months of saving so much it takes, and ExpectedIn the first day of the month that it
+// would be reached in: nil once it is reached, and when nothing is saved. Neither counts
+// what investments may gain or lose, nor a change of the rates.
+//
+// With a ReachBy, and until it is reached, MonthsLeft is how many months there are until its
+// month, that one counted and the one of today not, and at least one; NeededMonthly is what
+// has to be saved in each of them. Late tells that the day has passed.
+type NetWorthGoal struct {
+	Amount        decimal.Decimal
+	ReachBy       *time.Time
+	Left, Percent decimal.Decimal
+	Reached       bool
+	MonthlySaved  *decimal.Decimal
+	MonthsToGo    *int
+	ExpectedIn    *time.Time
+	MonthsLeft    *int
+	NeededMonthly *decimal.Decimal
+	Late          bool
+}
+
+var (
+	// ErrNoGoal is returned for taking away a goal when none is set.
+	ErrNoGoal = errors.New("no goal is set")
+	// ErrGoalDayPast is returned for a goal that is to be reached by today or a day before.
+	ErrGoalDayPast = errors.New("the day to reach the goal by must be after today")
+)
+
+// SetGoal sets what the owner wants the net worth to reach, in the base currency, in place of
+// the goal there is, or takes it away, and returns how far the net worth is from it. A goal
+// of nothing or less is model.ErrGoalNotPositive.
+type SetGoal interface {
+	SetGoal(ctx context.Context, in SetGoalInput) (SetGoalOutput, error)
+}
+
+// SetGoalInput is the goal. A nil Amount takes away the one that is set, and ReachBy is not
+// read then.
+type SetGoalInput struct {
+	Amount  *decimal.Decimal
+	ReachBy *time.Time
+}
+
+// SetGoalOutput is the net worth of today, the codes of what has no price and is not in it,
+// and the goal as it is now: nil when it was taken away.
+type SetGoalOutput struct {
+	Total   decimal.Decimal
+	Without []string
+	Goal    *NetWorthGoal
 }

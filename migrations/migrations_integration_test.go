@@ -143,7 +143,7 @@ func wantSameSchema(t *testing.T, name string, got, want []string) {
 // latestVersion is the version of the newest migration, which the test database is
 // at. The tests of an older migration begin at its version, by rolling the newer
 // ones back, which an empty database lets them do.
-const latestVersion = 14
+const latestVersion = 15
 
 // atVersion returns a database that has the migrations up to the version applied:
 // the template has them all, so the newer ones are rolled back.
@@ -1109,4 +1109,29 @@ func TestMigration0014GoesDownUnlessAPriceIsKept(t *testing.T) {
 		t.Fatalf("up to 0014 again: %v", err)
 	}
 	wantSameSchema(t, "the schema after up again", schema(t, pool), atFourteen)
+}
+
+func TestMigration0015GoesDownUnlessAGoalIsSet(t *testing.T) {
+	ctx := context.Background()
+	pool, provider := atVersion(t, 15)
+	atFifteen := schema(t, pool)
+	if _, err := pool.Exec(ctx, `INSERT INTO fin_goal (amount) VALUES (1000000)`); err != nil {
+		t.Fatalf("set a goal: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO fin_goal (single, amount) VALUES (false, 1)`); err == nil || pgError(t, err).ConstraintName != "fin_goal_single_check" {
+		t.Errorf("a second goal: %v", err)
+	}
+	if _, err := provider.Down(ctx); err == nil {
+		t.Fatal("Down succeeded and dropped the goal that the owner set")
+	}
+	if _, err := pool.Exec(ctx, `DELETE FROM fin_goal`); err != nil {
+		t.Fatalf("clear it, which the refusal has to have left: %v", err)
+	}
+	if _, err := provider.Down(ctx); err != nil {
+		t.Fatalf("Down with none: %v", err)
+	}
+	if _, err := provider.UpTo(ctx, 15); err != nil {
+		t.Fatalf("up to 0015 again: %v", err)
+	}
+	wantSameSchema(t, "the schema after up again", schema(t, pool), atFifteen)
 }

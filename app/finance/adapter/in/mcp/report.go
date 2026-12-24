@@ -92,6 +92,76 @@ type worthOutput struct {
 	Total   string      `json:"total_twd"`
 	Missing []string    `json:"without_price,omitempty" jsonschema:"What has no price today, which the total is without. Say so when you give the total."`
 	Lines   []worthLine `json:"holdings"`
+	Goal    *goalItem   `json:"goal,omitempty" jsonschema:"What the owner wants the net worth to reach, and how far it is. Left out when they have set none: set_net_worth_goal sets one."`
+}
+
+// goalItem is the goal and how far the net worth is from it.
+type goalItem struct {
+	Amount        string `json:"amount_twd"`
+	ReachBy       string `json:"reach_by,omitempty" jsonschema:"The day the owner wants it reached by, when they named one."`
+	Left          string `json:"left_twd" jsonschema:"What is missing: zero once it is reached."`
+	Percent       string `json:"percent" jsonschema:"How much of the goal the net worth is, in hundredths."`
+	Reached       bool   `json:"reached"`
+	MonthlySaved  string `json:"saved_per_month_twd,omitempty" jsonschema:"What was saved in a month on average in the months of the last year that are over and have income or expenses. Left out when there are none."`
+	MonthsToGo    *int   `json:"months_to_go,omitempty" jsonschema:"How many more months of saving saved_per_month_twd it takes. It counts nothing that investments may gain or lose: say so. Left out once it is reached, and when nothing is saved in a month."`
+	ExpectedIn    string `json:"expected_in,omitempty" jsonschema:"The month that it would be reached in then, YYYY-MM."`
+	MonthsLeft    *int   `json:"months_until_reach_by,omitempty" jsonschema:"With reach_by: the months until its month, that one counted and this one not."`
+	NeededMonthly string `json:"needed_per_month_twd,omitempty" jsonschema:"With reach_by: what has to be saved in each of those months to reach it in time."`
+	Late          bool   `json:"reach_by_passed,omitempty" jsonschema:"True when reach_by has passed and it is not reached."`
+}
+
+func toGoal(g *usecase.NetWorthGoal) *goalItem {
+	if g == nil {
+		return nil
+	}
+	item := &goalItem{
+		Amount: g.Amount.String(), ReachBy: optionalDay(g.ReachBy), Left: g.Left.String(), Percent: g.Percent.String(), Reached: g.Reached,
+		MonthlySaved: optionalString(g.MonthlySaved), MonthsToGo: g.MonthsToGo, MonthsLeft: g.MonthsLeft, NeededMonthly: optionalString(g.NeededMonthly),
+		Late: g.Late && !g.Reached,
+	}
+	if g.ExpectedIn != nil {
+		item.ExpectedIn = g.ExpectedIn.Format("2006-01")
+	}
+	return item
+}
+
+type goalInput struct {
+	Amount  string `json:"amount_twd,omitempty" jsonschema:"What the net worth is to reach, in TWD, as a plain number above zero."`
+	ReachBy string `json:"reach_by,omitempty" jsonschema:"The day to reach it by, YYYY-MM-DD, after today. Leave it out when the owner names none."`
+	Remove  bool   `json:"remove,omitempty" jsonschema:"True to take the goal away."`
+}
+
+type goalOutput struct {
+	Total   string    `json:"net_worth_twd"`
+	Missing []string  `json:"without_price,omitempty" jsonschema:"What has no price today, which the net worth is without."`
+	Goal    *goalItem `json:"goal,omitempty" jsonschema:"The goal as it is now. Left out when it was taken away."`
+}
+
+func addSetGoalTool(s *sdk.Server, uc usecase.SetGoal) {
+	sdk.AddTool(s, &sdk.Tool{
+		Name: "set_net_worth_goal",
+		Description: "Set what the owner wants their net worth to reach, in TWD, and by when if they say, or take the goal away. There is one goal: setting it again replaces it. " +
+			"Use it only when the owner names the amount themselves; do not suggest one. It changes no transaction. " +
+			"The answer says how far the net worth is from it and how long it takes at what was saved lately, which counts nothing that investments may gain or lose: it is arithmetic and no advice.",
+		Annotations: setAnnotations("Set the net worth goal"),
+	}, func(ctx context.Context, _ *sdk.CallToolRequest, in goalInput) (*sdk.CallToolResult, goalOutput, error) {
+		r := &reader{}
+		n := usecase.SetGoalInput{Amount: r.optionalAmount("amount_twd", in.Amount)}
+		day, err := parseOptionalDate("reach_by", in.ReachBy)
+		r.check(err)
+		n.ReachBy = day
+		if in.Remove == (n.Amount != nil) {
+			r.check(errors.New("give either amount_twd, or remove"))
+		}
+		if err := errors.Join(r.problems...); err != nil {
+			return nil, goalOutput{}, err
+		}
+		out, err := uc.SetGoal(ctx, n)
+		if err != nil {
+			return nil, goalOutput{}, explainSet(err)
+		}
+		return nil, goalOutput{Total: out.Total.String(), Missing: out.Without, Goal: toGoal(out.Goal)}, nil
+	})
 }
 
 type worthLine struct {
@@ -106,14 +176,15 @@ func addNetWorthTool(s *sdk.Server, uc usecase.GetNetWorth) {
 	sdk.AddTool(s, &sdk.Tool{
 		Name: "get_net_worth",
 		Description: "Get what everything the owner has and owes is worth today in TWD: accounts, dealings with parties and instalments still to be charged, at today's rates and prices. Only confirmed transactions count. " +
-			"For how it changed in a month use get_monthly_review.",
+			"It says how far that is from the goal of the owner, when they have set one. For how it changed in a month use get_monthly_review.",
 		Annotations: &sdk.ToolAnnotations{Title: "Net worth", ReadOnlyHint: true, OpenWorldHint: new(true)},
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, _ noInput) (*sdk.CallToolResult, worthOutput, error) {
-		out, err := uc.GetNetWorth(ctx, usecase.GetNetWorthInput{Months: 1})
+		// The months of a year tell what is saved in a month, which the goal is measured by.
+		out, err := uc.GetNetWorth(ctx, usecase.GetNetWorthInput{Goal: true})
 		if err != nil {
 			return nil, worthOutput{}, explainRead(err)
 		}
-		result := worthOutput{Date: out.Day.Format(time.DateOnly), Total: out.Total.String(), Lines: make([]worthLine, len(out.Lines))}
+		result := worthOutput{Date: out.Day.Format(time.DateOnly), Total: out.Total.String(), Lines: make([]worthLine, len(out.Lines)), Goal: toGoal(out.Goal)}
 		for i, l := range out.Lines {
 			result.Lines[i] = worthLine{Code: l.Code, Quantity: l.Quantity.String(), Price: optionalString(l.Price), Value: optionalString(l.Value)}
 			if l.PriceOn != nil {

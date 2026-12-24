@@ -1149,6 +1149,41 @@ func TestTheSavingRateAndTheReserve(t *testing.T) {
 	wantNotIn(t, s.page("/app/review"), "儲蓄率 ")
 }
 
+func TestTheGoalOfTheNetWorth(t *testing.T) {
+	f := newFake()
+	s := f.site(t)
+	month := date(2026, time.October, 1)
+	f.worth = usecase.GetNetWorthOutput{Total: dec("400000"), Months: []usecase.NetWorthMonth{{Month: month, Total: dec("400000")}}}
+	wantNotIn(t, s.page("/app/networth"), "<h2>目標</h2>")
+	goal := func() string {
+		return between(s.page("/app/networth"), "<h2>目標</h2>", "<h2>每個月的變化</h2>")
+	}
+
+	// On its way, with a day to reach it by.
+	by := date(2027, time.June, 30)
+	f.worth.Goal = &usecase.NetWorthGoal{
+		Amount: dec("1000000"), ReachBy: &by, Left: dec("600000"), Percent: dec("40"), MonthlySaved: new(dec("25000")),
+		MonthsToGo: new(24), ExpectedIn: new(date(2028, time.November, 1)), MonthsLeft: new(7), NeededMonthly: new(dec("85714.29")),
+	}
+	wantIn(t, goal(), amount("1,000,000.00", "TWD"), "<dd>40.0%</dd>", amount("600,000.00", "TWD"), "還要 24 個月", amount("85,714.29", "TWD"),
+		"最近平均每個月存下 &#43;25,000.00，照這個速度大約 2028-11 達到。", "期限是 2027-06-30，還有 7 個月（不算這個月）。", "投資的漲跌與匯率的變動都不算")
+	// The day has passed.
+	f.worth.Goal.Late = true
+	wantIn(t, goal(), "期限是 2027-06-30，已經過了。")
+	// Nothing is saved: it is not told how long.
+	f.worth.Goal = &usecase.NetWorthGoal{Amount: dec("1000000"), Left: dec("600000"), Percent: dec("40"), MonthlySaved: new(dec("-500"))}
+	text := goal()
+	wantIn(t, text, "最近平均每個月存下 −500.00，這樣存不到目標。")
+	wantNotIn(t, text, "還要 ", "期限", "要趕上期限")
+	f.worth.Goal.MonthlySaved = nil
+	wantIn(t, goal(), "還沒有過完而且有收支的月份，算不出要多久。")
+	// Reached.
+	f.worth.Goal = &usecase.NetWorthGoal{Amount: dec("300000"), Percent: dec("133.3"), Reached: true, Late: true, ReachBy: &by}
+	text = goal()
+	wantIn(t, text, "<dd>133.3%</dd>", "<dd>已經達到</dd>", "淨資產已經不低於目標。")
+	wantNotIn(t, text, "已經過了", "還要 ", "要趕上期限")
+}
+
 func TestThePricesOfTheNetWorthHaveFiguresAndItsHistoryOutlivesWhatIsHeld(t *testing.T) {
 	f := newFake()
 	s := f.site(t)
