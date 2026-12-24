@@ -541,22 +541,23 @@ func (q *Queries) ListDealings(ctx context.Context, arg ListDealingsParams) ([]L
 }
 
 const listDividends = `-- name: ListDividends :many
-SELECT t.dividend_of::uuid AS instrument_id, sum(-p.base_amount)::numeric AS amount, min(t.occurred_on)::date AS first
+SELECT t.dividend_of::uuid AS instrument_id, t.occurred_on::date AS day, sum(-p.base_amount)::numeric AS amount
 FROM fin_transaction t
 JOIN fin_posting p ON p.transaction_id = t.id AND p.book = 'income'
 WHERE t.status = 'confirmed' AND t.dividend_of IS NOT NULL AND t.occurred_on <= $1
-GROUP BY t.dividend_of
+GROUP BY t.dividend_of, t.occurred_on
+ORDER BY t.occurred_on, t.dividend_of
 `
 
 type ListDividendsRow struct {
 	InstrumentID uuid.UUID
+	Day          time.Time
 	Amount       decimal.Decimal
-	First        time.Time
 }
 
-// What each instrument paid in cash dividends up to and including the day, and since when: the incomes that are
+// What each instrument paid in cash dividends on each day up to and including the day: the incomes that are
 // said to be its dividends, of the confirmed transactions, in the base currency, with their
-// sign turned.
+// sign turned, oldest first.
 func (q *Queries) ListDividends(ctx context.Context, day time.Time) ([]ListDividendsRow, error) {
 	rows, err := q.db.Query(ctx, listDividends, day)
 	if err != nil {
@@ -566,7 +567,7 @@ func (q *Queries) ListDividends(ctx context.Context, day time.Time) ([]ListDivid
 	var items []ListDividendsRow
 	for rows.Next() {
 		var i ListDividendsRow
-		if err := rows.Scan(&i.InstrumentID, &i.Amount, &i.First); err != nil {
+		if err := rows.Scan(&i.InstrumentID, &i.Day, &i.Amount); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

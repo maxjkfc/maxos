@@ -16,6 +16,12 @@ import (
 // The cost is the average cost, whatever account the instrument is in. What was paid in
 // another currency is worth the rate of the day it was paid on, so the gain has the change of
 // the rate in it. Fees are expenses, and are not in the cost.
+//
+// The return is what the money that was put in has earned: what is left at the price of
+// today, with what sales gave and the cash dividends, less what was paid for purchases, over
+// the most that was in at one time (model.Return). A cost that was set with SetCostBasis is
+// the one payment that it begins with, on the day it was set for, and what was before is not
+// in it.
 type GetInvestments interface {
 	GetInvestments(ctx context.Context) (GetInvestmentsOutput, error)
 }
@@ -48,6 +54,21 @@ type Investment struct {
 	Dividends decimal.Decimal
 	// Since is the day it was first recorded on.
 	Since time.Time
+	// Return is nil when it cannot be told: a price or a rate that it needs is missing, nothing
+	// was paid for it, its cost was set to nothing, or more of it is sold than was recorded. It
+	// rests on what the cost rests on: with Estimated, on the price of the day that some of it
+	// was first recorded on.
+	Return *InvestmentReturn
+}
+
+// InvestmentReturn is what the money that was put in has earned. Percent is in hundredths, to
+// one place: of the whole time since Since, over the most money that was in at one time, or,
+// when Annualised, of a year, which it is only when the money was in for a year or more.
+// Since is the day of the first payment that is in it.
+type InvestmentReturn struct {
+	Percent    decimal.Decimal
+	Annualised bool
+	Since      time.Time
 }
 
 var (
@@ -110,6 +131,10 @@ type GetInvestmentsOutput struct {
 	Realised                decimal.Decimal
 	// Dividends adds up all of them.
 	Dividends decimal.Decimal
+	// Return is of all of them together, those that are no longer held too. It is nil when
+	// that of any that is held or was paid for cannot be told. One that only paid dividends,
+	// and was never recorded as held, is not in it.
+	Return *InvestmentReturn
 	// Incomplete tells that something is not known, and is in none of the sums it belongs to.
 	Incomplete bool
 }

@@ -15,12 +15,11 @@ var taiwanCode = regexp.MustCompile(`^[0-9]{4,6}[A-Z]?$`)
 // 2330, 0050 or 00679B. Those of other markets have letters first, or a suffix.
 func IsTaiwanCode(code string) bool { return taiwanCode.MatchString(code) }
 
-// Dividends is the cash dividends that an instrument has paid, in the base currency.
-type Dividends struct {
+// Dividend is the cash dividends that an instrument paid on a day, in the base currency.
+type Dividend struct {
 	InstrumentID uuid.UUID
+	Day          time.Time
 	Amount       decimal.Decimal
-	// First is the day of the first of them.
-	First time.Time
 }
 
 // ShareChangeParams is the input of NewShareChange.

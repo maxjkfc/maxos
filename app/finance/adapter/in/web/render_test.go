@@ -1151,6 +1151,17 @@ func TestTheInvestments(t *testing.T) {
 	wantNotIn(t, unknown, "現值 ")
 	table := between(page, "各標的的成本、現值與損益", "</table>")
 	wantIn(t, table, "200.00", "含估計", "2026-11-20 訂正", "160.00", "2026-11-20", `amt neg">−20.00`, "算不出來", "查不到")
+	wantNotIn(t, page, "報酬率 <span", "，自 ")
+
+	// The return: of a year or of less, with its sign, and a dash for what has none.
+	since := date(2025, time.March, 4)
+	f.invested.Return = &usecase.InvestmentReturn{Percent: dec("12.34"), Annualised: true, Since: since}
+	f.invested.Investments[0].Return = &usecase.InvestmentReturn{Percent: dec("-8.5"), Since: on}
+	page = s.page("/app/investments")
+	wantIn(t, between(page, `id="hero-title"`, "</section>"), `報酬率 <span class="amt">&#43;12.3%</span>`, "年化，自 2025-03-04")
+	rows := strings.Split(between(page, "<tbody", "</tbody>"), "</tr>")
+	wantIn(t, rows[0], `data-label="報酬率" class="num"><span><span class="amt neg">−8.5%</span>`, "整段期間，未年化", "自 2026-11-20")
+	wantIn(t, rows[1], `data-label="報酬率" class="num">—<`)
 }
 
 func TestTheDividendsAndTheTransactionsOfAnInvestment(t *testing.T) {

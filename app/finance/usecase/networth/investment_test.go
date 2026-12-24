@@ -1,0 +1,266 @@
+package networth_test
+
+import (
+	"context"
+	"fmt"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
+
+	"github.com/maxjkfc/maxos/app/finance/domain/model"
+	"github.com/maxjkfc/maxos/app/finance/usecase/networth"
+	"github.com/maxjkfc/maxos/app/finance/usecase/port/in/usecase"
+	"github.com/maxjkfc/maxos/app/finance/usecase/port/out/repo"
+)
+
+// investments answers the reads that the investments make.
+type investments struct {
+	repo.TransactionRepo
+	postings  []model.InvestmentPosting
+	dividends []model.Dividend
+}
+
+func (i *investments) InvestmentPostings(context.Context, time.Time) ([]model.InvestmentPosting, error) {
+	return i.postings, nil
+}
+
+func (i *investments) Dividends(context.Context, time.Time) ([]model.Dividend, error) {
+	return i.dividends, nil
+}
+
+type costs struct {
+	repo.CostBasisRepo
+	bases []model.CostBasis
+}
+
+func (c costs) List(context.Context, time.Time) ([]model.CostBasis, error) { return c.bases, nil }
+
+func dayOf(s string) time.Time {
+	d, err := time.Parse(time.DateOnly, s)
+	if err != nil {
+		panic(err)
+	}
+	return d
+}
+
+// portfolio is what was done with the stock (2330, 100 today), the fund (which has no price) and
+// the coin (BTC, 500 today).
+type portfolio struct {
+	investments investments
+	costs       costs
+	n           int
+}
+
+// euro is a currency that has no rate.
+var euro = id(6)
+
+// trade buys the quantity for the amount, or with a quantity below nothing sells it.
+func (p *portfolio) trade(day string, instrument uuid.UUID, quantity, amount string) {
+	p.tradeIn(model.BaseCurrencyID, day, instrument, quantity, amount)
+}
+
+// tradeIn is a trade that is paid in the currency.
+func (p *portfolio) tradeIn(currency uuid.UUID, day string, instrument uuid.UUID, quantity, amount string) {
+	p.n++
+	q, a := decimal.RequireFromString(quantity), decimal.RequireFromString(amount)
+	if q.IsNegative() {
+		a = a.Neg()
+	}
+	tx := uuid.NewSHA1(uuid.Nil, fmt.Append(nil, p.n))
+	// A posting says where it went: what came in is below nothing.
+	p.investments.postings = append(p.investments.postings,
+		model.InvestmentPosting{TransactionID: tx, Day: dayOf(day), Kind: model.KindTrade, Book: model.BookConversion, InstrumentID: instrument, Quantity: q.Neg()},
+		model.InvestmentPosting{TransactionID: tx, Day: dayOf(day), Kind: model.KindTrade, Book: model.BookConversion, InstrumentID: currency, Quantity: a})
+}
+
+// found is a quantity that a reconciliation found, or with a quantity below nothing missed.
+func (p *portfolio) found(day string, instrument uuid.UUID, quantity string) {
+	p.investments.postings = append(p.investments.postings, model.InvestmentPosting{
+		Day: dayOf(day), Kind: model.KindReconciliation, Book: model.BookAdjustment, InstrumentID: instrument, Quantity: decimal.RequireFromString(quantity).Neg(),
+	})
+}
+
+func (p *portfolio) dividend(day string, instrument uuid.UUID, amount string) {
+	p.investments.dividends = append(p.investments.dividends, model.Dividend{InstrumentID: instrument, Day: dayOf(day), Amount: decimal.RequireFromString(amount)})
+}
+
+func (p *portfolio) cost(day string, instrument uuid.UUID, unit string) {
+	p.costs.bases = append(p.costs.bases, model.CostBasis{InstrumentID: instrument, AsOf: dayOf(day), UnitCost: decimal.RequireFromString(unit)})
+}
+
+func (p *portfolio) read(t *testing.T) usecase.GetInvestmentsOutput {
+	t.Helper()
+	out, err := networth.New(&p.investments, nil, newBook().instruments, p.costs, marketPrices, clockAt(today)).GetInvestments(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func returned(r *usecase.InvestmentReturn) string {
+	if r == nil {
+		return "none"
+	}
+	return fmt.Sprint(r.Percent, " ", r.Annualised, " ", r.Since.Format(time.DateOnly))
+}
+
+// want is the return of the payments, each a day and an amount, and of the value today.
+func want(t *testing.T, closed bool, value string, payments ...string) string {
+	t.Helper()
+	var paid []model.Payment
+	for i := 0; i < len(payments); i += 2 {
+		paid = append(paid, model.Payment{Day: dayOf(payments[i]), Amount: decimal.RequireFromString(payments[i+1])})
+	}
+	r, ok := model.ReturnOf(paid, decimal.RequireFromString(value), today, closed)
+	if !ok {
+		t.Fatalf("no return of %v", payments)
+	}
+	return returned(&usecase.InvestmentReturn{Percent: r.Percent, Annualised: r.Annualised, Since: r.Since})
+}
+
+func of(out usecase.GetInvestmentsOutput, instrument uuid.UUID) *usecase.InvestmentReturn {
+	for _, i := range out.Investments {
+		if i.InstrumentID == instrument {
+			return i.Return
+		}
+	}
+	return nil
+}
+
+func TestDividendsAreMoneyThatCameOutOfAnInvestment(t *testing.T) {
+	// Ten shares for 800, which are worth 1,000 today, the 14th of November 2026.
+	p := &portfolio{}
+	p.trade("2025-01-02", stock, "10", "800")
+	p.dividend("2024-12-01", stock, "50") // before anything was paid for it: of shares that are not recorded
+	p.dividend("2025-07-01", stock, "40")
+	p.dividend("2026-07-01", stock, "30")
+	out := p.read(t)
+	if got, want := returned(of(out, stock)), want(t, false, "1000", "2025-01-02", "800", "2025-07-01", "-40", "2026-07-01", "-30"); got != want {
+		t.Errorf("with two dividends: %s, want %s", got, want)
+	}
+	if without := want(t, false, "1000", "2025-01-02", "800"); returned(of(out, stock)) == without {
+		t.Errorf("the dividends change nothing: %s", without)
+	}
+	if returned(out.Return) != returned(of(out, stock)) || out.Dividends.String() != "120" {
+		t.Errorf("all together: %s, with %s of dividends", returned(out.Return), out.Dividends)
+	}
+
+	// The owner says what they had cost on the 1st of January 2026: it begins there, with the
+	// dividends after that day.
+	p.cost("2026-01-01", stock, "90")
+	p.dividend("2026-01-01", stock, "7")
+	if got, want := returned(of(p.read(t), stock)), want(t, false, "1000", "2026-01-01", "900", "2026-07-01", "-30"); got != want {
+		t.Errorf("from the day of a cost that was set: %s, want %s", got, want)
+	}
+
+	// All of them are sold, and a last dividend comes after: it ends with that.
+	p = &portfolio{}
+	p.trade("2025-01-02", stock, "10", "800")
+	p.trade("2025-09-01", stock, "-10", "900")
+	p.dividend("2025-10-01", stock, "20")
+	if got, want := returned(of(p.read(t), stock)), want(t, true, "0", "2025-01-02", "800", "2025-09-01", "-900", "2025-10-01", "-20"); got != want {
+		t.Errorf("sold, with a dividend after: %s, want %s", got, want)
+	}
+}
+
+func TestPuttingAMissedTransferRightChangesNoReturn(t *testing.T) {
+	// Ten shares for 800 are worth 1,000 today. They were moved to another account, which nobody
+	// recorded: one account lacks them and the other has them, and each is put right.
+	for _, bought := range []string{"2025-01-02", "2026-01-02"} {
+		none := &portfolio{}
+		none.trade(bought, stock, "10", "800")
+		want := returned(of(none.read(t), stock))
+		for name, days := range map[string][2]string{
+			"both on one day":   {"2026-06-01", "2026-06-01"},
+			"the missing first": {"2026-06-01", "2026-06-02"},
+			"the found first":   {"2026-06-02", "2026-06-01"},
+		} {
+			p := &portfolio{}
+			p.trade(bought, stock, "10", "800")
+			p.found(days[1], stock, "10")
+			p.found(days[0], stock, "-10")
+			out := p.read(t)
+			if got := returned(of(out, stock)); got != want || returned(out.Return) != want {
+				t.Errorf("bought on %s, %s: %s, and all together %s, want %s", bought, name, got, returned(out.Return), want)
+			}
+		}
+	}
+}
+
+func TestTheReturnOfAllIsOnlyToldWhenThatOfEachIs(t *testing.T) {
+	stockAlone := func() *portfolio {
+		p := &portfolio{}
+		p.trade("2025-01-02", stock, "10", "800")
+		return p
+	}
+	alone := want(t, false, "1000", "2025-01-02", "800")
+
+	// With the coin, which is worth 500 and cost 400: both are in it.
+	p := stockAlone()
+	p.trade("2026-03-01", coin, "1", "400")
+	out := p.read(t)
+	if got, want := returned(out.Return), want(t, false, "1500", "2025-01-02", "800", "2026-03-01", "400"); got != want || got == alone {
+		t.Errorf("two holdings: %s, want %s", got, want)
+	}
+	// One that was sold is still in it, and ends nothing while the other is held.
+	p.trade("2026-04-01", coin, "-1", "450")
+	if got, want := returned(p.read(t).Return), want(t, false, "1000", "2025-01-02", "800", "2026-03-01", "400", "2026-04-01", "-450"); got != want {
+		t.Errorf("with one that was sold: %s, want %s", got, want)
+	}
+
+	for name, more := range map[string]func(p *portfolio){
+		"one without a price":                   func(p *portfolio) { p.trade("2026-03-01", fund, "3", "300") },
+		"one whose cost was set to nothing":     func(p *portfolio) { p.trade("2026-03-01", coin, "1", "400"); p.cost("2026-03-02", coin, "0") },
+		"one that was sold before it was there": func(p *portfolio) { p.trade("2026-03-01", coin, "-1", "450") },
+		"one that was bought and sold at a rate that is missing": func(p *portfolio) {
+			p.tradeIn(euro, "2026-03-01", coin, "1", "10")
+			p.tradeIn(euro, "2026-04-01", coin, "-1", "12")
+		},
+		"one that is held and was bought at a rate that is missing": func(p *portfolio) { p.tradeIn(euro, "2026-03-01", coin, "1", "10") },
+	} {
+		p := stockAlone()
+		more(p)
+		out := p.read(t)
+		if out.Return != nil || returned(of(out, stock)) != alone {
+			t.Errorf("with %s: all together %s, and the stock %s, want none and %s", name, returned(out.Return), returned(of(out, stock)), alone)
+		}
+		for _, i := range out.Investments {
+			if i.InstrumentID != stock && i.Return != nil {
+				t.Errorf("with %s: it has a return of %s", name, returned(i.Return))
+			}
+		}
+	}
+
+	// What was sold before it was recorded and bought back later is paid for when it is bought:
+	// 50 were gained on 400.
+	p = stockAlone()
+	p.trade("2026-03-01", coin, "-1", "450")
+	p.trade("2026-04-01", coin, "1", "400")
+	out = p.read(t)
+	if got := returned(of(out, coin)); got != "12.5 false 2026-03-01" || out.Return == nil {
+		t.Errorf("sold before it was bought: %s, and all together %s", got, returned(out.Return))
+	}
+
+	// One that was bought and sold on one day, at a gain, has a return and takes none away.
+	p = stockAlone()
+	p.trade("2026-03-01", coin, "1", "400")
+	p.trade("2026-03-01", coin, "-1", "440")
+	out = p.read(t)
+	if got := returned(of(out, coin)); got != "10 false 2026-03-01" || out.Return == nil {
+		t.Errorf("bought and sold on one day: %s, and all together %s", got, returned(out.Return))
+	}
+
+	// One that only paid a dividend was never paid for: it is not in it, and takes nothing away.
+	p = stockAlone()
+	p.dividend("2026-05-01", coin, "25")
+	out = p.read(t)
+	if returned(out.Return) != alone || of(out, coin) != nil || out.Dividends.String() != "25" {
+		t.Errorf("with one that only paid a dividend: %s, want %s", returned(out.Return), alone)
+	}
+	// Nothing at all has none.
+	if out := (&portfolio{}).read(t); out.Return != nil {
+		t.Errorf("of nothing: %s", returned(out.Return))
+	}
+}

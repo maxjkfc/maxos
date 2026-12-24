@@ -349,14 +349,15 @@ WHERE t.status = 'confirmed' AND t.occurred_on <= @day AND p.book NOT IN ('accou
 ORDER BY t.occurred_on, t.id, p.id;
 
 -- name: ListDividends :many
--- What each instrument paid in cash dividends up to and including the day, and since when: the incomes that are
+-- What each instrument paid in cash dividends on each day up to and including the day: the incomes that are
 -- said to be its dividends, of the confirmed transactions, in the base currency, with their
--- sign turned.
-SELECT t.dividend_of::uuid AS instrument_id, sum(-p.base_amount)::numeric AS amount, min(t.occurred_on)::date AS first
+-- sign turned, oldest first.
+SELECT t.dividend_of::uuid AS instrument_id, t.occurred_on::date AS day, sum(-p.base_amount)::numeric AS amount
 FROM fin_transaction t
 JOIN fin_posting p ON p.transaction_id = t.id AND p.book = 'income'
 WHERE t.status = 'confirmed' AND t.dividend_of IS NOT NULL AND t.occurred_on <= @day
-GROUP BY t.dividend_of;
+GROUP BY t.dividend_of, t.occurred_on
+ORDER BY t.occurred_on, t.dividend_of;
 
 -- name: InsertMatchedBalance :exec
 INSERT INTO fin_matched_balance (idempotency_key, account_id, instrument_id, observed_on, quantity)

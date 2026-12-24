@@ -50,6 +50,15 @@ type Holding struct {
 	// lost and lostCost are what reconciliations took of what was held, and what it cost: what is
 	// found later comes back at that cost.
 	lost, lostCost decimal.Decimal
+	// Payments are what was paid for it and what it gave back by being sold, by the order of
+	// the days: what the cost and the gains come from. A cost that the owner set takes the
+	// place of those until its day, as one payment of what was held then, and ReturnFrom is
+	// that day: nil when they go back to the beginning.
+	Payments   []Payment
+	ReturnFrom *time.Time
+	// PaymentsUnknown tells that one of them is not known: a price that it needs is missing, or
+	// the owner set the cost of what is held to nothing, which is no payment to earn anything on.
+	PaymentsUnknown bool
 	// short tells that shares were taken away that are not recorded: while some are missing, the
 	// cost of what is recorded is of more shares than there are.
 	short bool
@@ -73,6 +82,31 @@ func (h *Holding) set(b CostBasis) {
 	h.lostCost = b.UnitCost.Mul(h.lost)
 	h.Estimated, h.Unknown = false, false
 	h.CostSetOn = &b.AsOf
+	h.Payments, h.PaymentsUnknown, h.ReturnFrom = nil, false, &b.AsOf
+	if h.Cost.IsPositive() {
+		h.Payments = []Payment{{Day: b.AsOf, Amount: h.Cost}}
+	} else if h.Quantity.IsPositive() {
+		h.PaymentsUnknown = true
+	}
+}
+
+// undo takes a payment of a correction away from the earlier corrections that went the other
+// way, the latest first, and returns what is left of it. So what one reconciliation finds and
+// another misses, in whichever order, was never money that was in.
+func (h *Holding) undo(paid decimal.Decimal) decimal.Decimal {
+	for i := len(h.Payments) - 1; i >= 0 && !paid.IsZero(); i-- {
+		p := &h.Payments[i]
+		if !p.corrected || p.Amount.Sign() != -paid.Sign() {
+			continue
+		}
+		cut := decimal.Min(p.Amount.Abs(), paid.Abs())
+		if paid.IsNegative() {
+			cut = cut.Neg()
+		}
+		p.Amount, paid = p.Amount.Add(cut), paid.Sub(cut)
+	}
+	h.Payments = slices.DeleteFunc(h.Payments, func(p Payment) bool { return p.corrected && p.Amount.IsZero() })
+	return paid
 }
 
 // AverageCost is what one unit cost, and zero of nothing. What is missing carries no cost.
@@ -223,17 +257,11 @@ func HoldingsOf(postings []InvestmentPosting, bases []CostBasis, v Valuer) []Hol
 			bases = bases[1:]
 		}
 	}
-	for _, m := range moves {
-		setUntil(m.Day, m.Quantity.IsNegative() && m.Kind != KindShareChange)
-		h := byID[m.InstrumentID]
-		if h == nil {
-			h = &Holding{InstrumentID: m.InstrumentID}
-			byID[m.InstrumentID] = h
-			order = append(order, m.InstrumentID)
-		}
+	// apply does to the holding what the move says, and reports whether what it paid is known.
+	apply := func(h *Holding, m move) bool {
 		size := m.Quantity.Abs()
 		if m.Kind == KindShareChange && h.changeShares(m.Quantity) {
-			continue
+			return true
 		}
 		switch {
 		case m.Kind == KindShareChange:
@@ -247,7 +275,7 @@ func HoldingsOf(postings []InvestmentPosting, bases []CostBasis, v Valuer) []Hol
 			h.take(taken, cost)
 			h.lost, h.lostCost = h.lost.Add(taken), h.lostCost.Add(cost)
 			h.missing = h.missing.Sub(size.Sub(taken))
-			continue
+			return true
 		default:
 			found := decimal.Min(size, h.missing.Neg())
 			h.missing = h.missing.Add(found)
@@ -262,12 +290,12 @@ func HoldingsOf(postings []InvestmentPosting, bases []CostBasis, v Valuer) []Hol
 				size = size.Sub(back)
 			}
 			if size.IsZero() {
-				continue
+				return true
 			}
 			if h.Quantity.IsPositive() {
 				h.Cost = h.Cost.Add(h.Cost.Mul(size).Div(h.Quantity))
 				h.Quantity = h.Quantity.Add(size)
-				continue
+				return true
 			}
 			m.paid, m.known = v.Value(m.InstrumentID, size, m.Day)
 		}
@@ -288,6 +316,29 @@ func HoldingsOf(postings []InvestmentPosting, bases []CostBasis, v Valuer) []Hol
 				h.CostSetOn = nil
 			}
 		}
+		return m.known
+	}
+	for _, m := range moves {
+		setUntil(m.Day, m.Quantity.IsNegative() && m.Kind != KindShareChange)
+		h := byID[m.InstrumentID]
+		if h == nil {
+			h = &Holding{InstrumentID: m.InstrumentID}
+			byID[m.InstrumentID] = h
+			order = append(order, m.InstrumentID)
+		}
+		// What the cost grew by, less what was gained, is the money that went in: a sale takes
+		// its cost out and gains the rest of what it gave, so what it gave came out.
+		cost, realised := h.Cost, h.Realised
+		known := apply(h, m)
+		paid := h.Cost.Sub(cost).Sub(h.Realised.Sub(realised))
+		corrected := m.Book == BookAdjustment || m.Kind == KindShareChange
+		if corrected {
+			paid = h.undo(paid)
+		}
+		if !paid.IsZero() {
+			h.Payments = append(h.Payments, Payment{Day: m.Day, Amount: paid, corrected: corrected})
+		}
+		h.PaymentsUnknown = h.PaymentsUnknown || !known
 	}
 	if len(bases) > 0 {
 		setUntil(bases[len(bases)-1].AsOf, true)

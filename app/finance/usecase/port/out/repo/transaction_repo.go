@@ -223,9 +223,9 @@ type TransactionRepo interface {
 	// Flows returns what the confirmed transactions up to and including the day added to
 	// each book, for each day, kind and instrument, in no order that matters.
 	Flows(ctx context.Context, day time.Time) ([]model.Flow, error)
-	// Dividends returns what each instrument paid in cash dividends up to and including the
-	// day, by the confirmed transactions, in no order.
-	Dividends(ctx context.Context, day time.Time) ([]model.Dividends, error)
+	// Dividends returns what each instrument paid in cash dividends on each day up to and
+	// including the day, by the confirmed transactions, oldest first.
+	Dividends(ctx context.Context, day time.Time) ([]model.Dividend, error)
 	// InvestmentPostings returns the postings of the confirmed transactions up to and
 	// including the day that say where an instrument that is not a currency came from or
 	// went to, and what it was traded for, oldest first.
