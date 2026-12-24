@@ -432,7 +432,7 @@ type benchmarkItem struct {
 	Held    string     `json:"held_value_twd" jsonschema:"What the investments that are in the comparison are worth today."`
 	Own     returnItem `json:"own_return" jsonschema:"The return of the investments that are in the comparison, which is that of all only when without is empty."`
 	Value   string     `json:"value_twd" jsonschema:"What the market would be worth had every payment of those investments bought it on its day instead, at the close of that day, and every payment that came out sold as much of it. No fee and no tax is counted."`
-	PriceOn string     `json:"price_of" jsonschema:"The day that the last price of the market is of, which value_twd is at: today, or the last day before it that it was traded on."`
+	PriceOn string     `json:"price_of" jsonschema:"The day that the last price of the market is of, which value_twd is at: today, or the last day before it that it was traded on, or an earlier day when the source did not answer since."`
 	Market  returnItem `json:"market_return" jsonschema:"Of the same payments, worked out as own_return is. Compare the two only when annualised is the same in both; lead_twd holds either way."`
 	Lead    string     `json:"lead_twd" jsonschema:"held_value_twd less value_twd: negative when the market did better."`
 }
