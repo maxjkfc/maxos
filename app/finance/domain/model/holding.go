@@ -64,6 +64,14 @@ type Holding struct {
 	short bool
 }
 
+// PaidAtValue reports whether each of the payments is money that moved, or what was first
+// recorded at the price of its day: none is a cost that the owner set for a later day, and
+// none what a reconciliation or a change of shares counts at a cost. Only such payments say
+// what the same money would have bought of anything else on their days.
+func (h Holding) PaidAtValue() bool {
+	return h.ReturnFrom == nil && !slices.ContainsFunc(h.Payments, func(p Payment) bool { return p.corrected })
+}
+
 // CostBasis is what one unit had cost on average at the end of a day, in the base currency, as
 // the owner says.
 type CostBasis struct {

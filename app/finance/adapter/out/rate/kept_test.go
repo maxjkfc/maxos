@@ -161,6 +161,33 @@ func TestAdjustedPricesAreNotKept(t *testing.T) {
 	}
 }
 
+// byForm answers with one price for an instrument as it was traded, and another adjusted.
+type byForm struct{}
+
+func (byForm) Prices(_ context.Context, i rate.Instrument, _, _ time.Time) ([]rate.Rate, error) {
+	value := decimal.NewFromInt(200)
+	if i.Adjusted {
+		value = decimal.NewFromInt(50)
+	}
+	return []rate.Rate{{Value: value, On: dayOf("2026-11-10")}}, nil
+}
+
+func TestTheMemoryKeepsAdjustedPricesApartFromThoseAsTraded(t *testing.T) {
+	ctx := context.Background()
+	from, to := dayOf("2026-11-01"), dayOf("2026-11-30")
+	memory := adapter.NewCached(byForm{}, func() time.Time { return dayOf("2026-11-14") }, slog.New(slog.DiscardHandler))
+	fund := rate.Instrument{Code: "0050", Kind: "stock"}
+	adjusted := fund
+	adjusted.Adjusted = true
+	for range 2 {
+		traded, err := memory.Prices(ctx, fund, from, to)
+		other, otherErr := memory.Prices(ctx, adjusted, from, to)
+		if err != nil || otherErr != nil || lines(traded) != "11-10=200" || lines(other) != "11-10=50" {
+			t.Errorf("as traded %s, %v; adjusted %s, %v", lines(traded), err, lines(other), otherErr)
+		}
+	}
+}
+
 // The chain as the programs have it: the memory in front of the store.
 func TestTheMemoryAndTheStoreTogether(t *testing.T) {
 	ctx := context.Background()

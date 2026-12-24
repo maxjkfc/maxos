@@ -1253,18 +1253,33 @@ func TestTheInvestments(t *testing.T) {
 
 	// The market: what the same money would be worth in it, and who is ahead.
 	wantNotIn(t, page, "同樣的錢", "沒有和大盤對照")
+	f.invested.Day = date(2026, time.November, 21)
 	f.invested.Benchmark = &usecase.InvestmentBenchmark{
-		Code: "0050", Held: dec("1000"), Value: dec("1440"), Lead: dec("-440"), Return: usecase.InvestmentReturn{Percent: dec("70"), Since: since},
+		Code: "0050", PriceOn: date(2026, time.November, 21), Held: dec("1000"), Value: dec("1440"), Lead: dec("-440"),
+		Own: usecase.InvestmentReturn{Percent: dec("33.3"), Since: since}, Market: usecase.InvestmentReturn{Percent: dec("70"), Since: since},
 	}
 	hero := between(s.page("/app/investments"), `id="hero-title"`, "</section>")
-	wantIn(t, hero, "同樣的錢同一天買 0050：現值 "+`<span class="amt">1,440.00`, `報酬率 <span class="amt">&#43;70.0%</span>（整段期間，未年化）`, "你少 "+`<span class="amt">440.00`, "0050 是台股")
-	f.invested.Benchmark.Lead, f.invested.Benchmark.Return.Percent = dec("12.5"), dec("-3")
+	wantIn(t, hero, "和大盤對照：", "你的現值 "+`<span class="amt">1,000.00`, `<span class="amt">&#43;33.3%</span>（整段期間，未年化）`,
+		"同樣的錢同一天買 0050：現值 "+`<span class="amt">1,440.00`, `報酬率 <span class="amt">&#43;70.0%</span>（整段期間，未年化）`, "你少 "+`<span class="amt">440.00`, "0050 是台股")
+	wantNotIn(t, hero, "不含 ", "不在對照裡", "來源這次沒有回答")
+	// Some are left out, the market did worse, and its price is of an earlier day.
+	b := f.invested.Benchmark
+	b.Lead, b.Market.Percent, b.Without, b.PriceOn = dec("12.5"), dec("-3"), []string{"2330", "00631L"}, date(2026, time.November, 19)
 	hero = between(s.page("/app/investments"), `id="hero-title"`, "</section>")
-	wantIn(t, hero, `<span class="amt neg">−3.0%</span>`, "你多 "+`<span class="amt">12.50`)
-	f.invested.Benchmark, f.invested.BenchmarkUnknown = nil, true
-	hero = between(s.page("/app/investments"), `id="hero-title"`, "</section>")
-	wantIn(t, hero, "查不到 0050 的價格，這次沒有和大盤對照。")
-	wantNotIn(t, hero, "同樣的錢")
+	wantIn(t, hero, "和大盤對照（不含 2330、00631L）：", `<span class="amt neg">−3.0%</span>`, "你多 "+`<span class="amt">12.50`,
+		"訂正過成本或對帳修正過數量的標的不在對照裡", "來源這次沒有回答，0050 用的是 2026-11-19 的價格。")
+	// Why there is none.
+	f.invested.Benchmark = nil
+	for gap, want := range map[usecase.BenchmarkGap]string{
+		usecase.BenchmarkNoPrices:          "查不到 0050 的價格，這次沒有和大盤對照。",
+		usecase.BenchmarkShort:             "同樣的錢放在 0050 不夠拿",
+		usecase.BenchmarkNothingComparable: "持有的標的都訂正過成本或對帳修正過數量",
+	} {
+		f.invested.NoBenchmark = gap
+		hero = between(s.page("/app/investments"), `id="hero-title"`, "</section>")
+		wantIn(t, hero, want)
+		wantNotIn(t, hero, "同樣的錢同一天買")
+	}
 }
 
 func TestTheDividendsAndTheTransactionsOfAnInvestment(t *testing.T) {

@@ -113,6 +113,12 @@ func TestThePriceOfAStockIsWhatItWasTradedAtInTheBaseCurrency(t *testing.T) {
 	// out of, as they come; one that it has none of is an error, and not a price as it was traded.
 	answers["0056.TW"] = strings.Replace(quotes("TWD", taipei, 9*3600, [][2]string{{"2025-06-02", "40"}, {"2025-06-18", "10.5"}}, splitOn("2025-06-18", taipei, 9*3600, "4", "1")),
 		`"indicators":{`, `"indicators":{"adjclose":[{"adjclose":[9.1,10.2]}],`, 1)
+	// A day without an adjusted close is left out, as one without a close is.
+	answers["0057.TW"] = strings.Replace(quotes("TWD", taipei, 9*3600, [][2]string{{"2025-06-02", "40"}, {"2025-06-03", "41"}}, ""),
+		`"indicators":{`, `"indicators":{"adjclose":[{"adjclose":[null,39.5]}],`, 1)
+	if got, err := m.Prices(context.Background(), rate.Instrument{Code: "0057", Kind: "stock", Adjusted: true}, dayOf("2025-06-01"), dayOf("2025-06-30")); err != nil || lines(got) != "06-03=39.5" {
+		t.Errorf("0057, adjusted: %s, %v", lines(got), err)
+	}
 	for adjusted, want := range map[bool]string{true: "06-02=9.1 06-18=10.2", false: "06-02=160 06-18=10.5"} {
 		got, err := m.Prices(context.Background(), rate.Instrument{Code: "0056", Kind: "stock", Adjusted: adjusted}, dayOf("2025-06-01"), dayOf("2025-06-30"))
 		if err != nil || lines(got) != want {

@@ -2,6 +2,7 @@ package model
 
 import (
 	"cmp"
+	"errors"
 	"math"
 	"slices"
 	"time"
@@ -76,26 +77,38 @@ func ReturnOfAll(each [][]Payment, value decimal.Decimal, day time.Time, closed 
 	return returnOver(slices.Concat(each...), value, day, closed, true, most)
 }
 
+var (
+	// ErrMirrorNoPrice is returned for mirroring payments of which one is of a day that has no
+	// price, or onto a day that has none.
+	ErrMirrorNoPrice = errors.New("a price that the payments are mirrored at is missing")
+	// ErrMirrorShort is returned for mirroring payments that take out more than was in.
+	ErrMirrorShort = errors.New("more would have been sold than was bought")
+)
+
 // Mirrored is what the payments would be worth on the day had each bought, at the price of its
 // day, as much of something else as it paid, and each that came out sold as much of it as it
-// gave. price is what a unit of that was worth on a day, and tells when it is not known.
+// gave. price is what a unit of that was worth on a day, and tells when it is not known. The
+// payments are taken by their days, and of a day those that went in first.
 //
-// ok is false when a price is missing, and when more would have been sold than was bought,
-// which is no holding that a return can be told of.
-func Mirrored(payments []Payment, price func(time.Time) (decimal.Decimal, bool), day time.Time) (value decimal.Decimal, ok bool) {
+// It is ErrMirrorNoPrice when a price is missing. It is ErrMirrorShort when, on any day, more
+// would have been sold than was there, as when what came out had gained more than the other
+// would have: that is no holding that a return can be told of, though more is bought later.
+func Mirrored(payments []Payment, price func(time.Time) (decimal.Decimal, bool), day time.Time) (decimal.Decimal, error) {
 	var units decimal.Decimal
-	for _, p := range payments {
+	for _, p := range sortedByDay(payments) {
 		at, known := price(p.Day)
 		if !known || !at.IsPositive() {
-			return decimal.Zero, false
+			return decimal.Zero, ErrMirrorNoPrice
 		}
-		units = units.Add(p.Amount.Div(at))
+		if units = units.Add(p.Amount.Div(at)); units.IsNegative() {
+			return decimal.Zero, ErrMirrorShort
+		}
 	}
 	now, known := price(day)
-	if !known || units.IsNegative() {
-		return decimal.Zero, false
+	if !known {
+		return decimal.Zero, ErrMirrorNoPrice
 	}
-	return units.Mul(now), true
+	return units.Mul(now), nil
 }
 
 // sortedByDay returns the payments by their days, and of one day those that went in first.
