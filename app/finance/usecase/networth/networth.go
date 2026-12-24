@@ -74,7 +74,10 @@ func (s *Service) GetNetWorth(ctx context.Context, in usecase.GetNetWorthInput) 
 		if err != nil {
 			return usecase.GetNetWorthOutput{}, fmt.Errorf("get the base currency: %w", err)
 		}
-		return out, s.goal(ctx, &out, int32(base.Decimals))
+		if err := s.goal(ctx, &out, int32(base.Decimals)); err != nil {
+			return usecase.GetNetWorthOutput{}, err
+		}
+		return out, nil
 	}
 
 	first := today

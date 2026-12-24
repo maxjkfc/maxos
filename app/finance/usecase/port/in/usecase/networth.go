@@ -206,9 +206,11 @@ type GetNetWorthOutput struct {
 // would be reached in: nil once it is reached, and when nothing is saved. Neither counts
 // what investments may gain or lose, nor a change of the rates.
 //
-// With a ReachBy, and until it is reached, MonthsLeft is how many months there are until its
-// month, that one counted and the one of today not, and at least one; NeededMonthly is what
-// has to be saved in each of them. Late tells that the day has passed.
+// With a ReachBy that has not passed, and until it is reached, MonthsLeft is how many months
+// there are after the one of today until its month, that one counted, which is none when it
+// is the one of today; NeededMonthly is what has to be saved in each of them, or in this one
+// when there is none after it. Late tells that the day has passed and it is not reached.
+// MonthsToGo is at most model.MaxMonthsToGo: nil beyond that.
 type NetWorthGoal struct {
 	Amount        decimal.Decimal
 	ReachBy       *time.Time
@@ -222,16 +224,14 @@ type NetWorthGoal struct {
 	Late          bool
 }
 
-var (
-	// ErrNoGoal is returned for taking away a goal when none is set.
-	ErrNoGoal = errors.New("no goal is set")
-	// ErrGoalDayPast is returned for a goal that is to be reached by today or a day before.
-	ErrGoalDayPast = errors.New("the day to reach the goal by must be after today")
-)
+// ErrGoalDayPast is returned for a goal that is to be reached by today or a day before.
+var ErrGoalDayPast = errors.New("the day to reach the goal by must be after today")
 
 // SetGoal sets what the owner wants the net worth to reach, in the base currency, in place of
 // the goal there is, or takes it away, and returns how far the net worth is from it. A goal
-// of nothing or less is model.ErrGoalNotPositive.
+// of nothing or less is model.ErrGoalNotPositive, and one with more decimal places than the
+// base currency has model.ErrTooManyDecimals. Taking away when none is set changes nothing
+// and is no error.
 type SetGoal interface {
 	SetGoal(ctx context.Context, in SetGoalInput) (SetGoalOutput, error)
 }

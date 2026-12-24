@@ -28,19 +28,26 @@ func NewGoal(amount decimal.Decimal, reachBy *time.Time) (Goal, error) {
 	return Goal{Amount: amount, ReachBy: reachBy}, nil
 }
 
+// MaxMonthsToGo is the most months that a goal is said to be away: beyond a hundred years it
+// is not said how long.
+const MaxMonthsToGo = 1200
+
 // GoalProgress is how far the net worth is from a goal.
 type GoalProgress struct {
 	// Left is what is missing, and nothing once it is reached. Percent is how many hundredths
-	// of the goal the net worth is, to one place: below nothing for a net worth that is.
+	// of the goal the net worth is, to one place, and below nothing for a net worth that is:
+	// rounded down until it is reached, so that it is not a hundred before that.
 	Left, Percent decimal.Decimal
 	Reached       bool
 	// MonthsToGo is how many more months of saving as much as lately it takes: nil once it is
-	// reached, and when nothing is saved in a month or it is not known.
+	// reached, when nothing is saved in a month or it is not known, and when it would be more
+	// than MaxMonthsToGo.
 	MonthsToGo *int
-	// MonthsLeft is how many months there are until the one of ReachBy, that one counted and
-	// the one of today not, and at least one; NeededMonthly is what has to be saved in each of
-	// them. Both are nil without a ReachBy, and once it is reached. Late tells that the day
-	// has passed.
+	// MonthsLeft is how many months there are after the one of today until the one of ReachBy,
+	// that one counted: nothing when it is the one of today. NeededMonthly is what has to be
+	// saved in each of them, or in this one when there is none after it, rounded up. Both are
+	// nil without a ReachBy, once it is reached, and once its day has passed, which Late
+	// tells, of a goal that is not reached.
 	MonthsLeft    *int
 	NeededMonthly *decimal.Decimal
 	Late          bool
@@ -52,20 +59,24 @@ type GoalProgress struct {
 // currency.
 func (g Goal) Progress(worth decimal.Decimal, monthlySaved *decimal.Decimal, today time.Time, places int32) GoalProgress {
 	p := GoalProgress{Left: decimal.Max(g.Amount.Sub(worth), decimal.Zero), Reached: worth.GreaterThanOrEqual(g.Amount)}
-	p.Percent = worth.Shift(2).DivRound(g.Amount, 1)
-	if g.ReachBy != nil {
-		p.Late = g.ReachBy.Before(today)
-	}
 	if p.Reached {
+		p.Percent = worth.Shift(2).DivRound(g.Amount, 1)
 		return p
 	}
+	p.Percent = worth.Shift(2).Div(g.Amount).RoundFloor(1)
 	if monthlySaved != nil && monthlySaved.IsPositive() {
-		p.MonthsToGo = new(int(p.Left.Div(*monthlySaved).Ceil().IntPart()))
+		if months := p.Left.Div(*monthlySaved).Ceil(); months.LessThanOrEqual(decimal.NewFromInt(MaxMonthsToGo)) {
+			p.MonthsToGo = new(int(months.IntPart()))
+		}
 	}
-	if g.ReachBy != nil {
+	switch {
+	case g.ReachBy == nil:
+	case g.ReachBy.Before(today):
+		p.Late = true
+	default:
 		months := (g.ReachBy.Year()-today.Year())*12 + int(g.ReachBy.Month()) - int(today.Month())
-		p.MonthsLeft = new(max(months, 1))
-		p.NeededMonthly = new(p.Left.DivRound(decimal.NewFromInt(int64(*p.MonthsLeft)), places))
+		p.MonthsLeft = &months
+		p.NeededMonthly = new(p.Left.Div(decimal.NewFromInt(int64(max(months, 1)))).RoundCeil(places))
 	}
 	return p
 }

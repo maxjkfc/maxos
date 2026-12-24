@@ -103,11 +103,11 @@ type goalItem struct {
 	Percent       string `json:"percent" jsonschema:"How much of the goal the net worth is, in hundredths."`
 	Reached       bool   `json:"reached"`
 	MonthlySaved  string `json:"saved_per_month_twd,omitempty" jsonschema:"What was saved in a month on average in the months of the last year that are over and have income or expenses. Left out when there are none."`
-	MonthsToGo    *int   `json:"months_to_go,omitempty" jsonschema:"How many more months of saving saved_per_month_twd it takes. It counts nothing that investments may gain or lose: say so. Left out once it is reached, and when nothing is saved in a month."`
+	MonthsToGo    *int   `json:"months_to_go,omitempty" jsonschema:"How many more months of saving saved_per_month_twd it takes. It counts nothing that investments may gain or lose from now on: say so. Left out once it is reached, when nothing is saved in a month, and when it would take more than a hundred years."`
 	ExpectedIn    string `json:"expected_in,omitempty" jsonschema:"The month that it would be reached in then, YYYY-MM."`
-	MonthsLeft    *int   `json:"months_until_reach_by,omitempty" jsonschema:"With reach_by: the months until its month, that one counted and this one not."`
-	NeededMonthly string `json:"needed_per_month_twd,omitempty" jsonschema:"With reach_by: what has to be saved in each of those months to reach it in time."`
-	Late          bool   `json:"reach_by_passed,omitempty" jsonschema:"True when reach_by has passed and it is not reached."`
+	MonthsLeft    *int   `json:"months_until_reach_by,omitempty" jsonschema:"With a reach_by that has not passed: the months after this one until its month, that one counted. Zero when reach_by is in this month."`
+	NeededMonthly string `json:"needed_per_month_twd,omitempty" jsonschema:"With a reach_by that has not passed: what has to be saved in each of those months to reach it in time, or in this month when reach_by is in it."`
+	Late          bool   `json:"reach_by_passed,omitempty" jsonschema:"True when reach_by has passed and it is not reached: there is nothing to be in time for, and the owner may want another day."`
 }
 
 func toGoal(g *usecase.NetWorthGoal) *goalItem {
@@ -117,7 +117,7 @@ func toGoal(g *usecase.NetWorthGoal) *goalItem {
 	item := &goalItem{
 		Amount: g.Amount.String(), ReachBy: optionalDay(g.ReachBy), Left: g.Left.String(), Percent: g.Percent.String(), Reached: g.Reached,
 		MonthlySaved: optionalString(g.MonthlySaved), MonthsToGo: g.MonthsToGo, MonthsLeft: g.MonthsLeft, NeededMonthly: optionalString(g.NeededMonthly),
-		Late: g.Late && !g.Reached,
+		Late: g.Late,
 	}
 	if g.ExpectedIn != nil {
 		item.ExpectedIn = g.ExpectedIn.Format("2006-01")
@@ -127,8 +127,8 @@ func toGoal(g *usecase.NetWorthGoal) *goalItem {
 
 type goalInput struct {
 	Amount  string `json:"amount_twd,omitempty" jsonschema:"What the net worth is to reach, in TWD, as a plain number above zero."`
-	ReachBy string `json:"reach_by,omitempty" jsonschema:"The day to reach it by, YYYY-MM-DD, after today. Leave it out when the owner names none."`
-	Remove  bool   `json:"remove,omitempty" jsonschema:"True to take the goal away."`
+	ReachBy string `json:"reach_by,omitempty" jsonschema:"The day to reach it by, YYYY-MM-DD, after today. Without it the goal has no day: to change only the amount of a goal that has one, give its reach_by again, as get_net_worth says it."`
+	Remove  bool   `json:"remove,omitempty" jsonschema:"True to take the goal away. Give nothing else with it."`
 }
 
 type goalOutput struct {
@@ -142,7 +142,8 @@ func addSetGoalTool(s *sdk.Server, uc usecase.SetGoal) {
 		Name: "set_net_worth_goal",
 		Description: "Set what the owner wants their net worth to reach, in TWD, and by when if they say, or take the goal away. There is one goal: setting it again replaces it. " +
 			"Use it only when the owner names the amount themselves; do not suggest one. It changes no transaction. " +
-			"The answer says how far the net worth is from it and how long it takes at what was saved lately, which counts nothing that investments may gain or lose: it is arithmetic and no advice.",
+			"Setting replaces the amount and the day together, so read get_net_worth first and give again what is to stay. " +
+			"The answer says how far the net worth of today is from it, and how long it takes at what was saved lately, which counts nothing that investments may gain or lose from now on: it is arithmetic and no advice.",
 		Annotations: setAnnotations("Set the net worth goal"),
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, in goalInput) (*sdk.CallToolResult, goalOutput, error) {
 		r := &reader{}
@@ -152,6 +153,9 @@ func addSetGoalTool(s *sdk.Server, uc usecase.SetGoal) {
 		n.ReachBy = day
 		if in.Remove == (n.Amount != nil) {
 			r.check(errors.New("give either amount_twd, or remove"))
+		}
+		if in.Remove && day != nil {
+			r.check(errors.New("give no reach_by with remove"))
 		}
 		if err := errors.Join(r.problems...); err != nil {
 			return nil, goalOutput{}, err

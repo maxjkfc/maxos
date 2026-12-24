@@ -231,7 +231,7 @@ var refusals = []error{
 	model.ErrNoCardPosting, model.ErrPostedBeforeOccurred, model.ErrTransactionVoid, usecase.ErrStatementUnusable,
 	model.ErrEveryMonthsOutOfRange, usecase.ErrFirstDueTooOld, usecase.ErrChargeNotDue, usecase.ErrNotTheExpense, usecase.ErrUnknownCharge,
 	usecase.ErrCostNegative, usecase.ErrDayToCome, usecase.ErrNoCostBasis,
-	model.ErrGoalNotPositive, usecase.ErrNoGoal, usecase.ErrGoalDayPast,
+	model.ErrGoalNotPositive, usecase.ErrGoalDayPast,
 }
 
 const (

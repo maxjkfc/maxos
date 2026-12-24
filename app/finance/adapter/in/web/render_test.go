@@ -1156,7 +1156,12 @@ func TestTheGoalOfTheNetWorth(t *testing.T) {
 	f.worth = usecase.GetNetWorthOutput{Total: dec("400000"), Months: []usecase.NetWorthMonth{{Month: month, Total: dec("400000")}}}
 	wantNotIn(t, s.page("/app/networth"), "<h2>目標</h2>")
 	goal := func() string {
-		return between(s.page("/app/networth"), "<h2>目標</h2>", "<h2>每個月的變化</h2>")
+		t.Helper()
+		page := s.page("/app/networth")
+		if strings.Contains(page, "<h2>每個月的變化</h2>") {
+			return between(page, "<h2>目標</h2>", "<h2>每個月的變化</h2>")
+		}
+		return between(page, "<h2>目標</h2>", "</main>")
 	}
 
 	// On its way, with a day to reach it by.
@@ -1165,23 +1170,35 @@ func TestTheGoalOfTheNetWorth(t *testing.T) {
 		Amount: dec("1000000"), ReachBy: &by, Left: dec("600000"), Percent: dec("40"), MonthlySaved: new(dec("25000")),
 		MonthsToGo: new(24), ExpectedIn: new(date(2028, time.November, 1)), MonthsLeft: new(7), NeededMonthly: new(dec("85714.29")),
 	}
-	wantIn(t, goal(), amount("1,000,000.00", "TWD"), "<dd>40.0%</dd>", amount("600,000.00", "TWD"), "還要 24 個月", amount("85,714.29", "TWD"),
-		"最近平均每個月存下 &#43;25,000.00，照這個速度大約 2028-11 達到。", "期限是 2027-06-30，還有 7 個月（不算這個月）。", "投資的漲跌與匯率的變動都不算")
-	// The day has passed.
-	f.worth.Goal.Late = true
-	wantIn(t, goal(), "期限是 2027-06-30，已經過了。")
-	// Nothing is saved: it is not told how long.
-	f.worth.Goal = &usecase.NetWorthGoal{Amount: dec("1000000"), Left: dec("600000"), Percent: dec("40"), MonthlySaved: new(dec("-500"))}
 	text := goal()
-	wantIn(t, text, "最近平均每個月存下 −500.00，這樣存不到目標。")
-	wantNotIn(t, text, "還要 ", "期限", "要趕上期限")
+	wantIn(t, text, amount("1,000,000.00", "TWD"), "<dd>40.0%</dd>", amount("600,000.00", "TWD"), "還要 24 個月", "要趕上期限，每個月要存", amount("85,714.29", "TWD"),
+		"進度是今天的淨資產佔目標的多少", "最近平均每個月存下 &#43;25,000.00，照這個速度大約 2028-11 達到；這只照存下來的錢推算，不計之後投資的漲跌與匯率的變動。",
+		"期限是 2027-06-30，這個月之後還有 7 個月。")
+	// The day is in this month: this month has to save it.
+	f.worth.Goal.MonthsLeft, f.worth.Goal.NeededMonthly = new(0), new(dec("600000"))
+	wantIn(t, goal(), "要趕上期限，這個月要存", "期限是 2027-06-30，就在這個月。")
+	// The day has passed: there is nothing to be in time for.
+	f.worth.Goal.MonthsLeft, f.worth.Goal.NeededMonthly, f.worth.Goal.Late = nil, nil, true
+	text = goal()
+	wantIn(t, text, "期限是 2027-06-30，已經過了。", "還要 24 個月")
+	wantNotIn(t, text, "要趕上期限")
+	// Nothing is saved: it is not told how long, and nothing is said of what is not reckoned.
+	f.worth.Goal = &usecase.NetWorthGoal{Amount: dec("1000000"), Left: dec("600000"), Percent: dec("40"), MonthlySaved: new(dec("-500"))}
+	text = goal()
+	wantIn(t, text, "最近平均每個月存下 −500.00，照這個速度存不到，或要超過一百年。")
+	wantNotIn(t, text, "還要 ", "期限", "要趕上期限", "不計之後")
 	f.worth.Goal.MonthlySaved = nil
 	wantIn(t, goal(), "還沒有過完而且有收支的月份，算不出要多久。")
-	// Reached.
-	f.worth.Goal = &usecase.NetWorthGoal{Amount: dec("300000"), Percent: dec("133.3"), Reached: true, Late: true, ReachBy: &by}
+	// Reached: by what the net worth is today, however it came to it.
+	f.worth.Goal = &usecase.NetWorthGoal{Amount: dec("300000"), Percent: dec("133.3"), Reached: true, ReachBy: &by}
 	text = goal()
-	wantIn(t, text, "<dd>133.3%</dd>", "<dd>已經達到</dd>", "淨資產已經不低於目標。")
-	wantNotIn(t, text, "已經過了", "還要 ", "要趕上期限")
+	wantIn(t, text, "<dd>133.3%</dd>", "<dd>已經達到</dd>", "投資與外幣照今天的價格算。淨資產已經不低於目標。")
+	wantNotIn(t, text, "已經過了", "還要 ", "要趕上期限", "只照存下來的錢")
+
+	// A ledger with nothing confirmed has no net worth to show, and still shows the goal.
+	f.worth = usecase.GetNetWorthOutput{Goal: &usecase.NetWorthGoal{Amount: dec("5000"), Left: dec("5000"), Percent: dec("0")}}
+	page := s.page("/app/networth")
+	wantIn(t, page, "還沒有已確認的餘額", "<h2>目標</h2>", amount("5,000.00", "TWD"), "<dd>0.0%</dd>")
 }
 
 func TestThePricesOfTheNetWorthHaveFiguresAndItsHistoryOutlivesWhatIsHeld(t *testing.T) {

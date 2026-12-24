@@ -43,6 +43,8 @@ type goalView struct {
 	Amount, Left  amountView
 	Percent       string
 	Reached, Late bool
+	// ThisMonth is whether the day to reach it by is in the month of today.
+	ThisMonth     bool
 	ReachBy       string
 	MonthlySaved  *amountView
 	MonthsToGo    string
@@ -185,7 +187,7 @@ func buildNetWorth(r *refs, in usecase.GetNetWorthOutput) netWorthView {
 	v.ReserveWithout = in.ReserveWithout
 	if g := in.Goal; g != nil {
 		goal := &goalView{
-			Amount: r.base(g.Amount), Left: r.base(g.Left), Percent: webserver.FormatAmount(g.Percent, 1) + "%", Reached: g.Reached, Late: g.Late && !g.Reached,
+			Amount: r.base(g.Amount), Left: r.base(g.Left), Percent: webserver.FormatAmount(g.Percent, 1) + "%", Reached: g.Reached, Late: g.Late,
 		}
 		if g.ReachBy != nil {
 			goal.ReachBy = webserver.FormatDate(*g.ReachBy)
@@ -197,7 +199,7 @@ func buildNetWorth(r *refs, in usecase.GetNetWorthOutput) netWorthView {
 			goal.MonthsToGo, goal.ExpectedIn = strconv.Itoa(*g.MonthsToGo), webserver.FormatMonth(*g.ExpectedIn)
 		}
 		if g.MonthsLeft != nil {
-			goal.MonthsLeft, goal.NeededMonthly = strconv.Itoa(*g.MonthsLeft), new(r.base(*g.NeededMonthly))
+			goal.MonthsLeft, goal.NeededMonthly, goal.ThisMonth = strconv.Itoa(*g.MonthsLeft), new(r.base(*g.NeededMonthly)), *g.MonthsLeft == 0
 		}
 		v.Goal = goal
 	}

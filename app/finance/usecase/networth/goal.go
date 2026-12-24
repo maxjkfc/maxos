@@ -39,16 +39,20 @@ func (s *Service) goal(ctx context.Context, out *usecase.GetNetWorthOutput, plac
 func (s *Service) SetGoal(ctx context.Context, in usecase.SetGoalInput) (usecase.SetGoalOutput, error) {
 	today := model.DateOf(s.clock.Now())
 	if in.Amount == nil {
-		err := s.goals.Delete(ctx)
-		if errors.Is(err, model.ErrNotFound) {
-			return usecase.SetGoalOutput{}, usecase.ErrNoGoal
-		}
-		if err != nil {
+		// Taking away what is not there is done: asking again after a failure is safe.
+		if err := s.goals.Delete(ctx); err != nil && !errors.Is(err, model.ErrNotFound) {
 			return usecase.SetGoalOutput{}, fmt.Errorf("take the goal away: %w", err)
 		}
 	} else {
 		g, err := model.NewGoal(*in.Amount, in.ReachBy)
 		if err != nil {
+			return usecase.SetGoalOutput{}, err
+		}
+		base, err := s.instruments.Get(ctx, model.BaseCurrencyID)
+		if err != nil {
+			return usecase.SetGoalOutput{}, fmt.Errorf("get the base currency: %w", err)
+		}
+		if err := base.CheckQuantity(g.Amount); err != nil {
 			return usecase.SetGoalOutput{}, err
 		}
 		if g.ReachBy != nil && !g.ReachBy.After(today) {

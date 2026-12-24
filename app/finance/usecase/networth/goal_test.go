@@ -48,13 +48,17 @@ func TestTheGoalIsMeasuredByTheNetWorthAndWhatWasSaved(t *testing.T) {
 	if out := b.read(t, usecase.GetNetWorthInput{Goal: true}, marketPrices); out.Goal != nil || !out.Total.Equal(decimal.RequireFromString("115699")) {
 		t.Fatalf("without a goal: %s of %s", goalOf(out.Goal), out.Total)
 	}
-	if _, err := service.SetGoal(ctx, usecase.SetGoalInput{}); !errors.Is(err, usecase.ErrNoGoal) {
-		t.Errorf("taking away a goal that is not set: %v", err)
+	// Taking away what is not set is done.
+	if out, err := service.SetGoal(ctx, usecase.SetGoalInput{}); err != nil || out.Goal != nil || !out.Total.Equal(decimal.RequireFromString("115699")) {
+		t.Errorf("taking away a goal that is not set: %+v, %v", out, err)
 	}
 	for _, bad := range []string{"0", "-5"} {
 		if _, err := service.SetGoal(ctx, usecase.SetGoalInput{Amount: amount(bad)}); !errors.Is(err, model.ErrGoalNotPositive) || b.goal.set != nil {
 			t.Errorf("a goal of %s: %v", bad, err)
 		}
+	}
+	if _, err := service.SetGoal(ctx, usecase.SetGoalInput{Amount: amount("1000.001")}); !errors.Is(err, model.ErrTooManyDecimals) || b.goal.set != nil {
+		t.Errorf("a goal with a third decimal place: %v", err)
 	}
 	for _, by := range []time.Time{today, today.AddDate(0, 0, -1)} {
 		if _, err := service.SetGoal(ctx, usecase.SetGoalInput{Amount: amount("1"), ReachBy: &by}); !errors.Is(err, usecase.ErrGoalDayPast) || b.goal.set != nil {
