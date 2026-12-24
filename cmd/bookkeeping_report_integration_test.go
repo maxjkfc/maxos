@@ -525,3 +525,41 @@ func TestTheOwnerSetsTheMixTheyWant(t *testing.T) {
 		t.Errorf("taken away: %+v and %+v", got.Mix, worth.Mix)
 	}
 }
+
+func TestTheInvestmentsAreSetBesideTheMarket(t *testing.T) {
+	b := newBooksOfAllKinds(t) // the 14th of November
+	b.prices["BTC"] = map[string]string{"2026-10-05": "3000000", "2026-11-14": "3600000"}
+	var got recorded
+	b.ok("record_trade", asked(map[string]any{
+		"date": "2026-10-05", "direction": "buy", "instrument": "BTC", "quantity": "0.01", "account": "海妖", "cash_account": "國泰銀行", "currency": "TWD", "amount": "30000",
+	}), &got)
+	b.confirm(got.Draft.ID)
+	type held struct {
+		Return    *struct{ Percent string }
+		Unknown   bool `json:"benchmark_unknown"`
+		Benchmark *struct {
+			Code   string
+			Held   string `json:"held_value_twd"`
+			Value  string `json:"value_twd"`
+			Lead   string `json:"lead_twd"`
+			Return struct {
+				Percent    string
+				Annualised bool
+				Since      string
+			}
+		}
+	}
+	// The market has no prices: the return is told, and that there is nothing to set beside it.
+	var out held
+	b.ok("get_investments", map[string]any{}, &out)
+	if out.Return == nil || out.Return.Percent != "20" || out.Benchmark != nil || !out.Unknown {
+		t.Fatalf("without the prices of the market: %+v", out)
+	}
+	// It went from 50 to 55 since: the 30,000 would be 33,000, and the coin is 3,000 ahead.
+	b.prices["0050"] = map[string]string{"2026-10-02": "50", "2026-11-13": "55"}
+	out = held{}
+	b.ok("get_investments", map[string]any{}, &out)
+	if m := out.Benchmark; m == nil || out.Unknown || fmt.Sprintln(m.Code, m.Held, m.Value, m.Lead, m.Return.Percent, m.Return.Annualised, m.Return.Since) != "0050 36000 33000 3000 10 false 2026-10-05\n" {
+		t.Errorf("beside the market: %+v", out.Benchmark)
+	}
+}

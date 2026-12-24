@@ -184,3 +184,45 @@ func TestAHoldingRemembersWhatWasPaidForItAndWhatItGave(t *testing.T) {
 		}
 	}
 }
+
+func TestMoneyIsMirroredAtThePricesOfItsDays(t *testing.T) {
+	at := func(year int, month time.Month, day int) time.Time {
+		return time.Date(year, month, day, 0, 0, 0, 0, time.UTC)
+	}
+	prices := map[time.Time]string{at(2026, 1, 5): "40", at(2026, 2, 5): "50", at(2026, 3, 5): "60", at(2026, 6, 1): "80"}
+	price := func(day time.Time) (decimal.Decimal, bool) {
+		p, ok := prices[day]
+		if !ok {
+			return decimal.Zero, false
+		}
+		return decimal.RequireFromString(p), true
+	}
+	paid := func(amounts ...string) []model.Payment {
+		days := []time.Time{at(2026, 1, 5), at(2026, 2, 5), at(2026, 3, 5)}
+		var out []model.Payment
+		for i, a := range amounts {
+			out = append(out, model.Payment{Day: days[i], Amount: decimal.RequireFromString(a)})
+		}
+		return out
+	}
+	// 20 units and 8 more, less 10, at 80.
+	if value, ok := model.Mirrored(paid("800", "400", "-600"), price, at(2026, 6, 1)); !ok || !value.Equal(decimal.NewFromInt(1440)) {
+		t.Errorf("mirrored %s, %v", value, ok)
+	}
+	// All that was bought is sold again: nothing is left, which is worth nothing.
+	if value, ok := model.Mirrored(paid("800", "-1000"), price, at(2026, 6, 1)); !ok || !value.IsZero() {
+		t.Errorf("sold out: %s, %v", value, ok)
+	}
+	for name, tt := range map[string]struct {
+		payments []model.Payment
+		day      time.Time
+	}{
+		"more is sold than was bought": {paid("800", "-1001"), at(2026, 6, 1)},
+		"no price of the day":          {paid("800"), at(2026, 6, 2)},
+		"no price of a day of payment": {[]model.Payment{{Day: at(2026, 1, 6), Amount: decimal.NewFromInt(1)}}, at(2026, 6, 1)},
+	} {
+		if value, ok := model.Mirrored(tt.payments, price, tt.day); ok {
+			t.Errorf("%s: mirrored %s", name, value)
+		}
+	}
+}

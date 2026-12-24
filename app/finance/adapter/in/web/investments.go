@@ -16,10 +16,14 @@ type investmentsView struct {
 	Day  string
 	Rows []investmentRow
 	// Total has the sums of those that everything is known of.
-	Total      investmentFigures
-	Return     *returnView
-	Dividends  amountView
-	Incomplete bool
+	Total  investmentFigures
+	Return *returnView
+	// Benchmark is nil when there is none to compare with; BenchmarkUnknown tells that there
+	// would be one, had its prices been there.
+	Benchmark        *benchmarkView
+	BenchmarkUnknown bool
+	Dividends        amountView
+	Incomplete       bool
 	// Estimated is whether any of the rows is.
 	Estimated bool
 	// Corrected is whether the owner set the cost of any.
@@ -45,6 +49,15 @@ type investmentRow struct {
 	// Return is nil when it cannot be told.
 	Return *returnView
 	investmentFigures
+}
+
+// benchmarkView is what the same money would have come to in the market.
+type benchmarkView struct {
+	Code        string
+	Value, Lead amountView
+	// Behind is whether the market did better.
+	Behind bool
+	Return returnView
 }
 
 // returnView is what the money that was put in has earned: the rate, with its sign, whether
@@ -118,7 +131,10 @@ func buildInvestments(r *refs, in usecase.GetInvestmentsOutput) investmentsView 
 		Day: webserver.FormatDate(in.Day), Incomplete: in.Incomplete,
 		Total:     figures(in.Cost, in.Value, in.Unrealised, &in.Realised),
 		Return:    returnOf(in.Return),
-		Dividends: r.base(in.Dividends),
+		Dividends: r.base(in.Dividends), BenchmarkUnknown: in.BenchmarkUnknown,
+	}
+	if b := in.Benchmark; b != nil {
+		v.Benchmark = &benchmarkView{Code: b.Code, Value: r.base(b.Value), Lead: r.base(b.Lead.Abs()), Behind: b.Lead.IsNegative(), Return: *returnOf(&b.Return)}
 	}
 	for _, i := range in.Investments {
 		instrument, _ := r.instrument(i.InstrumentID)

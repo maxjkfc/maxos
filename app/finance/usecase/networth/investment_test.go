@@ -2,6 +2,7 @@ package networth_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"testing"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/maxjkfc/maxos/app/finance/domain/model"
 	"github.com/maxjkfc/maxos/app/finance/usecase/networth"
 	"github.com/maxjkfc/maxos/app/finance/usecase/port/in/usecase"
+	"github.com/maxjkfc/maxos/app/finance/usecase/port/out/rate"
 	"github.com/maxjkfc/maxos/app/finance/usecase/port/out/repo"
 )
 
@@ -51,6 +53,8 @@ type portfolio struct {
 	investments investments
 	costs       costs
 	n           int
+	// prices are those that are asked, and marketPrices when nil.
+	prices rate.History
 }
 
 // euro is a currency that has no rate.
@@ -92,7 +96,11 @@ func (p *portfolio) cost(day string, instrument uuid.UUID, unit string) {
 
 func (p *portfolio) read(t *testing.T) usecase.GetInvestmentsOutput {
 	t.Helper()
-	out, err := networth.New(&p.investments, nil, newBook().instruments, p.costs, nil, nil, nil, marketPrices, clockAt(today)).GetInvestments(context.Background())
+	var prices rate.History = marketPrices
+	if p.prices != nil {
+		prices = p.prices
+	}
+	out, err := networth.New(&p.investments, nil, newBook().instruments, p.costs, nil, nil, nil, prices, clockAt(today)).GetInvestments(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -262,5 +270,80 @@ func TestTheReturnOfAllIsOnlyToldWhenThatOfEachIs(t *testing.T) {
 	// Nothing at all has none.
 	if out := (&portfolio{}).read(t); out.Return != nil {
 		t.Errorf("of nothing: %s", returned(out.Return))
+	}
+}
+
+// withMarket has the prices of marketPrices, and those of the benchmark by the day, which are
+// only given when they are asked for with the splits and the dividends taken out.
+type withMarket struct {
+	t      *testing.T
+	market map[string]string
+}
+
+func (w withMarket) Prices(ctx context.Context, i rate.Instrument, from, to time.Time) ([]rate.Rate, error) {
+	if i.Code != usecase.BenchmarkCode {
+		if i.Adjusted {
+			w.t.Errorf("%s was asked for adjusted, which values nothing that is held", i.Code)
+		}
+		return marketPrices.Prices(ctx, i, from, to)
+	}
+	if !i.Adjusted || i.Kind != "stock" {
+		w.t.Errorf("the benchmark was asked for as %+v", i)
+	}
+	if w.market == nil {
+		return nil, errors.New("the source is down")
+	}
+	var out []rate.Rate
+	for d := from; !d.After(to); d = d.AddDate(0, 0, 1) {
+		if p, ok := w.market[d.Format(time.DateOnly)]; ok {
+			out = append(out, rate.Rate{Value: decimal.RequireFromString(p), On: d})
+		}
+	}
+	return out, nil
+}
+
+func benchmarked(out usecase.GetInvestmentsOutput) string {
+	b := out.Benchmark
+	if b == nil {
+		return fmt.Sprint("none, unknown ", out.BenchmarkUnknown)
+	}
+	return fmt.Sprint(b.Code, ": ", b.Held, " against ", b.Value, " leads by ", b.Lead, ", ", returned(&b.Return))
+}
+
+func TestTheSameMoneyIsPutIntoTheMarketOnTheSameDays(t *testing.T) {
+	// Ten shares for 800, of which five were sold for 600 and five are worth 500 today; a coin
+	// for 400, which is worth 500. 600 are still in, of 1,200 at the most, and are worth 1,000.
+	p := &portfolio{}
+	p.trade("2026-08-03", stock, "10", "800")
+	p.trade("2026-09-01", coin, "1", "400")
+	p.trade("2026-10-01", stock, "-5", "600")
+	// The market was at 40, at 50 the day before the coin was bought, at 60, and is at 80 since
+	// yesterday: 20 units and 8 more, less 10, are 18, which are worth 1,440.
+	p.prices = withMarket{t, map[string]string{"2026-08-03": "40", "2026-08-31": "50", "2026-10-01": "60", "2026-11-13": "80"}}
+	out := p.read(t)
+	if got, want := returned(out.Return)+"; "+benchmarked(out), "33.3 false 2026-08-03; 0050: 1000 against 1440 leads by -440, 70 false 2026-08-03"; got != want {
+		t.Errorf("%s, want %s", got, want)
+	}
+	// Without its prices there is none, and that is told; the return is as it was.
+	p.prices = withMarket{t: t}
+	if got, want := returned(p.read(t).Return)+"; "+benchmarked(p.read(t)), "33.3 false 2026-08-03; none, unknown true"; got != want {
+		t.Errorf("with the source down: %s, want %s", got, want)
+	}
+	// A price that is missing for a day that money went in on tells nothing either.
+	p.prices = withMarket{t, map[string]string{"2026-10-01": "60", "2026-11-13": "80"}}
+	if got, want := benchmarked(p.read(t)), "none, unknown true"; got != want {
+		t.Errorf("without the price of the first day: %s, want %s", got, want)
+	}
+	// More would have been sold of the market than was bought of it: it tells nothing.
+	p.prices = withMarket{t, map[string]string{"2026-08-03": "40", "2026-08-31": "50", "2026-10-01": "10", "2026-11-13": "80"}}
+	if got, want := benchmarked(p.read(t)), "none, unknown true"; got != want {
+		t.Errorf("sold short: %s, want %s", got, want)
+	}
+	// Once nothing is held, there is nothing to compare, and nothing is missing.
+	p.prices = withMarket{t, map[string]string{"2026-08-03": "40", "2026-08-31": "50", "2026-10-01": "60", "2026-11-13": "80"}}
+	p.trade("2026-10-02", stock, "-5", "500")
+	p.trade("2026-10-02", coin, "-1", "500")
+	if out := p.read(t); out.Return == nil || benchmarked(out) != "none, unknown false" {
+		t.Errorf("sold: %s; %s", returned(out.Return), benchmarked(out))
 	}
 }

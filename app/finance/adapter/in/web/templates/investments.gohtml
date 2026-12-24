@@ -7,6 +7,9 @@
 {{if .Total.Unrealised}}<p class="hero-sub muted"><span class="nowrap">現值 {{template "amount" .Total.Value}}</span>　<span class="nowrap">成本 {{template "amount" .Total.Cost}}</span>{{with .Total.Rate}}　{{.}}{{end}}</p>
 {{end}}<p class="hero-sub muted"><span class="nowrap">已實現損益 {{template "amount" .Total.Realised}}</span>　<span class="nowrap">領過的股利 {{template "amount" .Dividends}}</span></p>
 {{with .Return}}<p class="hero-sub muted"><span class="nowrap">報酬率 <span class="amt{{if .Negative}} neg{{end}}">{{.Percent}}</span></span>　<span class="nowrap">{{.Note}}，自 {{.Since}}</span></p>
+{{end}}{{with .Benchmark}}<p class="hero-sub muted"><span class="nowrap">同樣的錢同一天買 {{.Code}}：現值 {{template "amount" .Value}}</span>　<span class="nowrap">報酬率 <span class="amt{{if .Return.Negative}} neg{{end}}">{{.Return.Percent}}</span>（{{.Return.Note}}）</span>　<span class="nowrap">你{{if .Behind}}少{{else}}多{{end}} {{template "amount" .Lead}}</span></p>
+<p class="hero-note muted small">和大盤對照：把算進報酬率的每一筆錢，投入的改成同一天買 {{.Code}}（元大台灣50），拿回的改成同一天賣掉同樣金額，看今天值多少。它的價格把股利加回去再投入，沒有算手續費與稅。兩個報酬率是同一批錢、同一種算法；一個標了年化、另一個沒有時不能直接比，看多或少的金額。{{.Code}} 是台股：持有的多半是加密貨幣或別的市場時，只能參考。</p>
+{{end}}{{if .BenchmarkUnknown}}<p class="hero-sub muted">查不到 0050 的價格，這次沒有和大盤對照。</p>
 {{end}}{{if .Incomplete}}<p class="hero-sub">有標的缺少價格或匯率，沒有算進它缺的合計。</p>
 {{end}}<p class="hero-note muted small">到今天（{{.Day}}）為止已確認的非幣別標的。成本是平均成本，不分帳戶；用外幣付的以付款當天的匯率換算，所以損益包含匯率的漲跌。手續費與交易稅是支出，不算進成本；股利是收入，不算進損益。報酬率是投入的錢賺了多少：今天的現值，加上賣的時候拿回的與領過的股利，減去買的時候付的，除以最多同時投入的錢；那是整段期間的，不換算成一年。錢投入滿一年的（照金額加權）才寫成一年的，標「年化」，放得久的錢算得重。訂正過成本的，從訂正那天算起；成本「含估計」的，報酬率也是。算不出來的寫「—」。</p>
 </section>

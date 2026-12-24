@@ -135,6 +135,30 @@ type GetInvestmentsOutput struct {
 	// that of any that is held or was paid for cannot be told. One that only paid dividends,
 	// and was never recorded as held, is not in it.
 	Return *InvestmentReturn
+	// Benchmark is what the same money would have come to in the market. It is nil without a
+	// Return, when nothing is held any more, and when it cannot be told, which
+	// BenchmarkUnknown tells then.
+	Benchmark        *InvestmentBenchmark
+	BenchmarkUnknown bool
 	// Incomplete tells that something is not known, and is in none of the sums it belongs to.
 	Incomplete bool
+}
+
+// BenchmarkCode is what the investments are compared with: the fund that holds the fifty
+// largest companies of Taiwan, with its dividends put back into it.
+const BenchmarkCode = "0050"
+
+// InvestmentBenchmark is what the payments that the Return of all is of would be worth today
+// had each bought BenchmarkCode on its day instead, and each that came out sold as much of
+// it: purchases, what sales and dividends gave, and what was first recorded or found at the
+// cost it counts at. Its prices have the dividends put back in, and no fee and no tax is
+// counted.
+//
+// Held is what the investments that the Return is of are worth, Value what the benchmark
+// would be, and Lead the first less the second: below nothing when the market did better.
+// Return is of the same payments, worked out as the other is.
+type InvestmentBenchmark struct {
+	Code              string
+	Held, Value, Lead decimal.Decimal
+	Return            InvestmentReturn
 }

@@ -1250,6 +1250,21 @@ func TestTheInvestments(t *testing.T) {
 	rows := strings.Split(between(page, "<tbody", "</tbody>"), "</tr>")
 	wantIn(t, rows[0], `data-label="報酬率" class="num"><span><span class="amt neg">−8.5%</span>`, "整段期間，未年化", "自 2026-11-20")
 	wantIn(t, rows[1], `data-label="報酬率" class="num">—<`)
+
+	// The market: what the same money would be worth in it, and who is ahead.
+	wantNotIn(t, page, "同樣的錢", "沒有和大盤對照")
+	f.invested.Benchmark = &usecase.InvestmentBenchmark{
+		Code: "0050", Held: dec("1000"), Value: dec("1440"), Lead: dec("-440"), Return: usecase.InvestmentReturn{Percent: dec("70"), Since: since},
+	}
+	hero := between(s.page("/app/investments"), `id="hero-title"`, "</section>")
+	wantIn(t, hero, "同樣的錢同一天買 0050：現值 "+`<span class="amt">1,440.00`, `報酬率 <span class="amt">&#43;70.0%</span>（整段期間，未年化）`, "你少 "+`<span class="amt">440.00`, "0050 是台股")
+	f.invested.Benchmark.Lead, f.invested.Benchmark.Return.Percent = dec("12.5"), dec("-3")
+	hero = between(s.page("/app/investments"), `id="hero-title"`, "</section>")
+	wantIn(t, hero, `<span class="amt neg">−3.0%</span>`, "你多 "+`<span class="amt">12.50`)
+	f.invested.Benchmark, f.invested.BenchmarkUnknown = nil, true
+	hero = between(s.page("/app/investments"), `id="hero-title"`, "</section>")
+	wantIn(t, hero, "查不到 0050 的價格，這次沒有和大盤對照。")
+	wantNotIn(t, hero, "同樣的錢")
 }
 
 func TestTheDividendsAndTheTransactionsOfAnInvestment(t *testing.T) {

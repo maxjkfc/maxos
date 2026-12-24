@@ -58,6 +58,9 @@ type chart struct {
 				Quote []struct {
 					Close []*decimal.Decimal `json:"close"`
 				} `json:"quote"`
+				Adjusted []struct {
+					Close []*decimal.Decimal `json:"adjclose"`
+				} `json:"adjclose"`
 			} `json:"indicators"`
 			Events struct {
 				Splits map[string]split `json:"splits"`
@@ -89,9 +92,11 @@ func symbolsOf(code string) []string {
 
 // closes returns what the instrument closed at on the days from the first to the last, as it was
 // traded then, and the currency it is traded in. It is rate.ErrNoSource for one that is not there.
-func (y *Yahoo) closes(ctx context.Context, code string, from, to time.Time) (currency string, closes []rate.Rate, err error) {
+// adjusted asks for the closes with the splits and the dividends since taken out instead, as
+// the source works them out.
+func (y *Yahoo) closes(ctx context.Context, code string, from, to time.Time, adjusted bool) (currency string, closes []rate.Rate, err error) {
 	for _, symbol := range symbolsOf(code) {
-		currency, closes, err = y.closesOf(ctx, symbol, from, to)
+		currency, closes, err = y.closesOf(ctx, symbol, from, to, adjusted)
 		if !errors.Is(err, rate.ErrNoSource) {
 			return currency, closes, err
 		}
@@ -99,7 +104,7 @@ func (y *Yahoo) closes(ctx context.Context, code string, from, to time.Time) (cu
 	return "", nil, err
 }
 
-func (y *Yahoo) closesOf(ctx context.Context, symbol string, from, to time.Time) (string, []rate.Rate, error) {
+func (y *Yahoo) closesOf(ctx context.Context, symbol string, from, to time.Time, adjusted bool) (string, []rate.Rate, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, y.baseURL+"/v8/finance/chart/"+url.PathEscape(symbol)+"?"+url.Values{
 		"period1": {strconv.FormatInt(from.Unix(), 10)}, "period2": {strconv.Itoa(farAhead)}, "interval": {"1d"}, "events": {"split"},
 	}.Encode(), nil)
@@ -131,6 +136,14 @@ func (y *Yahoo) closesOf(ctx context.Context, symbol string, from, to time.Time)
 	if len(r.Indicators.Quote) == 0 || len(r.Indicators.Quote[0].Close) != len(r.Timestamp) {
 		return "", nil, fmt.Errorf("read the prices of %s: there is not a close for each day", symbol)
 	}
+	series := r.Indicators.Quote[0].Close
+	if adjusted {
+		if len(r.Indicators.Adjusted) == 0 || len(r.Indicators.Adjusted[0].Close) != len(r.Timestamp) {
+			return "", nil, fmt.Errorf("read the prices of %s: there is not an adjusted close for each day", symbol)
+		}
+		// These have the splits taken out, and are left so.
+		series, r.Events.Splits = r.Indicators.Adjusted[0].Close, nil
+	}
 	// The day is that of the place of the exchange.
 	dayOf := func(at int64) time.Time {
 		return time.Unix(at+r.Meta.GMTOffset, 0).UTC().Truncate(24 * time.Hour)
@@ -144,7 +157,7 @@ func (y *Yahoo) closesOf(ctx context.Context, symbol string, from, to time.Time)
 	}
 	var out []rate.Rate
 	for i, at := range r.Timestamp {
-		price := r.Indicators.Quote[0].Close[i]
+		price := series[i]
 		day := dayOf(at)
 		if price == nil || !price.IsPositive() || day.Before(from) || day.After(to) {
 			continue

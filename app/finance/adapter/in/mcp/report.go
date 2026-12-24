@@ -396,6 +396,8 @@ type investmentsOutput struct {
 	Realised    string           `json:"realised_gain_twd"`
 	Dividends   string           `json:"dividends_twd" jsonschema:"All cash dividends so far, which are income and in neither of the gains."`
 	Return      *returnItem      `json:"return,omitempty" jsonschema:"Of all of them together, those that were sold too. Left out when that of any that is held or was paid for cannot be told."`
+	Benchmark   *benchmarkItem   `json:"benchmark,omitempty" jsonschema:"What the same money would have come to in the market. Left out without a return, when nothing is held any more, and when its prices are not to be had, which benchmark_unknown tells."`
+	BenchUnkn   bool             `json:"benchmark_unknown,omitempty"`
 	Incomplete  bool             `json:"incomplete" jsonschema:"True when something is not known, and is left out of the sums. Say so when you give them."`
 }
 
@@ -423,6 +425,15 @@ type returnItem struct {
 	Since      string `json:"since" jsonschema:"The day of the first payment that is in it, YYYY-MM-DD: the day it was first bought or recorded, or the day that the average cost was last set for with set_average_cost, when what was before is not in it."`
 }
 
+// benchmarkItem is the market that the investments are compared with.
+type benchmarkItem struct {
+	Code   string     `json:"code" jsonschema:"What it is compared with: 0050, the fund of the fifty largest companies of Taiwan, with its dividends put back into it. It is one market, and not that of crypto or of stocks elsewhere: say so when what is held is mostly those."`
+	Held   string     `json:"held_value_twd" jsonschema:"What the investments that return is of are worth today."`
+	Value  string     `json:"value_twd" jsonschema:"What it would be worth today had every payment that return is of bought it on its day instead, and every payment that came out sold as much of it. No fee and no tax is counted."`
+	Lead   string     `json:"lead_twd" jsonschema:"held_value_twd less value_twd: negative when the market did better."`
+	Return returnItem `json:"return" jsonschema:"Of the same payments, worked out as return is. Compare the two only when annualised is the same in both; lead_twd holds either way."`
+}
+
 func toReturn(r *usecase.InvestmentReturn) *returnItem {
 	if r == nil {
 		return nil
@@ -444,7 +455,10 @@ func addInvestmentsTool(s *sdk.Server, uc usecase.GetInvestments) {
 		result := investmentsOutput{
 			Date: out.Day.Format(time.DateOnly), Investments: make([]investmentItem, len(out.Investments)),
 			Unrealised: optionalString(out.Unrealised), Realised: out.Realised.String(), Dividends: out.Dividends.String(), Incomplete: out.Incomplete,
-			Return: toReturn(out.Return),
+			Return: toReturn(out.Return), BenchUnkn: out.BenchmarkUnknown,
+		}
+		if b := out.Benchmark; b != nil {
+			result.Benchmark = &benchmarkItem{Code: b.Code, Held: b.Held.String(), Value: b.Value.String(), Lead: b.Lead.String(), Return: *toReturn(&b.Return)}
 		}
 		for i, v := range out.Investments {
 			result.Investments[i] = toInvestment(v)

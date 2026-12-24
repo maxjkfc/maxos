@@ -13,6 +13,7 @@ import (
 
 	"github.com/maxjkfc/maxos/app/finance/domain/model"
 	"github.com/maxjkfc/maxos/app/finance/usecase/port/in/usecase"
+	"github.com/maxjkfc/maxos/app/finance/usecase/port/out/rate"
 )
 
 // GetInvestments works the holdings out of the whole history, at the prices of its days.
@@ -125,6 +126,10 @@ func (s *Service) GetInvestments(ctx context.Context) (usecase.GetInvestmentsOut
 	if returns {
 		if r, ok := model.ReturnOfAll(payments, worth, today, !held); ok {
 			out.Return = &usecase.InvestmentReturn{Percent: r.Percent, Annualised: r.Annualised, Since: r.Since}
+			if held {
+				out.Benchmark = s.benchmark(ctx, payments, worth, r.Since, today, book.places)
+				out.BenchmarkUnknown = out.Benchmark == nil
+			}
 		}
 	}
 	slices.SortStableFunc(out.Investments, func(a, b usecase.Investment) int {
@@ -140,6 +145,36 @@ func (s *Service) GetInvestments(ctx context.Context) (usecase.GetInvestmentsOut
 	})
 	return out, nil
 }
+
+// benchmark is what the payments, which are worth so much today and began on the first day,
+// would have come to in the market; nil when its prices are not to be had, or do not tell.
+func (s *Service) benchmark(ctx context.Context, payments [][]model.Payment, worth decimal.Decimal, first, today time.Time, places int32) *usecase.InvestmentBenchmark {
+	prices, err := s.prices.Prices(ctx, rate.Instrument{Code: usecase.BenchmarkCode, Kind: string(model.InstrumentKindStock), Adjusted: true}, first.Add(-maxPriceAge), today)
+	if err != nil {
+		return nil
+	}
+	// The last price on or before a day, as the holdings are valued.
+	market := priceBook{prices: map[uuid.UUID][]rate.Rate{benchmarkID: prices}}
+	value, ok := model.Mirrored(slices.Concat(payments...), func(day time.Time) (decimal.Decimal, bool) {
+		price, ok := market.priceOn(benchmarkID, day)
+		return price.Value, ok
+	}, today)
+	if !ok {
+		return nil
+	}
+	value = value.Round(places)
+	r, ok := model.ReturnOfAll(payments, value, today, false)
+	if !ok {
+		return nil
+	}
+	return &usecase.InvestmentBenchmark{
+		Code: usecase.BenchmarkCode, Held: worth, Value: value, Lead: worth.Sub(value),
+		Return: usecase.InvestmentReturn{Percent: r.Percent, Annualised: r.Annualised, Since: r.Since},
+	}
+}
+
+// benchmarkID stands for the benchmark among the prices, which is no instrument of the ledger.
+var benchmarkID = uuid.UUID{0: 0xbe}
 
 // SetCostBasis stores the cost, once there is something that has it.
 func (s *Service) SetCostBasis(ctx context.Context, in usecase.SetCostBasisInput) (usecase.Investment, error) {

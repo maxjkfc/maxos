@@ -139,6 +139,28 @@ func TestPricesThatWereKeptOutliveASourceThatNoLongerHasThem(t *testing.T) {
 	}
 }
 
+func TestAdjustedPricesAreNotKept(t *testing.T) {
+	ctx := context.Background()
+	from, to := dayOf("2026-11-01"), dayOf("2026-11-30")
+	source := &sourceOf{prices: []rate.Rate{{Value: decimal.NewFromInt(50), On: dayOf("2026-11-10")}}}
+	store := newShelf()
+	history := adapter.NewKept(source, store, slog.New(slog.DiscardHandler))
+	fund := rate.Instrument{Code: "0050", Kind: "stock"}
+	adjusted := fund
+	adjusted.Adjusted = true
+	if got, err := history.Prices(ctx, adjusted, from, to); err != nil || lines(got) != "11-10=50" || len(store.kept) != 0 {
+		t.Errorf("adjusted: %s, %v, and %d kept", lines(got), err, len(store.kept))
+	}
+	// What was kept of it as it was traded is not what answers for it adjusted when the source fails.
+	if _, err := history.Prices(ctx, fund, from, to); err != nil || len(store.kept["0050"]) != 1 {
+		t.Fatalf("as it was traded: %v, %v kept", err, store.kept)
+	}
+	source.err = errors.New("down")
+	if got, err := history.Prices(ctx, adjusted, from, to); err == nil || len(got) != 0 {
+		t.Errorf("adjusted with the source down: %s, %v", lines(got), err)
+	}
+}
+
 // The chain as the programs have it: the memory in front of the store.
 func TestTheMemoryAndTheStoreTogether(t *testing.T) {
 	ctx := context.Background()

@@ -76,6 +76,28 @@ func ReturnOfAll(each [][]Payment, value decimal.Decimal, day time.Time, closed 
 	return returnOver(slices.Concat(each...), value, day, closed, true, most)
 }
 
+// Mirrored is what the payments would be worth on the day had each bought, at the price of its
+// day, as much of something else as it paid, and each that came out sold as much of it as it
+// gave. price is what a unit of that was worth on a day, and tells when it is not known.
+//
+// ok is false when a price is missing, and when more would have been sold than was bought,
+// which is no holding that a return can be told of.
+func Mirrored(payments []Payment, price func(time.Time) (decimal.Decimal, bool), day time.Time) (value decimal.Decimal, ok bool) {
+	var units decimal.Decimal
+	for _, p := range payments {
+		at, known := price(p.Day)
+		if !known || !at.IsPositive() {
+			return decimal.Zero, false
+		}
+		units = units.Add(p.Amount.Div(at))
+	}
+	now, known := price(day)
+	if !known || units.IsNegative() {
+		return decimal.Zero, false
+	}
+	return units.Mul(now), true
+}
+
 // sortedByDay returns the payments by their days, and of one day those that went in first.
 func sortedByDay(payments []Payment) []Payment {
 	payments = slices.Clone(payments)

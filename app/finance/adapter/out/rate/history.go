@@ -61,7 +61,7 @@ func (m *Market) Prices(ctx context.Context, i rate.Instrument, from, to time.Ti
 		}
 		return inBase(closes, dollars), nil
 	case i.Kind == "stock" || i.Kind == "fund":
-		currency, closes, err := m.stocks.closes(ctx, i.Code, from, to)
+		currency, closes, err := m.stocks.closes(ctx, i.Code, from, to, i.Adjusted)
 		if err != nil || currency == "TWD" {
 			return closes, err
 		}
