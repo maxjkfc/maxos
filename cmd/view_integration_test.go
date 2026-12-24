@@ -1,6 +1,7 @@
 package cmd_test
 
 import (
+	"bytes"
 	"context"
 	"log/slog"
 	"net"
@@ -9,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"go.uber.org/fx"
@@ -16,6 +18,7 @@ import (
 	financeclock "github.com/maxjkfc/maxos/app/finance/usecase/port/out/clock"
 	"github.com/maxjkfc/maxos/cmd"
 	"github.com/maxjkfc/maxos/internal/testpg"
+	"github.com/maxjkfc/maxos/pkg/config"
 	"github.com/maxjkfc/maxos/pkg/postgres"
 	"github.com/maxjkfc/maxos/pkg/webserver"
 )
@@ -53,30 +56,65 @@ func localRequest(method, path, host, from string) *http.Request {
 	return r
 }
 
-// readOnly opens the database of pool again as view does.
-func readOnly(t *testing.T, pool *pgxpool.Pool) *pgxpool.Pool {
+// databaseURL is the URL of the database of pool; the password comes from the environment.
+func databaseURL(t *testing.T, pool *pgxpool.Pool) string {
 	t.Helper()
 	var name string
 	if err := pool.QueryRow(t.Context(), "SELECT current_database()").Scan(&name); err != nil {
 		t.Fatal(err)
 	}
 	c := pool.Config().ConnConfig
-	ro, err := postgres.NewReadOnlyPool(context.Background(),
-		"postgres://"+c.User+"@"+net.JoinHostPort(c.Host, strconv.Itoa(int(c.Port)))+"/"+name+"?sslmode=disable")
+	return "postgres://" + c.User + "@" + net.JoinHostPort(c.Host, strconv.Itoa(int(c.Port))) + "/" + name + "?sslmode=disable"
+}
+
+// TestTheViewCommandListensOnThisMachineAndCannotWrite runs the app of the command.
+func TestTheViewCommandListensOnThisMachineAndCannotWrite(t *testing.T) {
+	free, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(ro.Close)
-	return ro
+	port := uint16(free.Addr().(*net.TCPAddr).Port)
+	_ = free.Close()
+	var (
+		out  bytes.Buffer
+		pool *pgxpool.Pool
+		cfg  config.Config
+	)
+	app := cmd.ViewApp(config.Config{DatabaseURL: databaseURL(t, testpg.New(t)), Timezone: time.UTC}, port, &out, fx.Populate(&pool, &cfg))
+	if err := app.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = app.Stop(context.Background()) })
+
+	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(int(port)))
+	if cfg.HTTPAddr != addr {
+		t.Errorf("listens on %q, want %q: nothing but this machine", cfg.HTTPAddr, addr)
+	}
+	url := "http://" + addr + "/app/"
+	if !strings.Contains(out.String(), url) {
+		t.Errorf("said %q, want the address %s", out.String(), url)
+	}
+	res, err := http.Get(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Errorf("GET %s = %d, want 200", url, res.StatusCode)
+	}
+	if _, err := pool.Exec(t.Context(), "DELETE FROM fin_transaction"); err == nil || !strings.Contains(err.Error(), "read-only") {
+		t.Errorf("a write = %v, want PostgreSQL to refuse it as read-only", err)
+	}
 }
 
 // TestViewShowsEveryPageWithADatabaseThatRefusesToWrite reads every page that needs no id:
 // none of them writes, not even in passing.
 func TestViewShowsEveryPageWithADatabaseThatRefusesToWrite(t *testing.T) {
-	pool := readOnly(t, testpg.New(t))
-	if _, err := pool.Exec(t.Context(), "DELETE FROM fin_transaction"); err == nil || !strings.Contains(err.Error(), "read-only") {
-		t.Fatalf("a write = %v, want PostgreSQL to refuse it as read-only", err)
+	pool, err := postgres.NewReadOnlyPool(context.Background(), databaseURL(t, testpg.New(t)))
+	if err != nil {
+		t.Fatal(err)
 	}
+	t.Cleanup(pool.Close)
 	handler, registry := viewHandler(t, pool)
 	allowed := func(next http.Handler) http.Handler { return next }
 	pages, err := registry.Pages(func(*http.Request) (webserver.User, bool) { return webserver.User{}, true }, allowed)
@@ -85,15 +123,17 @@ func TestViewShowsEveryPageWithADatabaseThatRefusesToWrite(t *testing.T) {
 	}
 	read := 0
 	for _, route := range pages.Routes() {
-		if strings.Contains(route.Pattern, "{") || route.Pattern == webserver.Prefix {
+		path := strings.TrimSuffix(route.Pattern, "{$}")
+		// What needs an id, the redirect to the home page, and the 404 of any other path.
+		if strings.Contains(path, "{") || route.Pattern == webserver.Prefix || route.Pattern == webserver.Prefix+"/" {
 			continue
 		}
 		rec := httptest.NewRecorder()
-		handler.ServeHTTP(rec, localRequest(http.MethodGet, route.Pattern, "127.0.0.1:8090", "127.0.0.1:5000"))
-		if rec.Code != http.StatusOK && route.Pattern != webserver.Prefix+"/" {
-			t.Errorf("GET %s = %d, want 200", route.Pattern, rec.Code)
+		handler.ServeHTTP(rec, localRequest(http.MethodGet, path, "127.0.0.1:8090", "127.0.0.1:5000"))
+		if rec.Code != http.StatusOK {
+			t.Errorf("GET %s = %d, want 200", path, rec.Code)
 		}
-		wantSecurityHeaders(t, "GET "+route.Pattern, rec.Header())
+		wantSecurityHeaders(t, "GET "+path, rec.Header())
 		read++
 	}
 	if read < 10 {
@@ -127,5 +167,18 @@ func TestViewAnswersOnlyThisMachine(t *testing.T) {
 			}
 			wantSecurityHeaders(t, tt.name, rec.Header())
 		})
+	}
+}
+
+func TestViewRefusesWhatAProxyPassesOn(t *testing.T) {
+	handler, _ := viewHandler(t, testpg.New(t))
+	for _, name := range []string{"Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "Cf-Connecting-Ip"} {
+		r := localRequest(http.MethodGet, "/app/", "127.0.0.1:8090", "127.0.0.1:5000")
+		r.Header.Set(name, "203.0.113.7")
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, r)
+		if rec.Code != http.StatusForbidden {
+			t.Errorf("a request with %s = %d, want 403", name, rec.Code)
+		}
 	}
 }

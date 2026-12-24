@@ -15,10 +15,10 @@ The net worth page (`/app/networth`) values what is held at the prices of the da
 You need Go, Docker (PostgreSQL, sqlc and the service run in it) and golangci-lint v2.
 
 ```sh
-cp .env.example .env     # set POSTGRES_PASSWORD (and the Access values for `serve`)
+cp .env.example .env     # set POSTGRES_PASSWORD (and the Access values for `serve`); MAXOS_DB_NAME=maxos for the real ledger
 make up                  # start PostgreSQL (127.0.0.1:55432)
-make migrate             # apply migrations to the dev database
-make view                # show the pages at http://127.0.0.1:8090/app/, on this machine only
+make migrate             # apply migrations to the database maxos
+make view                # show the pages at http://127.0.0.1:8090/app/, on this machine only; shows the database MAXOS_DB_NAME in .env names
 make check               # go vet + golangci-lint + go test against a real Postgres (maxos_test) + sqlc drift check
 make sqlc                # regenerate app/*/adapter/out/persistence/postgres/dbgen (Docker)
 make backup              # write the real ledger to ~/maxos-backups and check that the file restores
@@ -50,7 +50,7 @@ The raw notes are in `inbox_item`; what transactions are described with (areas, 
 
 `maxos serve` also serves a read-only view of the ledger under `/app/`, in Traditional Chinese: the home page (總覽: the balances added up per instrument and by kind of account, never across instruments, next to cards for this month's spending, the drafts waiting, dealings and the credit cards' due dates, and two spending charts; while drafts wait to be confirmed it shows what the balances would be with them confirmed, labelled as a preview, and the actual balances once they are), a dashboard of any day, week, month, year or range of days (`/app/dashboard`), transactions with their time, category and account, drafts waiting to be confirmed, credit card statements, budgets and spending, with charts drawn on the server as inline SVG. There is no JavaScript, no CDN and no request to any other site; every response carries `Content-Security-Policy: default-src 'self'`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` and `Cache-Control: no-store`, and only `GET` and `HEAD` are served (anything else is `405`). The page header shows the email of the signed-in user.
 
-To look at the pages without Cloudflare, run `make view` and open http://127.0.0.1:8090/app/. It needs no sign-in, so whoever can run a program on this machine can read the ledger while it runs; it answers this machine only, has no `/mcp`, and cannot write. Never point a tunnel or a proxy at it.
+To look at the pages without Cloudflare, run `make view` and open http://127.0.0.1:8090/app/. It shows the database that `MAXOS_DB_NAME` names, which has to exist: `make migrate` makes the tables of `maxos`, `make trial-db` makes `maxos_trial`. It needs no sign-in, so whoever can run a program on this machine can read the ledger while it runs; it answers this machine only, has no `/mcp`, and cannot write. Never point a tunnel or a proxy at it.
 
 The pages of `serve` need the same Cloudflare Access setup as `/mcp` (issue #2): they sit behind the same Access verifier, so a request without a valid `Cf-Access-Jwt-Assertion` header gets the same `401` as `/mcp`, the `CF_Authorization` cookie alone is not honoured, and `serve` has no switch that turns verification off, locally included. The verifier and the security headers are in front of the whole server, including what its router answers on its own: without a token even `/`, `//app`, `/app/../mcp` or `OPTIONS *` is a `401` and never a redirect, a `404` or a bare `200`, so the paths that exist are not told to anyone who is not signed in. `/mcp` carries the same headers, with `Cache-Control: no-store, no-transform`. The public hostname of the tunnel has to route `/app/*` to the app as well as `/mcp`, and the Access application has to cover both paths. The tests sign their own tokens with a self-signed key (`internal/webtest`); real Access is not reachable from them.
 

@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -30,22 +31,33 @@ func newViewCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			cfg.HTTPAddr = net.JoinHostPort(viewHost, strconv.Itoa(int(port)))
-			cfg.ReadOnly = true
-			return runUntilStopped(fx.New(
-				fx.Supply(cfg),
-				InfraModule(),
-				CatalogModule(),
-				FinanceModule(),
-				RateModule(),
-				WebModule(),
-				ViewModule(),
-				fx.Invoke(serveHTTP, func(lc fx.Lifecycle) { sayWhere(lc, cmd.OutOrStdout(), cfg.HTTPAddr) }),
-			))
+			if port == 0 {
+				return errors.New("--port must be a port from 1 to 65535")
+			}
+			return runUntilStopped(ViewApp(cfg, port, cmd.OutOrStdout()))
 		},
 	}
 	cmd.Flags().Uint16Var(&port, "port", 8090, "port to listen on")
 	return cmd
+}
+
+// ViewApp is the app that view runs: the pages of the database of cfg on port of this
+// machine, which it says on out once it listens. A test runs it as well, with more
+// options, so that what it checks is what the command starts.
+func ViewApp(cfg config.Config, port uint16, out io.Writer, more ...fx.Option) *fx.App {
+	cfg.HTTPAddr = net.JoinHostPort(viewHost, strconv.Itoa(int(port)))
+	cfg.ReadOnly = true
+	return fx.New(
+		fx.Supply(cfg),
+		InfraModule(),
+		CatalogModule(),
+		FinanceModule(),
+		RateModule(),
+		WebModule(),
+		ViewModule(),
+		fx.Invoke(serveHTTP, func(lc fx.Lifecycle) { sayWhere(lc, out, cfg.HTTPAddr) }),
+		fx.Options(more...),
+	)
 }
 
 // sayWhere prints the address of the pages once the server listens.
@@ -82,11 +94,14 @@ func newViewHandler(pages *webserver.Registry) (http.Handler, error) {
 // onlyThisMachine refuses a request that did not come from this machine, or that was not
 // sent to it by name. The second is what a web site elsewhere can do through the browser
 // of the owner: point a name of its own at 127.0.0.1 and read the answer as its own page
-// (DNS rebinding). The browser then sends that name as the Host. It also refuses what a
-// tunnel or a proxy passes on for a public name.
+// (DNS rebinding). The browser then sends that name as the Host.
+//
+// A request that a proxy or a tunnel says it passes on is refused too. That is only a
+// help against a mistake: a proxy on this machine that says nothing and rewrites the Host
+// cannot be told from the browser of the owner, so none may be pointed at view.
 func onlyThisMachine(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !fromLoopback(r.RemoteAddr) || !namesThisMachine(r.Host) {
+		if !fromLoopback(r.RemoteAddr) || !namesThisMachine(r.Host) || passedOn(r.Header) {
 			http.Error(w, "forbidden: only from this machine", http.StatusForbidden)
 			return
 		}
@@ -97,6 +112,16 @@ func onlyThisMachine(next http.Handler) http.Handler {
 func fromLoopback(remoteAddr string) bool {
 	host, _, err := net.SplitHostPort(remoteAddr)
 	return err == nil && net.ParseIP(host).IsLoopback()
+}
+
+// passedOn reports whether a proxy says it passes the request on for someone else.
+func passedOn(h http.Header) bool {
+	for _, name := range []string{"Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "Cf-Connecting-Ip"} {
+		if h.Get(name) != "" {
+			return true
+		}
+	}
+	return false
 }
 
 func namesThisMachine(host string) bool {

@@ -25,7 +25,7 @@ type Config struct {
 	HTTPAddr         string
 	AccessTeamDomain string
 	AccessAUD        string
-	// ReadOnly makes the database refuse every write. No variable sets it: the command
+	// ReadOnly makes transactions read-only by default (postgres.NewReadOnlyPool). No variable sets it: the command
 	// that only reads does (`view`).
 	ReadOnly bool
 	// Timezone is where the user lives: it decides what day it is, so which

@@ -22,8 +22,9 @@ func NewPool(ctx context.Context, url string) (*pgxpool.Pool, error) {
 	return pool, nil
 }
 
-// NewReadOnlyPool is NewPool with every connection refusing to write: PostgreSQL itself
-// answers a write with an error, whatever the code above it does.
+// NewReadOnlyPool is NewPool with transactions that only read by default: PostgreSQL
+// answers a write with an error, unless the code asks for a transaction that writes. It
+// guards against a mistake; it is not a limit of what the database user may do.
 func NewReadOnlyPool(ctx context.Context, url string) (*pgxpool.Pool, error) {
 	cfg, err := pgxpool.ParseConfig(url)
 	if err != nil {

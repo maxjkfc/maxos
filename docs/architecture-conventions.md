@@ -19,6 +19,7 @@ cmd/                             Cobra 子指令與 FX 組裝
   root.go  serve.go  mcp_stdio.go  migrate.go  import.go
   dp.go                          所有 FX module 的組裝
   web.go                         網頁的 FX module（WebModule）
+  view.go                        `view`：只在本機看的唯讀網頁（ViewModule）
 app/
   <context>/
     domain/
