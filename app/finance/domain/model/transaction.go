@@ -45,13 +45,16 @@ const (
 	// KindTrade is buying or selling an instrument that is not a currency, for a
 	// currency.
 	KindTrade Kind = "trade"
+	// KindShareChange is a split, a reverse split or a stock dividend: how many shares there
+	// are changes, and what they cost does not.
+	KindShareChange Kind = "share_change"
 )
 
 // Valid reports whether k is one of the kinds above.
 func (k Kind) Valid() bool {
 	switch k {
 	case KindExpense, KindIncome, KindTransfer, KindExchange, KindOpening,
-		KindReward, KindDealing, KindReconciliation, KindInstalment, KindTrade:
+		KindReward, KindDealing, KindReconciliation, KindInstalment, KindTrade, KindShareChange:
 		return true
 	}
 	return false
@@ -257,6 +260,9 @@ type Transaction struct {
 	// InboxItemID is the inbox item that holds the words it was recorded from; nil
 	// for one that came another way, such as an import.
 	InboxItemID *uuid.UUID
+	// DividendOf is the instrument that an income is the cash dividend of; nil for one that is
+	// none, and for every other kind.
+	DividendOf *uuid.UUID
 	// TagIDs are ids of catalog tags, without repeats and ordered by id.
 	TagIDs   []uuid.UUID
 	Postings []Posting
@@ -302,7 +308,8 @@ type Transaction struct {
 //     trade two account and two conversion postings of two instruments; a dealing
 //     an account posting and a dealing posting; a reward an account posting and a
 //     reward posting; an opening balance an account posting and an opening
-//     posting; a reconciliation an account posting and the posting that makes up
+//     posting; a change of shares an account posting and a conversion posting;
+//     a reconciliation an account posting and the posting that makes up
 //     for it, an expense or an income of the system category of its direction, or
 //     an adjustment; the origin of a bill instalment an account posting and an
 //     instalment posting of the same account; a period of a plan an instalment
@@ -336,6 +343,9 @@ func (t Transaction) Validate() error {
 		if p.CategoryID != nil && IsSystemCategory(*p.CategoryID) && t.Kind != KindReconciliation {
 			return fmt.Errorf("posting %d: %w: category %s is for reconciliations", p.Seq, ErrSystemCategory, *p.CategoryID)
 		}
+	}
+	if t.DividendOf != nil && t.Kind != KindIncome {
+		return fmt.Errorf("%w: only an income is a dividend", ErrWrongPostings)
 	}
 	if err := t.checkPlan(); err != nil {
 		return err
@@ -408,6 +418,8 @@ func (t Transaction) checkKind() error {
 		return t.checkSwap("an exchange")
 	case KindTrade:
 		return t.checkSwap("a trade")
+	case KindShareChange:
+		return t.checkShareChange()
 	case KindDealing:
 		return t.checkDealing()
 	case KindReward:
@@ -440,7 +452,7 @@ func (t Transaction) booksOf() map[Book][]Posting {
 // has no expense posting at all.
 func (t Transaction) takesFees() bool {
 	switch t.Kind {
-	case KindExpense, KindOpening, KindReconciliation:
+	case KindExpense, KindOpening, KindReconciliation, KindShareChange:
 		return false
 	case KindInstalment:
 		return !t.IsPlanPeriod()

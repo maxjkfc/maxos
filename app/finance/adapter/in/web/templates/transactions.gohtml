@@ -11,7 +11,10 @@
 <label>類別
 <select name="category">{{range .Filters.Categories}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select>
 </label>
-<label>狀態
+{{if .Filters.Instruments}}<label>標的
+<select name="instrument">{{range .Filters.Instruments}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select>
+</label>
+{{end}}<label>狀態
 <select name="status">{{range .Filters.Statuses}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select>
 </label>
 <label>種類

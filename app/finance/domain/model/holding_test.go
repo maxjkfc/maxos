@@ -28,6 +28,11 @@ func TestTheCostOfAHoldingIsTheAverageOne(t *testing.T) {
 		}
 		return out
 	}
+	shares := func(day int, quantity string) []p {
+		x := posting(day, model.BookConversion, coinID, quantity, "0")
+		x.Kind = model.KindShareChange
+		return []p{x}
+	}
 	twd := model.BaseCurrencyID
 	one := func(x p) []p { return []p{x} }
 	for _, tt := range []struct {
@@ -67,6 +72,10 @@ func TestTheCostOfAHoldingIsTheAverageOne(t *testing.T) {
 		}, "2 170 0", "false false"},
 		{"what is found of nothing costs the price", [][]p{one(posting(10, model.BookAdjustment, coinID, "-1", "0"))}, "1 110 0", "true false"},
 		{"a rate is missing", [][]p{trade(5, "-1", dollarID, "2")}, "1 0 0", "false true"},
+		{"a split leaves the cost, and comes before the trades of its day", [][]p{
+			trade(1, "-10", twd, "800"), trade(10, "20", twd, "-500"), shares(10, "-30"),
+		}, "20 400 100", "false false"},
+		{"a reverse split too", [][]p{trade(1, "-10", twd, "800"), trade(10, "1", twd, "-500"), shares(10, "8")}, "1 400 100", "false false"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			var postings []p
@@ -104,6 +113,11 @@ func TestTheOwnerSaysWhatAHoldingCost(t *testing.T) {
 	one := func(day int, book model.Book, quantity string) []p {
 		return []p{{Day: on(day), Book: book, InstrumentID: coinID, Quantity: decimal.RequireFromString(quantity)}}
 	}
+	shares := func(day int, quantity string) []p {
+		x := one(day, model.BookConversion, quantity)
+		x[0].Kind = model.KindShareChange
+		return x
+	}
 	inDollars := func(t []p) []p {
 		t[1].InstrumentID = dollarID
 		return t
@@ -134,6 +148,7 @@ func TestTheOwnerSaysWhatAHoldingCost(t *testing.T) {
 		{"more than all of it is sold", [][]p{trade(1, "-1", "80"), trade(6, "1.01", "-90"), trade(7, "-1.01", "500")}, []model.CostBasis{basis(5, "70")}, "1 495.0495049504950495 15.0495049504950495 false false false unset"},
 		{"a sale for what has no rate", [][]p{trade(1, "-2", "160"), inDollars(trade(5, "1", "-3"))}, []model.CostBasis{basis(5, "70")}, "1 70 -70 false false true"},
 		{"nothing is left of it", [][]p{trade(1, "-1", "80"), trade(6, "1", "-90"), trade(7, "-1", "500")}, []model.CostBasis{basis(5, "70")}, "1 500 20 false false false unset"},
+		{"of the new shares on the day of a reverse split", [][]p{trade(1, "-10", "800"), shares(5, "8")}, []model.CostBasis{basis(5, "70")}, "2 140 0 false false false"},
 		{"of nothing", [][]p{trade(1, "-2", "160"), trade(2, "2", "-200"), trade(6, "-1", "50")}, []model.CostBasis{basis(5, "70")}, "1 50 40 false false false unset"},
 		{"of before there was any", [][]p{trade(6, "-1", "50")}, []model.CostBasis{basis(5, "70")}, "1 50 0 false false false unset"},
 	} {

@@ -209,6 +209,7 @@ type bookkeepingPorts struct {
 	Project       financeusecase.StartProject
 
 	Trade       financeusecase.NoteTrade
+	Shares      financeusecase.NoteShareChange
 	Instrument  financeusecase.AddInstrument
 	NetWorth    financeusecase.GetNetWorth
 	Investments financeusecase.GetInvestments
@@ -234,7 +235,7 @@ func newBookkeepingRegistrar(p bookkeepingPorts) mcpserver.Registrar {
 		Dealing: p.Dealing, Reward: p.Reward, Drafts: p.Drafts, Confirm: p.Confirm, Discard: p.Discard,
 		Find: p.Find, Void: p.Void, Reconcile: p.Reconcile, Balances: p.Balances, Dealings: p.Dealings,
 		Budgets: p.Budgets, AreaBudget: p.AreaBudget, ProjectBudget: p.ProjectBudget, Project: p.Project,
-		Trade: p.Trade, Instrument: p.Instrument, NetWorth: p.NetWorth, Investments: p.Investments, Review: p.Review, Now: p.Clock.Now,
+		Trade: p.Trade, Shares: p.Shares, Instrument: p.Instrument, NetWorth: p.NetWorth, Investments: p.Investments, Review: p.Review, Now: p.Clock.Now,
 		Compare: p.Compare, PostingDates: p.PostingDates,
 		SetCharge: p.SetCharge, StopCharge: p.StopCharge, Charges: p.Charges, RecordCharge: p.RecordCharge, SettleCharge: p.SettleCharge,
 		Cost: p.Cost,
@@ -242,14 +243,14 @@ func newBookkeepingRegistrar(p bookkeepingPorts) mcpserver.Registrar {
 }
 
 // RateModule provides the exchange rates and the prices, which come over the internet:
-// those of the central bank of Taiwan, and those of Binance for crypto. The prices are kept
+// those of the central bank of Taiwan, those of Binance for crypto, and those of Yahoo for stocks. The prices are kept
 // in memory for a while. A test supplies sources of its own instead.
 func RateModule() fx.Option {
 	bank := financerateout.NewFrankfurter(financerateout.FrankfurterURL)
 	return fx.Provide(
 		func() financerate.Source { return bank },
 		func(clk financeclock.Clock, logger *slog.Logger) financerate.History {
-			return financerateout.NewCached(financerateout.NewMarket(bank, financerateout.BinanceURL), clk.Now, logger)
+			return financerateout.NewCached(financerateout.NewMarket(bank, financerateout.BinanceURL, financerateout.NewYahoo(financerateout.YahooURL)), clk.Now, logger)
 		},
 	)
 }

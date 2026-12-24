@@ -233,6 +233,15 @@ func (r *refs) instrument(id uuid.UUID) (usecase.Instrument, int) {
 	return usecase.Instrument{ID: id, Code: id.String()}, 2
 }
 
+// instrumentName is the code of an instrument with its name after it, when that is another.
+func (r *refs) instrumentName(id uuid.UUID) string {
+	i, _ := r.instrument(id)
+	if i.Name == "" || i.Name == i.Code {
+		return i.Code
+	}
+	return i.Code + " " + i.Name
+}
+
 // code is the code of an instrument.
 func (r *refs) code(id uuid.UUID) string {
 	i, _ := r.instrument(id)

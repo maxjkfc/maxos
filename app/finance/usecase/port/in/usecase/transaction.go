@@ -13,7 +13,7 @@ import (
 type Transaction struct {
 	ID uuid.UUID
 	// Kind is "expense", "income", "transfer", "exchange", "opening", "reward",
-	// "dealing", "reconciliation", "instalment" or "trade".
+	// "dealing", "reconciliation", "instalment", "trade" or "share_change".
 	Kind string
 	// Status is "draft", "confirmed" or "void". Only a confirmed transaction counts
 	// toward balances, and from the day it happened on: one that is dated after
@@ -40,7 +40,9 @@ type Transaction struct {
 	// InboxItemID is the inbox item that holds the words it was recorded from; nil
 	// for one that came another way, such as an import.
 	InboxItemID *uuid.UUID
-	TagIDs      []uuid.UUID
+	// DividendOf is what an income is the cash dividend of; nil when it is none.
+	DividendOf *uuid.UUID
+	TagIDs     []uuid.UUID
 	// Postings are its movements, in order; they add up to zero in each
 	// instrument.
 	Postings []Posting
@@ -276,6 +278,9 @@ type RecordIncomeInput struct {
 	// Fees are charges that came with the income. Each is paid from its account,
 	// besides what the account gains.
 	Fees []Fee
+	// DividendOf is what the income is the cash dividend of, which must not be a currency
+	// (ErrIsCurrency); nil when it is none.
+	DividendOf *uuid.UUID
 }
 
 // RecordTransfer records money moved from one account to another in the same
@@ -486,7 +491,7 @@ type ListTransactionsInput struct {
 	// draft plan is a draft); ExcludePlanPeriods leaves the periods out.
 	Status string
 	// Kind is "expense", "income", "transfer", "exchange", "opening", "reward",
-	// "dealing", "reconciliation", "instalment" or "trade" to list only the
+	// "dealing", "reconciliation", "instalment", "trade" or "share_change" to list only the
 	// transactions of that kind; empty lists all of them. Any other value is
 	// model.ErrInvalidKind.
 	Kind string
@@ -510,6 +515,8 @@ type ListTransactionsInput struct {
 	// CategoryID lists the transactions that have an expense or an income of that category,
 	// or of a subcategory of it.
 	CategoryID *uuid.UUID
+	// InstrumentID lists the transactions that move that instrument or are a dividend of it.
+	InstrumentID *uuid.UUID
 	// PlanID lists the transactions of that instalment plan: its origin, which has
 	// the id of the plan, and its periods. They are ordinary transactions to the
 	// list, each on its own day, whatever Status says.

@@ -28,19 +28,20 @@ const (
 
 // Market implements rate.History: a currency has the rates of the central bank of Taiwan,
 // USDT those of the dollar, and another crypto the daily close on Binance in USDT, at the rate
-// of the dollar. It has no prices of stocks and funds.
+// of the dollar. A stock or a fund has its close on Yahoo, at the rate of its currency.
 type Market struct {
 	bank       *Frankfurter
+	stocks     *Yahoo
 	binanceURL string
 	client     *http.Client
 }
 
 var _ rate.History = (*Market)(nil)
 
-// NewMarket returns a history that asks the bank for currencies and the API at binanceURL for
-// crypto.
-func NewMarket(bank *Frankfurter, binanceURL string) *Market {
-	return &Market{bank: bank, binanceURL: binanceURL, client: &http.Client{Timeout: fetchTimeout}}
+// NewMarket returns a history that asks the bank for currencies, the API at binanceURL for
+// crypto, and the other for stocks and funds.
+func NewMarket(bank *Frankfurter, binanceURL string, stocks *Yahoo) *Market {
+	return &Market{bank: bank, stocks: stocks, binanceURL: binanceURL, client: &http.Client{Timeout: fetchTimeout}}
 }
 
 // Prices asks for all the days at once.
@@ -58,6 +59,16 @@ func (m *Market) Prices(ctx context.Context, i rate.Instrument, from, to time.Ti
 			return nil, err
 		}
 		return inBase(closes, dollars), nil
+	case i.Kind == "stock" || i.Kind == "fund":
+		currency, closes, err := m.stocks.closes(ctx, i.Code, from, to)
+		if err != nil || currency == "TWD" {
+			return closes, err
+		}
+		rates, err := m.bank.rates(ctx, currency, from.Add(-rateGap), to)
+		if err != nil {
+			return nil, err
+		}
+		return inBase(closes, rates), nil
 	case i.Kind == "fiat":
 		return m.bank.rates(ctx, i.Code, from, to)
 	default:
@@ -65,17 +76,17 @@ func (m *Market) Prices(ctx context.Context, i rate.Instrument, from, to time.Ti
 	}
 }
 
-// inBase turns closes in dollars into the base currency, each with the last rate of the
-// dollar of its day or before. A close with none in the two weeks before it is left out.
-func inBase(closes, dollars []rate.Rate) []rate.Rate {
+// inBase turns closes in another currency into the base currency, each with the last rate of
+// it of its day or before. A close with none in the two weeks before it is left out.
+func inBase(closes, rates []rate.Rate) []rate.Rate {
 	out := make([]rate.Rate, 0, len(closes))
 	next := 0
 	for _, c := range closes {
-		for next < len(dollars) && !dollars[next].On.After(c.On) {
+		for next < len(rates) && !rates[next].On.After(c.On) {
 			next++
 		}
-		if next > 0 && c.On.Sub(dollars[next-1].On) <= rateGap {
-			out = append(out, rate.Rate{Value: c.Value.Mul(dollars[next-1].Value), On: c.On})
+		if next > 0 && c.On.Sub(rates[next-1].On) <= rateGap {
+			out = append(out, rate.Rate{Value: c.Value.Mul(rates[next-1].Value), On: c.On})
 		}
 	}
 	return out

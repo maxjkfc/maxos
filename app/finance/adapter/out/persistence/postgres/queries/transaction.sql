@@ -11,11 +11,11 @@
 -- being before occurred_on and from being on a transaction of an instalment plan.
 INSERT INTO fin_transaction (
     id, kind, status, occurred_on, occurred_at, description, merchant,
-    project_id, area_id, idempotency_key, plan_id, plan_seq, posted_on, inbox_item_id
+    project_id, area_id, idempotency_key, plan_id, plan_seq, posted_on, inbox_item_id, dividend_of
 )
 VALUES (
     @id, @kind, @status, @occurred_on, @occurred_at, @description, @merchant,
-    @project_id, @area_id, @idempotency_key, @plan_id, @plan_seq, @posted_on, @inbox_item_id
+    @project_id, @area_id, @idempotency_key, @plan_id, @plan_seq, @posted_on, @inbox_item_id, @dividend_of
 )
 ON CONFLICT (idempotency_key) DO NOTHING
 RETURNING *;
@@ -347,6 +347,16 @@ WHERE t.status = 'confirmed' AND t.occurred_on <= @day AND p.book NOT IN ('accou
   AND EXISTS (SELECT 1 FROM fin_posting x JOIN fin_instrument i ON i.id = x.instrument_id
               WHERE x.transaction_id = t.id AND NOT i.is_currency)
 ORDER BY t.occurred_on, t.id, p.id;
+
+-- name: ListDividends :many
+-- What each instrument paid in cash dividends up to and including the day: the incomes that are
+-- said to be its dividends, of the confirmed transactions, in the base currency, with their
+-- sign turned.
+SELECT t.dividend_of::uuid AS instrument_id, sum(-p.base_amount)::numeric AS amount
+FROM fin_transaction t
+JOIN fin_posting p ON p.transaction_id = t.id AND p.book = 'income'
+WHERE t.status = 'confirmed' AND t.dividend_of IS NOT NULL AND t.occurred_on <= @day
+GROUP BY t.dividend_of;
 
 -- name: InsertMatchedBalance :exec
 INSERT INTO fin_matched_balance (idempotency_key, account_id, instrument_id, observed_on, quantity)

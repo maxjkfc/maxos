@@ -166,6 +166,7 @@ type incomeInput struct {
 	Currency string       `json:"currency" jsonschema:"The code of the currency that was received."`
 	Lines    []incomeLine `json:"lines" jsonschema:"What the income was, one line for each category. Usually one."`
 	Fees     []feeInput   `json:"fees,omitempty" jsonschema:"Fees that were charged, besides the amounts of the lines."`
+	Dividend string       `json:"dividend_of,omitempty" jsonschema:"The code of the stock, fund or crypto when the income is a cash dividend or a distribution of it, such as 0050: one of other_instruments of bookkeeping_context. get_investments then says what each has paid."`
 }
 
 type incomeLine struct {
@@ -177,10 +178,10 @@ type incomeLine struct {
 
 func addRecordIncomeTool(s *sdk.Server, caller mcpserver.Caller, uc usecase.NoteIncome) {
 	addRecordTool(s, "record_income", "Record income draft",
-		"Record one income of the owner, such as the salary. A refund of a purchase from the shop, to a card too, is recorded as an income of the category for refunds, with the category of the purchase in memo. "+
+		"Record one income of the owner, such as the salary. A cash dividend is one too, with dividend_of; shares that are given instead are record_share_change. A refund of a purchase from the shop, to a card too, is recorded as an income of the category for refunds, with the category of the purchase in memo. "+
 			"Money that a party pays back is not an income: use record_dealing. Cashback and card rewards are not either: use record_reward.",
 		func(ctx context.Context, r *reader, in incomeInput) (usecase.NoteOutput, error) {
-			n := usecase.NoteIncomeInput{Account: in.Account, Currency: in.Currency, Fees: r.fees(in.Fees)}
+			n := usecase.NoteIncomeInput{Account: in.Account, Currency: in.Currency, Fees: r.fees(in.Fees), DividendOf: in.Dividend}
 			for i, l := range in.Lines {
 				field := fmt.Sprintf("lines[%d].", i)
 				n.Lines = append(n.Lines, usecase.NoteLine{

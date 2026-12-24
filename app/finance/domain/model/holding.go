@@ -111,6 +111,14 @@ func (h *Holding) costOf(quantity decimal.Decimal) decimal.Decimal {
 	return h.Cost.Mul(quantity).Div(h.Quantity)
 }
 
+// changesShares is 1 for a change of shares and 0 for anything else.
+func changesShares(p InvestmentPosting) int {
+	if p.Kind == KindShareChange {
+		return 1
+	}
+	return 0
+}
+
 // HoldingsOf works the holdings out of the postings, by the order of their days; on one day
 // what comes in goes before what goes out. What a trade was paid with is worth the rate of
 // its day.
@@ -121,6 +129,9 @@ func (h *Holding) costOf(quantity decimal.Decimal) decimal.Decimal {
 // found comes in at the price of the day. What one took away, the next
 // one that finds something finds first, at what it cost: so it does not matter in which order
 // two accounts are put right that a transfer was missed between.
+//
+// A change of shares comes before the trades of its day, which are of the new shares. It changes
+// the quantity and not the cost, so each share costs less, or more when there are fewer.
 //
 // A cost basis takes the place of the cost that everything up to its day came to, what came in
 // on the day too. What goes out on the day goes at that cost: it does not change the average.
@@ -147,6 +158,9 @@ func HoldingsOf(postings []InvestmentPosting, bases []CostBasis, v Valuer) []Hol
 		m.Quantity = p.Quantity.Neg()
 		switch p.Book {
 		case BookConversion:
+			if p.Kind == KindShareChange {
+				break // nobody paid for it
+			}
 			side, found := trades[p.TransactionID]
 			if !found {
 				m.known = false
@@ -161,7 +175,7 @@ func HoldingsOf(postings []InvestmentPosting, bases []CostBasis, v Valuer) []Hol
 		moves = append(moves, m)
 	}
 	slices.SortStableFunc(moves, func(a, b move) int {
-		return cmp.Or(a.Day.Compare(b.Day), b.Quantity.Sign()-a.Quantity.Sign())
+		return cmp.Or(a.Day.Compare(b.Day), changesShares(b.InvestmentPosting)-changesShares(a.InvestmentPosting), b.Quantity.Sign()-a.Quantity.Sign())
 	})
 
 	bases = slices.Clone(bases)
@@ -178,12 +192,16 @@ func HoldingsOf(postings []InvestmentPosting, bases []CostBasis, v Valuer) []Hol
 		}
 	}
 	for _, m := range moves {
-		setUntil(m.Day, m.Quantity.IsNegative())
+		setUntil(m.Day, m.Quantity.IsNegative() && m.Kind != KindShareChange)
 		h := byID[m.InstrumentID]
 		if h == nil {
 			h = &Holding{InstrumentID: m.InstrumentID}
 			byID[m.InstrumentID] = h
 			order = append(order, m.InstrumentID)
+		}
+		if m.Kind == KindShareChange {
+			h.Quantity = h.Quantity.Add(m.Quantity)
+			continue
 		}
 		size := m.Quantity.Abs()
 		switch {

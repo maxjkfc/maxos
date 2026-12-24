@@ -68,6 +68,11 @@ func listIDsSQL(f repo.TransactionFilter) (string, []any) {
 			"EXISTS (SELECT 1 FROM fin_posting p JOIN fin_category c ON c.id = p.category_id"+
 				" WHERE p.transaction_id = t.id AND (c.id = "+id+" OR c.parent_id = "+id+"))")
 	}
+	if f.InstrumentID != nil {
+		id := arg(*f.InstrumentID)
+		conditions = append(conditions,
+			"(t.dividend_of = "+id+" OR EXISTS (SELECT 1 FROM fin_posting p WHERE p.transaction_id = t.id AND p.instrument_id = "+id+"))")
+	}
 	if f.PlanID != nil {
 		conditions = append(conditions, "t.plan_id = "+arg(*f.PlanID))
 	}

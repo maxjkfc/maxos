@@ -47,6 +47,7 @@ type ledgerApp struct {
 	Reconcile         usecase.Reconcile
 	Confirm           usecase.ConfirmTransactions
 	ListTransactions  usecase.ListTransactions
+	ListInstruments   usecase.ListInstruments
 	GetBalances       usecase.GetBalances
 	GetDealings       usecase.GetDealings
 

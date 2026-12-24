@@ -43,7 +43,7 @@ func New(
 }
 
 // Module provides the use cases to the Fx graph as usecase.RecordExpense,
-// RecordIncome, RecordTransfer, RecordExchange, RecordTrade, RecordDealing,
+// RecordIncome, RecordTransfer, RecordExchange, RecordTrade, RecordShareChange, RecordDealing,
 // RecordReward, RecordBillInstalment, SetOpeningBalance, Reconcile,
 // ConfirmTransactions, DiscardDraft, VoidTransaction, RescheduleInstalment,
 // SetPostingDate, GetTransaction, ListTransactions, GetInstalmentPlan,
@@ -62,6 +62,7 @@ func Module() fx.Option {
 		fx.As(new(usecase.RecordTransfer)),
 		fx.As(new(usecase.RecordExchange)),
 		fx.As(new(usecase.RecordTrade)),
+		fx.As(new(usecase.RecordShareChange)),
 		fx.As(new(usecase.RecordDealing)),
 		fx.As(new(usecase.RecordReward)),
 		fx.As(new(usecase.RecordBillInstalment)),

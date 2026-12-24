@@ -386,6 +386,9 @@ func (s *Service) NoteIncome(ctx context.Context, in usecase.NoteIncomeInput) (u
 			Lines:        look.lines("income category", in.Lines, dir.incomeCategories),
 			Fees:         look.fees(dir, in.Fees),
 		}
+		if in.DividendOf != "" {
+			income.DividendOf = new(look.id("instrument", in.DividendOf, dir.instruments))
+		}
 		if err := look.err(); err != nil {
 			return nil, err
 		}

@@ -117,9 +117,10 @@ func made[T any](v T, err error) T {
 type toolTransaction struct {
 	ID, Kind, Status, Date, Project, Area string
 
-	ByTools  bool   `json:"recorded_by_tools"`
-	PostedOn string `json:"posted_on"`
-	Postings []struct {
+	ByTools    bool   `json:"recorded_by_tools"`
+	PostedOn   string `json:"posted_on"`
+	DividendOf string `json:"dividend_of"`
+	Postings   []struct {
 		Book, Name, Amount, Currency string
 		AmountTWD                    string `json:"amount_twd"`
 	}

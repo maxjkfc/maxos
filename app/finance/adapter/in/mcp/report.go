@@ -27,7 +27,7 @@ type tradeInput struct {
 func addRecordTradeTool(s *sdk.Server, caller mcpserver.Caller, uc usecase.NoteTrade) {
 	addRecordTool(s, "record_trade", "Record trade draft",
 		"Record that the owner bought or sold something that is not a currency, such as BTC, a stock or a fund, for a currency. Changing one currency into another, USDT included, is record_exchange. "+
-			"One such instrument for another is two trades: a sale and a purchase.",
+			"One such instrument for another is two trades: a sale and a purchase. For a stock, amount is the price times the shares, on the day of the trade and not of the settlement; the fee of the broker and the transaction tax are fees.",
 		func(ctx context.Context, r *reader, in tradeInput) (usecase.NoteOutput, error) {
 			n := usecase.NoteTradeInput{
 				Direction: in.Direction, Instrument: in.Instrument, Quantity: r.amount("quantity", in.Quantity),
@@ -38,10 +38,28 @@ func addRecordTradeTool(s *sdk.Server, caller mcpserver.Caller, uc usecase.NoteT
 		})
 }
 
+type shareChangeInput struct {
+	detailsInput
+	Instrument string `json:"instrument" jsonschema:"The code of the stock or the fund: one of other_instruments of bookkeeping_context."`
+	Account    string `json:"account" jsonschema:"The account that holds it. When several do, record one change for each."`
+	Change     string `json:"change" jsonschema:"How many more shares the account holds after it, as a plain number, and negative when there are fewer. A split of 1 into 4 of 100 shares is 300, not 400; a stock dividend of 50 shares is 50; a reverse split of 100 into 10 is -90."`
+}
+
+func addRecordShareChangeTool(s *sdk.Server, caller mcpserver.Caller, uc usecase.NoteShareChange) {
+	addRecordTool(s, "record_share_change", "Record share change draft",
+		"Record that the owner holds more or fewer shares that nobody paid for: a stock split, a stock dividend, or a reverse split. What they cost in all stays the same, so each costs less, or more. "+
+			"Take the number from what the broker shows. A cash dividend is record_income with dividend_of; shares that were bought are record_trade; a balance that is wrong for no known reason is reconcile_account.",
+		func(ctx context.Context, r *reader, in shareChangeInput) (usecase.NoteOutput, error) {
+			n := usecase.NoteShareChangeInput{Instrument: in.Instrument, Account: in.Account, Change: r.amount("change", in.Change)}
+			n.NoteDetails = r.details(caller, in.detailsInput)
+			return uc.NoteShareChange(ctx, n)
+		})
+}
+
 type instrumentInput struct {
-	Code string `json:"code" jsonschema:"The code it is traded by, such as ETH or 2330."`
+	Code string `json:"code" jsonschema:"The code it is traded by, such as ETH, 2330, 00679B or AAPL. One of another market than Taiwan and the United States has the suffix that Yahoo Finance gives it, such as 7203.T."`
 	Name string `json:"name"`
-	Kind string `json:"kind" jsonschema:"crypto, stock or fund. Only crypto has prices: the others are left out of the net worth."`
+	Kind string `json:"kind" jsonschema:"crypto, stock or fund. An ETF is a stock. A fund that is not traded on an exchange has no price and is left out of the net worth."`
 }
 
 type instrumentOutput struct {
@@ -113,6 +131,7 @@ type investmentsOutput struct {
 	Investments []investmentItem `json:"investments"`
 	Unrealised  string           `json:"unrealised_gain_twd,omitempty" jsonschema:"Of those whose cost and price are both known. Left out when there is none."`
 	Realised    string           `json:"realised_gain_twd"`
+	Dividends   string           `json:"dividends_twd" jsonschema:"All cash dividends so far, which are income and in neither of the gains."`
 	Incomplete  bool             `json:"incomplete" jsonschema:"True when something is not known, and is left out of the sums. Say so when you give them."`
 }
 
@@ -129,6 +148,7 @@ type investmentItem struct {
 	Unrealised  string `json:"unrealised_gain_twd,omitempty"`
 	Realised    string `json:"realised_gain_twd,omitempty"`
 	RealisedEst bool   `json:"realised_gain_estimated,omitempty" jsonschema:"True when something was sold while its cost was estimated."`
+	Dividends   string `json:"dividends_twd,omitempty" jsonschema:"The cash dividends it has paid, before fees. They are income, and in neither of the gains."`
 }
 
 func addInvestmentsTool(s *sdk.Server, uc usecase.GetInvestments) {
@@ -144,7 +164,7 @@ func addInvestmentsTool(s *sdk.Server, uc usecase.GetInvestments) {
 		}
 		result := investmentsOutput{
 			Date: out.Day.Format(time.DateOnly), Investments: make([]investmentItem, len(out.Investments)),
-			Unrealised: optionalString(out.Unrealised), Realised: out.Realised.String(), Incomplete: out.Incomplete,
+			Unrealised: optionalString(out.Unrealised), Realised: out.Realised.String(), Dividends: out.Dividends.String(), Incomplete: out.Incomplete,
 		}
 		for i, v := range out.Investments {
 			result.Investments[i] = toInvestment(v)
@@ -323,6 +343,9 @@ func toInvestment(v usecase.Investment) investmentItem {
 		Code: v.Code, Quantity: v.Quantity.String(), Cost: optionalString(v.Cost), Estimated: v.Estimated, CostSetOn: optionalDay(v.CostSetOn),
 		Price: optionalString(v.Price), PriceOn: optionalDay(v.PriceOn), Value: optionalString(v.Value),
 		Unrealised: optionalString(v.Unrealised), Realised: optionalString(v.Realised), RealisedEst: v.RealisedEstimated,
+	}
+	if !v.Dividends.IsZero() {
+		item.Dividends = v.Dividends.String()
 	}
 	if v.AverageCost != nil {
 		item.AverageCost = v.AverageCost.Round(costPlaces).String()

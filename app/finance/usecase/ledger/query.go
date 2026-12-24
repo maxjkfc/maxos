@@ -61,6 +61,7 @@ func listFilter(in usecase.ListTransactionsInput) (repo.TransactionFilter, int, 
 		FromInbox:          in.FromInbox,
 		PartyID:            in.PartyID,
 		CategoryID:         in.CategoryID,
+		InstrumentID:       in.InstrumentID,
 		PlanID:             in.PlanID,
 		ProjectID:          in.ProjectID,
 		AreaID:             in.AreaID,
@@ -75,7 +76,7 @@ func listFilter(in usecase.ListTransactionsInput) (repo.TransactionFilter, int, 
 	if in.Kind != "" {
 		filter.Kind = model.Kind(in.Kind)
 		if !filter.Kind.Valid() {
-			return repo.TransactionFilter{}, 0, fmt.Errorf("%w %q: want expense, income, transfer, exchange, opening, reward, dealing, reconciliation, instalment or trade",
+			return repo.TransactionFilter{}, 0, fmt.Errorf("%w %q: want expense, income, transfer, exchange, opening, reward, dealing, reconciliation, instalment, trade or share_change",
 				model.ErrInvalidKind, in.Kind)
 		}
 	}

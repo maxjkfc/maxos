@@ -24,6 +24,7 @@ type Deps struct {
 	RecordTransfer    usecase.RecordTransfer
 	RecordExchange    usecase.RecordExchange
 	RecordTrade       usecase.RecordTrade
+	RecordShareChange usecase.RecordShareChange
 	RecordDealing     usecase.RecordDealing
 	RecordReward      usecase.RecordReward
 	GetTransaction    usecase.GetTransaction
@@ -78,6 +79,7 @@ func Module() fx.Option {
 		fx.As(new(usecase.NoteTransfer)),
 		fx.As(new(usecase.NoteExchange)),
 		fx.As(new(usecase.NoteTrade)),
+		fx.As(new(usecase.NoteShareChange)),
 		fx.As(new(usecase.AddInstrument)),
 		fx.As(new(usecase.NoteDealing)),
 		fx.As(new(usecase.NoteReward)),

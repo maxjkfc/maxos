@@ -43,6 +43,7 @@ type Ports struct {
 	Project       usecase.StartProject
 
 	Trade       usecase.NoteTrade
+	Shares      usecase.NoteShareChange
 	Instrument  usecase.AddInstrument
 	NetWorth    usecase.GetNetWorth
 	Investments usecase.GetInvestments
@@ -86,6 +87,7 @@ func NewRegistrar(p Ports) mcpserver.Registrar {
 		addProjectBudgetTool(s, p.ProjectBudget)
 		addProjectTool(s, p.Project)
 		addRecordTradeTool(s, caller, p.Trade)
+		addRecordShareChangeTool(s, caller, p.Shares)
 		addInstrumentTool(s, p.Instrument)
 		addNetWorthTool(s, p.NetWorth)
 		addInvestmentsTool(s, p.Investments)
@@ -110,6 +112,7 @@ type transaction struct {
 	PostedOn    string    `json:"posted_on,omitempty" jsonschema:"The day the bank put it on the statement of the card, when it is set."`
 	Description string    `json:"description,omitempty"`
 	Merchant    string    `json:"merchant,omitempty"`
+	DividendOf  string    `json:"dividend_of,omitempty" jsonschema:"What an income is the cash dividend of."`
 	Project     string    `json:"project,omitempty"`
 	Area        string    `json:"area,omitempty"`
 	Tags        []string  `json:"tags,omitempty"`
@@ -136,6 +139,7 @@ func toTransaction(t usecase.NamedTransaction) transaction {
 		PostedOn:    optionalDay(t.PostedOn),
 		Description: t.Description,
 		Merchant:    t.Merchant,
+		DividendOf:  t.DividendOf,
 		Project:     t.Project,
 		Area:        t.Area,
 		Tags:        t.Tags,

@@ -43,6 +43,11 @@ type Investment struct {
 	Value   *decimal.Decimal
 	// Unrealised is Value less Cost: nil when either is.
 	Unrealised *decimal.Decimal
+	// Dividends is what it paid in cash, before the fees that were taken of it: they are income,
+	// and in none of the gains.
+	Dividends decimal.Decimal
+	// Since is the day it was first recorded on.
+	Since time.Time
 }
 
 var (
@@ -103,6 +108,8 @@ type GetInvestmentsOutput struct {
 	// there is none. Realised adds up those of which it is known, which needs no price of today.
 	Cost, Value, Unrealised *decimal.Decimal
 	Realised                decimal.Decimal
+	// Dividends adds up all of them.
+	Dividends decimal.Decimal
 	// Incomplete tells that something is not known, and is in none of the sums it belongs to.
 	Incomplete bool
 }
