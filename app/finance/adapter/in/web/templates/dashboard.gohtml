@@ -36,8 +36,8 @@
 </div>
 {{else}}<p class="empty">{{.Nav.Title}} 還沒開始。</p>{{end}}
 
-<div class="card-head"><h2>交易</h2>{{if .Rows}}<a class="card-link" href="{{.List}}">{{if .HasMore}}查看全部交易{{else}}在交易頁篩選{{end}}</a>{{end}}</div>
+<div class="card-head"><h2>交易</h2><a class="card-link" href="{{.List}}">{{if .HasMore}}查看全部交易{{else}}在交易頁查看{{end}}</a></div>
 {{if .Rows}}{{template "tx-table" .}}
 {{if .HasMore}}<p class="muted small">只列最近的 {{len .Rows}} 筆。</p>{{end}}
-{{else}}<p class="empty">{{.Nav.Title}} 沒有交易。</p>{{end}}
+{{else}}<p class="empty">{{if .UnderWay}}到今天為止沒有交易。{{else}}{{.Nav.Title}} 沒有交易。{{end}}</p>{{end}}
 {{end}}{{end}}

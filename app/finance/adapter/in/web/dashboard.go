@@ -31,6 +31,8 @@ type dashboardView struct {
 	Nav periodNav
 	// Begun is false for a period to come.
 	Begun bool
+	// UnderWay tells that days of it are still to come, of which nothing is listed.
+	UnderWay bool
 	// Before is the days it is compared with, which are only a part of the period before when
 	// Partial.
 	Before  string
@@ -108,6 +110,7 @@ func (h *handlers) dashboard(r *http.Request) (webserver.Page, error) {
 	for _, t := range listed.Transactions {
 		v.Rows = append(v.Rows, buildRow(names, t, h.location()))
 	}
+	v.UnderWay = counted != p
 	v.HasMore, v.List = listed.HasMore, p.link(transactionsHref, nil)
 	return webserver.Page{Name: "dashboard", Title: "儀表板", Nav: navDashboard, Data: v}, nil
 }

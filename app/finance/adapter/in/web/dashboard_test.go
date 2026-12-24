@@ -155,6 +155,14 @@ func TestTheListOfACategory(t *testing.T) {
 	}
 }
 
+// TestADashboardWithNothingYetLeadsToWhatIsToCome: an instalment later this month is in the list.
+func TestADashboardWithNothingYetLeadsToWhatIsToCome(t *testing.T) {
+	f := newFake()
+	f.report = usecase.PeriodReport{Begun: true, Step: "day"}
+	page := f.site(t).page("/app/dashboard")
+	wantIn(t, page, "到今天為止沒有交易。", `href="/app/transactions?month=2026-11">在交易頁查看`)
+}
+
 // TestTheFormsAndTheLinksOfAWeekKeepWhatIsChosen: a filter that is applied stays on the week, a
 // range that is chosen keeps the filters, and the way back goes to the week that today is in.
 func TestTheFormsAndTheLinksOfAWeekKeepWhatIsChosen(t *testing.T) {
