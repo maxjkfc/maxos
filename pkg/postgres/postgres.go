@@ -22,6 +22,21 @@ func NewPool(ctx context.Context, url string) (*pgxpool.Pool, error) {
 	return pool, nil
 }
 
+// NewReadOnlyPool is NewPool with every connection refusing to write: PostgreSQL itself
+// answers a write with an error, whatever the code above it does.
+func NewReadOnlyPool(ctx context.Context, url string) (*pgxpool.Pool, error) {
+	cfg, err := pgxpool.ParseConfig(url)
+	if err != nil {
+		return nil, fmt.Errorf("open pool: %w", err)
+	}
+	cfg.ConnConfig.RuntimeParams["default_transaction_read_only"] = "on"
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		return nil, fmt.Errorf("open pool: %w", err)
+	}
+	return pool, nil
+}
+
 // Migrate applies the pending goose migrations found at the root of fsys under
 // a Postgres advisory lock, so concurrent callers (e.g. parallel test packages)
 // serialise safely.

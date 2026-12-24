@@ -7,8 +7,9 @@
 //
 // What it guarantees, whatever a context registers:
 //   - Every route, the stylesheet and the answers to unknown paths and methods
-//     are behind the guard (the Cloudflare Access verifier): there is no way to
-//     build the pages without one, and no switch to turn it off.
+//     are behind the guard: there is no way to build the pages without one. For
+//     serve it is the Cloudflare Access verifier; for view, which listens on this
+//     machine only, a check that the request came from it.
 //   - Every response carries the security headers (see Secure).
 //   - Only GET (and HEAD) is served; any other method is 405. A write action later
 //     is a Post beside Get: it is where the check of the origin and of a token
@@ -61,7 +62,8 @@ func UserFrom(ctx context.Context) (User, bool) {
 }
 
 // Guard wraps a handler so that a request is served only when it is allowed to be:
-// the Cloudflare Access verifier's Middleware.
+// the Middleware of the Cloudflare Access verifier, or the check of `view` that the
+// request came from this machine.
 type Guard func(next http.Handler) http.Handler
 
 // Page is what a handler wants shown.

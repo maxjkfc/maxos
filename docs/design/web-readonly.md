@@ -5,7 +5,7 @@
 ## 1. 範圍
 
 - 只讀。之後頁面要能做操作（確認、記帳……），所以結構上留好位置（第 5 節），但現在沒有任何寫入的路徑。
-- 與 `/mcp` 同一個 Cloudflare Access：沒有未驗證的入口，沒有關掉驗證的開關。
+- `serve` 的網頁與 `/mcp` 同一個 Cloudflare Access，沒有關掉驗證的開關。唯一不用登入的入口是另一個指令 `view`，只給這台機器自己看（第 3 節）。
 - 聊天式的查詢（MCP 的查詢工具）留給 M3，網頁與它無關。
 - 介面是繁體中文，詞彙照 `CONTEXT.md`（帳戶、餘額、交易、種類、草稿、類別、領域、專案、預算、分配、往來、對象、帳單、結帳日、繳款日、入帳日、未到期分期、未記錄……），不用它的 `_Avoid_` 欄列的詞：`glossary_test.go` 從 `CONTEXT.md` 讀出每個 `_Avoid_` 的詞（名字是別的詞條、或是種類的名字的除外），每個測試取得的每一頁都對照它，連 404 與 400 的頁面也是。
 
@@ -49,6 +49,7 @@ internal/webtest                  測試用的 Access 替身（自簽金鑰）
 ```
 
 - **守門**：`newHTTPHandler` 最外面是 `webserver.Secure(verifier.Middleware(mux))`，所以 mux 自己回的轉址與 404 也在驗證後面：沒有 token 的請求只得到 401，每個回應都帶標頭。`Registry.Pages(userOf, guard)` 的 guard 與 userOf 仍是必填，頁面自己也被它包住，所以頁面不靠被掛在哪裡；顯示的使用者是 token 的 email（服務 token 是 `service:<id>`）。只認 `Cf-Access-Jwt-Assertion` 標頭，不認 `CF_Authorization` cookie。沒有任何繞過驗證的開關；測試用 `internal/webtest` 的自簽金鑰，視覺檢查也是（第 7 節）。**`/mcp` 也帶這些標頭，而且 `Cache-Control` 是 `no-store, no-transform`**：go-sdk 在 `tools/call` 的 200 回應裡把它改成 `no-cache, no-transform`，蓋掉 `Secure` 設的 `no-store`，所以 `/mcp` 另外包一層 `webserver.NoStore`，在回應送出標頭的那一刻（`WriteHeader`、第一次 `Write`、`Flush`，或 handler 什麼都沒寫就返回）把它設回去；它實作 `Unwrap`，SDK 串流（SSE）的 flush 照常，其餘四個標頭不動。**`OPTIONS *` 也在驗證後面**：`net/http` 自己會在 handler 之前回它 200、沒有任何標頭，所以 server 設了 `DisableGeneralOptionsHandler`（`cmd.NewHTTPServer`，`serve` 與測試用同一個）：沒有 token 是 401 並帶標頭，有 token 是 mux 回的 400。被拒絕的請求記在日誌裡的路徑與原因最多 200 個字元（超過的接 `…`，另記原本的位元組數），客戶端給的 900 KB 路徑不會原樣寫進日誌。
+- **本機查看**（`maxos view`，`make view`；`cmd/view.go`）：使用者決定的例外，讓人在還沒設定 Cloudflare 時就能看，代價是在這台機器上能執行程式的人都讀得到帳務。所以把其他的都收緊：只聽 `127.0.0.1`，位址不能設定，只有埠可以；只有網頁，沒有 `/mcp`；資料庫連線是 `default_transaction_read_only`，寫入由 PostgreSQL 拒絕；`onlyThisMachine` 站在最外面，也是頁面必填的 guard，不是從 loopback 來的、或 `Host` 不是 `127.0.0.1`、`localhost` 的一律 403（後者擋 DNS rebinding：別的網站把自己的網域指到 127.0.0.1，借瀏覽器來讀）。標頭與 `serve` 相同。不要把 tunnel 或 proxy 接到它。
 - **標頭**（`webserver.Secure`，每個回應，包括 401）：`Content-Security-Policy: default-src 'self'; script-src 'none'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`、`X-Content-Type-Options: nosniff`、`Referrer-Policy: no-referrer`、`Cache-Control: no-store`（`/mcp` 是 `no-store, no-transform`）、`X-Frame-Options: DENY`。沒有 inline script 也沒有 inline style（進度條與圖表是 SVG 元素，以 class 上色），沒有 JavaScript、CDN、字型或圖片的外部請求。
 - **方法**：只有 GET 與 HEAD，其他一律 `405` 並帶 `Allow: GET, HEAD`。
 - **圖表**是伺服器產生的 inline SVG（`pkg/svgchart`：橫條圖、直條圖、進度條），所有文字都經過跳脫，連結只收站內路徑，幾何用 decimal 算，沒有浮點數。直條圖上高亮欄的數字畫在它蓋到的欄裡最高的那一根的上方，不壓在比它高的鄰欄上（數字的寬度由字數估計，估得寬一點；超出左右邊界時靠該欄的邊）。每張圖旁邊都有一張同樣數字的表，表是依據，圖是它的樣子；SVG 的 `<title>`/`<desc>` 也寫了同樣的數字給讀屏軟體。**總覽的兩張圖是例外**（版面小，卡片裡放不下兩張表）：十二個月的數字在柱狀圖下面折起來的表裡（`<details>`），類別的數字畫在橫條上，兩張也都寫在 `<desc>` 裡（第 4 節）。
