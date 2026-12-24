@@ -41,17 +41,19 @@ func (s *Service) GetPeriodReport(ctx context.Context, in usecase.GetPeriodRepor
 		return usecase.PeriodReport{}, err
 	}
 	today := model.DateOf(s.clock.Now())
-	before := days.Comparable(days.Previous(span), span, today)
+	previous := days.Previous(span)
+	before := days.Comparable(previous, span, today)
 	step, steps := days.Steps()
 	out := usecase.PeriodReport{
 		Days: usecase.DayRange(days), Before: usecase.DayRange(before),
-		Begun: !today.Before(days.From), Over: today.After(days.To),
+		Begun: !today.Before(days.From), Partial: before != previous,
 		Step: string(step), Steps: make([]usecase.PeriodStep, len(steps)),
 	}
 	for i, d := range steps {
 		out.Steps[i].Days = usecase.DayRange(d)
 	}
 	if !out.Begun {
+		out.Partial = false
 		return out, nil
 	}
 
@@ -59,8 +61,8 @@ func (s *Service) GetPeriodReport(ctx context.Context, in usecase.GetPeriodRepor
 	if err != nil {
 		return usecase.PeriodReport{}, fmt.Errorf("get the flows: %w", err)
 	}
-	now, previous := model.EarningsOf(flows, days), model.EarningsOf(flows, before)
-	out.PeriodAmounts, out.Previous, out.Since = amounts(now), amounts(previous), amounts(now.Since(previous))
+	now, earlier := model.EarningsOf(flows, days), model.EarningsOf(flows, before)
+	out.PeriodAmounts, out.Previous, out.Since = amounts(now), amounts(earlier), amounts(now.Since(earlier))
 	flows = model.FlowsOf(flows, days)
 	for i, d := range steps {
 		out.Steps[i].PeriodAmounts = amounts(model.EarningsOf(flows, d))

@@ -2,6 +2,7 @@ package web
 
 import (
 	"net/url"
+	"slices"
 	"time"
 
 	"github.com/maxjkfc/maxos/app/finance/domain/model"
@@ -22,18 +23,25 @@ const rangeView = "range"
 // on the other pages; or view, with the day on, or with from and to when it is a range.
 var periodParams = []string{"month", "view", "on", "from", "to"}
 
-// periodParam reads the period, which is this month when nothing says otherwise.
+// periodParam reads the period, which is this month when nothing says otherwise. A parameter
+// that does not go with the view is refused, and not left out without a word.
 func periodParam(q url.Values, today time.Time) (period, error) {
 	view := q.Get("view")
+	reads := map[string][]string{"": {"month"}, rangeView: {"from", "to"}}[view]
+	if reads == nil {
+		reads = []string{"on"}
+	}
+	for _, name := range periodParams {
+		if name != "view" && q.Get(name) != "" && !slices.Contains(reads, name) {
+			return period{}, webserver.BadRequest(name + " 和 view 對不上：不給 view 時只能給 month，view=range 給 from 和 to，其他的 view 給 on。")
+		}
+	}
 	if view == "" {
 		month, err := monthParam(q, today)
 		if err != nil {
 			return period{}, err
 		}
 		return periodOf(model.SpanMonth, month), nil
-	}
-	if q.Get("month") != "" {
-		return period{}, webserver.BadRequest("month 和 view 只能給一個。")
 	}
 	if view == rangeView {
 		from, err := dateParam(q, "from")
@@ -64,6 +72,15 @@ func periodParam(q url.Values, today time.Time) (period, error) {
 		return period{}, webserver.BadRequest("view 必須是 day、week、month、year 或 range。")
 	}
 	return period{Span: model.Span(view), Days: days}, nil
+}
+
+// periodOfDays is the period of the days: the span when they are all of it, and a range when
+// they are only a part.
+func periodOfDays(span model.Span, days model.Days) period {
+	if whole := periodOf(span, days.From); whole.Days == days {
+		return whole
+	}
+	return period{Days: days}
 }
 
 func periodOf(span model.Span, day time.Time) period {

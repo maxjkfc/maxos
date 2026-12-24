@@ -52,8 +52,8 @@ func TestThePeriodReportAgreesWithTheOtherReports(t *testing.T) {
 	same("November", month.PeriodAmounts, "0", "20", "280", "-260")
 	same("October up to the 14th", month.Previous, "0", "0", "140", "-140")
 	same("the difference", month.Since, "0", "20", "140", "-120")
-	if month.Over || !month.Begun || len(month.Steps) != 30 || month.Step != "day" {
-		t.Errorf("November is over %v, begun %v, %d of a %s", month.Over, month.Begun, len(month.Steps), month.Step)
+	if !month.Partial || !month.Begun || len(month.Steps) != 30 || month.Step != "day" {
+		t.Errorf("November is compared in part %v, begun %v, %d of a %s", month.Partial, month.Begun, len(month.Steps), month.Step)
 	}
 	// The subcategory is in the category it is under, and the rent of the 20th is not compared.
 	if len(month.Categories) != 1 || month.Categories[0].CategoryID != w.food || !month.Categories[0].Since.Equal(dec("140")) {

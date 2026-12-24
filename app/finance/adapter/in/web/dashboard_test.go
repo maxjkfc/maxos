@@ -32,7 +32,12 @@ func TestThePeriodOfAPageIsWhatItsParametersSay(t *testing.T) {
 			for _, path := range []string{"/app/dashboard", "/app/transactions"} {
 				page := s.page(path + tt.query)
 				wantIn(t, page, "<strong>"+tt.title+"</strong>", `href="`+path+"?"+tt.prev+`" rel="prev"`)
-				if in := f.listedIn; !in.From.Equal(tt.from) || !in.To.Equal(tt.to) {
+				// The dashboard lists what happened by today, which is the 21st of November.
+				to := tt.to
+				if today := date(2026, 11, 21); path == "/app/dashboard" && to.After(today) {
+					to = today
+				}
+				if in := f.listedIn; !in.From.Equal(tt.from) || !in.To.Equal(to) {
 					t.Errorf("%s lists from %v to %v", path, in.From, in.To)
 				}
 			}
@@ -49,7 +54,12 @@ func TestAPeriodThatDoesNotReadIsRefused(t *testing.T) {
 	for query, want := range map[string]string{
 		"view=decade":                              "view 必須是",
 		"view=day&on=2026-02-30":                   "on 必須是",
-		"view=day&month=2026-02":                   "只能給一個",
+		"view=day&month=2026-02":                   "對不上",
+		"on=2026-02-14":                            "對不上",
+		"from=2026-02-01&to=2026-02-10":            "對不上",
+		"view=week&from=2026-02-01":                "對不上",
+		"view=range&on=2026-02-01":                 "對不上",
+		"month=2026-02&to=2026-02-10":              "對不上",
 		"view=range&from=2026-11-01":               "開始和結束",
 		"view=range&from=2026-11-02&to=2026-11-01": "不能早於",
 		"view=range&from=&to=":                     "開始和結束",
@@ -93,7 +103,7 @@ func TestTheDashboardOfAMonth(t *testing.T) {
 	day := func(d int) usecase.DayRange { return usecase.DayRange{From: date(2026, 11, d), To: date(2026, 11, d)} }
 	f.report = usecase.PeriodReport{
 		Days: usecase.DayRange{From: date(2026, 11, 1), To: date(2026, 11, 30)}, Before: usecase.DayRange{From: date(2026, 10, 1), To: date(2026, 10, 21)},
-		Begun: true, PeriodAmounts: amounts("1000", "10", "1500", "-490"), Previous: amounts("900", "0", "1000", "-100"), Since: amounts("100", "10", "500", "-390"),
+		Begun: true, Partial: true, PeriodAmounts: amounts("1000", "10", "1500", "-490"), Previous: amounts("900", "0", "1000", "-100"), Since: amounts("100", "10", "500", "-390"),
 		Categories: []usecase.PeriodCategory{{CategoryID: food, Amount: dec("1500"), Previous: dec("800"), Since: dec("700")}, {CategoryID: rent, Previous: dec("200"), Since: dec("-200")}},
 		Step:       "day", Steps: []usecase.PeriodStep{{Days: day(20), PeriodAmounts: amounts("0", "0", "1000", "-1000")}, {Days: day(21), PeriodAmounts: amounts("1000", "10", "500", "510")}},
 	}
@@ -101,16 +111,16 @@ func TestTheDashboardOfAMonth(t *testing.T) {
 	text := textOf(page)
 	wantIn(t, text,
 		"支出 1,500.00 TWD 之前 1,000.00 TWD ，相差 +500.00 TWD", "收入 1,000.00 TWD", "回饋 10.00 TWD", "存下來的錢 −490.00 TWD 之前 −100.00 TWD ，相差 −390.00 TWD",
-		"「之前」是 2026-10-01 到 2026-10-21，這段時間還沒過完，所以只和同樣的天數比",
+		"「之前」是 2026-10-01 到 2026-10-21，這段時間還沒過完，所以只比到同樣的進度",
 		"每日的支出", "2026-11-21（六） 1,000.00 500.00 +510.00", "房租 0.00 0.0% −200.00", "只列最近的 1 筆。",
 	)
 	wantIn(t, page,
-		`href="/app/transactions?category=`+food.String()+`&amp;month=2026-11&amp;status=confirmed">飲食`,
+		`href="/app/transactions?category=`+food.String()+`&amp;from=2026-11-01&amp;status=confirmed&amp;to=2026-11-21&amp;view=range">飲食`,
 		`href="/app/transactions?month=2026-11">查看全部交易`, `href="/app/dashboard?on=2026-11-21&amp;view=day"`,
 		`<tr class="current" aria-current="true"><th scope="row"><a href="/app/dashboard?on=2026-11-21`,
 	)
 	// On its last day a month is compared with the whole of the one before.
-	f.report.Before.To = date(2026, 10, 31)
+	f.report.Partial = false
 	wantNotIn(t, f.site(t).page("/app/dashboard"), "還沒過完")
 	// Nothing was spent on the rent now, so it has no bar.
 	wantNotIn(t, between(page, "chart-hbars", "</svg>"), "房租")
@@ -139,7 +149,36 @@ func TestTheListOfACategory(t *testing.T) {
 	wantIn(t, page, `<option value="`+food.String()+`" selected>飲食</option><option value="`+lunch.String()+`">飲食 › 午餐</option>`,
 		"沒有符合篩選條件的交易", `&amp;month=2026-10" rel="prev"`, `<a href="/app/transactions?month=2026-11">清除篩選</a>`)
 	wantIn(t, page, `href="/app/transactions?category=`+food.String()+`&amp;month=2026-10" rel="prev"`)
+	wantIn(t, page, `<option value="">全部類別</option><optgroup label="支出">`, `<optgroup label="收入"><option value="`+salary.String()+`">薪水</option></optgroup>`)
 	if res := s.get("/app/transactions?category=food"); res.Code != http.StatusBadRequest {
 		t.Errorf("a category that is no id = %d", res.Code)
+	}
+}
+
+// TestTheFormsAndTheLinksOfAWeekKeepWhatIsChosen: a filter that is applied stays on the week, a
+// range that is chosen keeps the filters, and the way back goes to the week that today is in.
+func TestTheFormsAndTheLinksOfAWeekKeepWhatIsChosen(t *testing.T) {
+	page := newFake().site(t).page("/app/transactions?view=week&on=2026-10-07&category=" + food.String())
+	wantIn(t, between(page, `<form class="filters"`, "</form>"),
+		`<input type="hidden" name="view" value="week">`, `<input type="hidden" name="on" value="2026-10-05">`)
+	wantIn(t, between(page, `<form class="range"`, "</form>"), `<input type="hidden" name="category" value="`+food.String()+`">`)
+	wantIn(t, page, `<a href="/app/transactions?category=`+food.String()+`&amp;on=2026-11-16&amp;view=week">回到本週</a>`)
+	wantNotIn(t, newFake().site(t).page("/app/transactions?view=range&from=2026-10-01&to=2026-10-02"), "回到本")
+}
+
+// TestAStepThatIsCutShortSaysItsDays: it is no month, and is not called one.
+func TestAStepThatIsCutShortSaysItsDays(t *testing.T) {
+	f := newFake()
+	step := func(from, to time.Time) usecase.PeriodStep {
+		return usecase.PeriodStep{Days: usecase.DayRange{From: from, To: to}, PeriodAmounts: usecase.PeriodAmounts{Expense: dec("5")}}
+	}
+	f.report = usecase.PeriodReport{Begun: true, Step: "month", Steps: []usecase.PeriodStep{
+		step(date(2026, 1, 15), date(2026, 1, 31)), step(date(2026, 2, 1), date(2026, 2, 28)), step(date(2026, 3, 1), date(2026, 3, 2)),
+	}}
+	page := f.site(t).page("/app/dashboard?view=range&from=2026-01-15&to=2026-03-02")
+	wantIn(t, page, `<a href="/app/dashboard?from=2026-01-15&amp;to=2026-01-31&amp;view=range">2026-01-15 到 2026-01-31</a>`,
+		`<a href="/app/dashboard?month=2026-02">2026-02</a>`, `2026-03-01 到 2026-03-02</a>`, ">1月</text>", ">3月</text>", "每月的支出")
+	if f.listedIn.Limit != latestRows {
+		t.Errorf("listed %d, want %d", f.listedIn.Limit, latestRows)
 	}
 }

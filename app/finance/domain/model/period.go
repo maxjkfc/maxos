@@ -71,7 +71,11 @@ func (d Days) Comparable(before Days, span Span, today time.Time) Days {
 	}
 	through := before.From.AddDate(0, 0, Days{From: d.From, To: today}.Count()-1)
 	if span == SpanYear {
-		through = today.AddDate(-1, 0, 0) // the same date, whichever of the years is a leap year
+		// The same date, whichever of the years is a leap year; the 28th for the 29th of February.
+		through = today.AddDate(-1, 0, 0)
+		if through.Day() != today.Day() {
+			through = through.AddDate(0, 0, -1)
+		}
 	}
 	if through.Before(before.To) {
 		before.To = through
