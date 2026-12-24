@@ -10,7 +10,7 @@
 | 2 | `record_income`、`record_transfer`、`record_exchange`、`record_dealing`、`record_reward`、`find_transactions`、`void_transaction` | 完成 |
 | 3 | `reconcile_account`、`get_balances`、`get_dealings`、`get_budgets`、`set_area_budget`、`set_project_budget`、`set_active_project` | 完成 |
 
-買賣在 M5 補上（`record_trade`，與新增標的的 `add_instrument`）；分期、信用卡結帳日不在工具裡：真實帳本裡分期只有個位數。
+買賣在 M5 補上（`record_trade`，新增標的的 `add_instrument`，與配股、分割的 `record_share_change`）；分期、信用卡結帳日不在工具裡：真實帳本裡分期只有個位數。
 
 ## 決定
 

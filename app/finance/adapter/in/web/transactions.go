@@ -40,7 +40,7 @@ type transactionsView struct {
 type filterView struct {
 	Period     []param
 	Accounts   []choice
-	Categories []choice
+	Categories []choiceGroup
 	// Instruments are those that are no currency; there is no filter when there are none.
 	Instruments []choice
 	Statuses    []choice
@@ -57,6 +57,12 @@ type choice struct {
 	Value    string
 	Label    string
 	Selected bool
+}
+
+// choiceGroup is choices of a select under a heading.
+type choiceGroup struct {
+	Label   string
+	Choices []choice
 }
 
 // txRow is a transaction as a row of a list: the day, what it was, what it moved and
@@ -262,18 +268,27 @@ func (f listFilter) form(r *refs) filterView {
 		}
 		v.Accounts = append(v.Accounts, choice{Value: a.ID.String(), Label: label, Selected: f.Account != nil && *f.Account == a.ID})
 	}
-	for _, c := range r.categories {
-		label := r.categoryPath(c.ID)
-		if c.ArchivedAt != nil {
-			label += "（已封存）"
+	// A name is that of one category of a direction, and may be that of another of the other.
+	for _, group := range []option{{string(model.DirectionExpense), "支出"}, {string(model.DirectionIncome), "收入"}} {
+		g := choiceGroup{Label: group.Label}
+		for _, c := range r.categories {
+			if c.Direction != group.Value {
+				continue
+			}
+			label := r.categoryPath(c.ID)
+			if c.ArchivedAt != nil {
+				label += "（已封存）"
+			}
+			g.Choices = append(g.Choices, choice{Value: c.ID.String(), Label: label, Selected: f.Category != nil && *f.Category == c.ID})
 		}
-		v.Categories = append(v.Categories, choice{Value: c.ID.String(), Label: label, Selected: f.Category != nil && *f.Category == c.ID})
+		// By the label a subcategory comes after the one it is under.
+		slices.SortFunc(g.Choices, func(a, b choice) int {
+			return cmp.Or(strings.Compare(a.Label, b.Label), strings.Compare(a.Value, b.Value))
+		})
+		if len(g.Choices) > 0 {
+			v.Categories = append(v.Categories, g)
+		}
 	}
-	// By the label a subcategory comes after the one it is under.
-	slices.SortFunc(v.Categories, func(a, b choice) int {
-		return cmp.Or(strings.Compare(a.Label, b.Label), strings.Compare(a.Value, b.Value))
-	})
-	v.Categories = slices.Insert(v.Categories, 0, choice{Value: "", Label: "全部類別", Selected: f.Category == nil})
 	for _, i := range r.instruments {
 		if !i.IsCurrency {
 			v.Instruments = append(v.Instruments, choice{Value: i.ID.String(), Label: r.instrumentName(i.ID), Selected: f.Instrument != nil && *f.Instrument == i.ID})

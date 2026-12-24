@@ -9,7 +9,7 @@
 <div class="card"><h2 class="card-title">回饋</h2><p class="stat-figure">{{template "amount" .Rewards.Amount}}</p>{{template "since" .Rewards}}</div>
 <div class="card"><h2 class="card-title">存下來的錢</h2><p class="stat-figure">{{template "amount" .Saved.Amount}}</p>{{template "since" .Saved}}</div>
 </section>
-<p class="muted small">統計已確認的交易，以本位幣金額計，算到今天為止。存下來的錢是收入加回饋，減去支出。「之前」是 {{.Before}}{{if .Partial}}，這段時間還沒過完，所以只和同樣的天數比{{end}}。</p>
+<p class="muted small">統計已確認的交易，以本位幣金額計，算到今天為止。存下來的錢是收入加回饋，減去支出。「之前」是 {{.Before}}{{if .Partial}}，這段時間還沒過完，所以只比到同樣的進度{{end}}。</p>
 
 <div class="charts">
 {{if gt (len .Steps) 1}}<section class="card" aria-labelledby="steps-title">

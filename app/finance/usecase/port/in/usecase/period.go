@@ -48,9 +48,10 @@ type PeriodReport struct {
 	// Days is the period, and Before what it is compared with: the span before or as many days
 	// before it, and only as far into them as today is into the period when it is not over.
 	Days, Before DayRange
-	// Begun is false for a period to come, of which there is nothing, and Over is whether all
-	// of its days have gone by.
-	Begun, Over bool
+	// Begun is false for a period to come, of which there is nothing.
+	Begun bool
+	// Partial tells that Before is only a part of the period before, since this one is not over.
+	Partial bool
 
 	PeriodAmounts
 	// Previous is of the days of Before, and Since is how much more it is now.

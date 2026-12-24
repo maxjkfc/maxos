@@ -9,7 +9,7 @@
 <select name="account">{{range .Filters.Accounts}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select>
 </label>
 <label>類別
-<select name="category">{{range .Filters.Categories}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select>
+<select name="category"><option value="">全部類別</option>{{range .Filters.Categories}}<optgroup label="{{.Label}}">{{range .Choices}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</optgroup>{{end}}</select>
 </label>
 {{if .Filters.Instruments}}<label>標的
 <select name="instrument">{{range .Filters.Instruments}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select>

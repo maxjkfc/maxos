@@ -82,7 +82,13 @@ func (h *handlers) dashboard(r *http.Request) (webserver.Page, error) {
 	if err != nil {
 		return webserver.Page{}, fail(err)
 	}
-	listed, err := h.p.ListTransactions.ListTransactions(ctx, usecase.ListTransactionsInput{From: &p.Days.From, To: &p.Days.To, Limit: latestRows})
+	// The latest are those that happened: the periods of instalment plans to come are in the
+	// list of the transactions.
+	counted := p
+	if p.Days.Contains(today) && today.Before(p.Days.To) {
+		counted = period{Days: model.Days{From: p.Days.From, To: today}}
+	}
+	listed, err := h.p.ListTransactions.ListTransactions(ctx, usecase.ListTransactionsInput{From: &counted.Days.From, To: &counted.Days.To, Limit: latestRows})
 	if err != nil {
 		return webserver.Page{}, fail(err)
 	}
@@ -91,7 +97,7 @@ func (h *handlers) dashboard(r *http.Request) (webserver.Page, error) {
 		return webserver.Page{}, fail(err)
 	}
 
-	v := buildDashboard(names, p, report)
+	v := buildDashboard(names, p, counted, report)
 	v.Nav = p.nav(dashboardHref, nil, today)
 	for i, s := range report.Steps {
 		if (model.Days{From: s.Days.From, To: s.Days.To}).Contains(today) {
@@ -106,12 +112,14 @@ func (h *handlers) dashboard(r *http.Request) (webserver.Page, error) {
 	return webserver.Page{Name: "dashboard", Title: "儀表板", Nav: navDashboard, Data: v}, nil
 }
 
-func buildDashboard(r *refs, p period, in usecase.PeriodReport) dashboardView {
+// buildDashboard lays the report of the period out. counted is the part of it that has gone by,
+// which is what the figures are of, and so the lists that they link to.
+func buildDashboard(r *refs, p, counted period, in usecase.PeriodReport) dashboardView {
 	figure := func(now, before, since decimal.Decimal) dashboardFigure {
 		return dashboardFigure{Amount: r.base(now), Before: r.plain(model.BaseCurrencyID, before), Since: r.changed(model.BaseCurrencyID, since)}
 	}
 	v := dashboardView{
-		Begun: in.Begun, Partial: model.Days(in.Before) != p.Days.Previous(p.Span), Before: daysText(model.Days(in.Before)),
+		Begun: in.Begun, Partial: in.Partial, Before: daysText(model.Days(in.Before)),
 		Expense: figure(in.Expense, in.Previous.Expense, in.Since.Expense),
 		Income:  figure(in.Income, in.Previous.Income, in.Since.Income),
 		Rewards: figure(in.Rewards, in.Previous.Rewards, in.Since.Rewards),
@@ -126,13 +134,9 @@ func buildDashboard(r *refs, p period, in usecase.PeriodReport) dashboardView {
 		}
 	}
 	for _, s := range in.Steps {
-		of := periodOf(step, s.Days.From)
-		label := of.title()
-		if step == model.SpanWeek {
-			label = daysText(model.Days(s.Days))
-		}
+		of := periodOfDays(step, model.Days(s.Days))
 		v.Steps = append(v.Steps, dashboardStep{
-			Label: label, Href: of.link(dashboardHref, nil),
+			Label: of.title(), Href: of.link(dashboardHref, nil),
 			Income: r.base(s.Income), Expense: r.base(s.Expense), Saved: r.changed(model.BaseCurrencyID, s.Saved),
 		})
 	}
@@ -142,7 +146,7 @@ func buildDashboard(r *refs, p period, in usecase.PeriodReport) dashboardView {
 		row := dashboardCategory{
 			Name: r.categoryName(c.CategoryID), Share: webserver.FormatPercent(c.Amount, in.Expense),
 			Amount: r.base(c.Amount), Since: r.changed(model.BaseCurrencyID, c.Since),
-			Href: p.link(transactionsHref, url.Values{"category": {c.CategoryID.String()}, "status": {string(model.StatusConfirmed)}}),
+			Href: counted.link(transactionsHref, url.Values{"category": {c.CategoryID.String()}, "status": {string(model.StatusConfirmed)}}),
 		}
 		v.Categories = append(v.Categories, row)
 		if c.Amount.IsPositive() && len(bars) < dashboardBars {
