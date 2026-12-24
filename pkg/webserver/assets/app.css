@@ -356,6 +356,67 @@ button:hover {
   font-variant-numeric: tabular-nums;
 }
 
+/* The period of a page: the spans as one control of joined links, and a range of days
+   beside it. */
+.period {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem 1.25rem;
+  margin: 0.25rem 0 0.75rem;
+}
+
+.spans {
+  display: inline-flex;
+  overflow: hidden;
+  border: 1px solid var(--control-border);
+  border-radius: 8px;
+}
+
+.spans a {
+  min-width: 3rem;
+  padding: 0.4rem 0.9rem;
+  color: var(--text);
+  text-align: center;
+  text-decoration: none;
+}
+
+.spans a + a {
+  border-left: 1px solid var(--control-border);
+}
+
+.spans a:hover {
+  background: var(--surface-2);
+}
+
+.spans a:focus-visible {
+  outline-offset: -3px;
+}
+
+.spans a[aria-current] {
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+
+.range {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.range input {
+  min-height: 2.25rem;
+  padding: 0.3rem 0.5rem;
+  font: inherit;
+  font-size: 0.9375rem;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--control-border);
+  border-radius: 6px;
+}
+
 /* The filters are a toolbar: a labelled field for each, and the buttons last. The
    fields are plain boxes (the chevron is drawn with gradients: the content security
    policy lets no image in, not even a data: one). On a phone the account, whose names
@@ -383,6 +444,7 @@ button:hover {
 }
 
 .filters label:first-of-type,
+.filters label:nth-of-type(2),
 .filter-actions {
   grid-column: 1 / -1;
 }
@@ -440,10 +502,11 @@ button:hover {
 
 @media (min-width: 48rem) {
   .filters {
-    grid-template-columns: minmax(0, 1.6fr) repeat(2, minmax(0, 1fr)) auto;
+    grid-template-columns: repeat(2, minmax(0, 1.4fr)) repeat(2, minmax(0, 1fr)) auto;
   }
 
   .filters label:first-of-type,
+  .filters label:nth-of-type(2),
   .filter-actions {
     grid-column: auto;
   }
@@ -812,6 +875,21 @@ table.wide {
     min-width: 0;
   }
 
+  /* A period may be named by two dates: its name has a line of its own, over the links. */
+  .period-nav strong {
+    order: -1;
+    flex-basis: 100%;
+    text-align: left;
+  }
+
+  .range label {
+    flex: 1 1 8rem;
+  }
+
+  .range input {
+    width: 100%;
+  }
+
   table.wide {
     min-width: 0;
   }
@@ -1005,10 +1083,11 @@ table.wide {
   position: relative;
   display: grid;
   grid-template-columns: minmax(0, 1fr) fit-content(45%);
-  grid-template-rows: auto auto auto;
+  grid-template-rows: auto auto auto auto;
   grid-template-areas:
     "title   amount"
     "details details"
+    "cat     acct"
     "date    status";
   align-items: start;
   column-gap: 0.75rem;
@@ -1036,6 +1115,17 @@ table.wide {
 .tx .tx-sub {
   grid-area: details;
   min-width: 0;
+}
+
+.tx .tx-cat {
+  grid-area: cat;
+  min-width: 0;
+}
+
+.tx .tx-acct {
+  grid-area: acct;
+  min-width: 0;
+  text-align: right;
 }
 
 .tx .tx-status {
@@ -1077,7 +1167,25 @@ table.wide {
   line-height: 1.5;
 }
 
-.tx-sub > span {
+.tx tbody .tx-cat,
+.tx tbody .tx-acct {
+  font-size: 0.875rem;
+  line-height: 1.5rem;
+}
+
+.tx tbody .tx-acct {
+  color: var(--muted);
+}
+
+.tx-time {
+  margin-left: 0.25rem;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.tx-sub > span,
+.tx tbody .tx-cat,
+.tx tbody .tx-acct {
   word-break: keep-all;
 }
 
@@ -1194,15 +1302,15 @@ table.wide {
   .tx thead tr,
   .tx tbody tr {
     display: grid;
-    grid-template-columns: 7rem minmax(0, 1fr) 5.25rem 10.5rem;
-    column-gap: 1.25rem;
+    grid-template-columns: 8.75rem minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr) 5.25rem 10.5rem;
+    column-gap: 1rem;
     padding: 0.8rem 1rem;
     border-left: 4px solid transparent;
     border-bottom: 1px solid var(--border);
   }
 
   .tx thead tr {
-    grid-template-areas: "date title status amount";
+    grid-template-areas: "date title cat acct status amount";
     align-items: center;
     padding-top: 0.65rem;
     padding-bottom: 0.65rem;
@@ -1211,8 +1319,8 @@ table.wide {
   .tx tbody tr {
     grid-template-rows: auto 1fr;
     grid-template-areas:
-      "date title   status amount"
-      "date details status amount";
+      "date title   cat acct status amount"
+      "date details cat acct status amount";
   }
 
   .tx thead th {
@@ -1238,6 +1346,10 @@ table.wide {
     align-self: start;
     margin-top: 0;
     font-size: 0.875rem;
+  }
+
+  .tx .tx-acct {
+    text-align: left;
   }
 
   .tx tbody .tx-status {
@@ -1638,6 +1750,11 @@ table.wide {
 
 .card-details {
   margin: 0.25rem 0;
+}
+
+/* A table that is wider than its card scrolls in it. */
+.table-scroll {
+  overflow-x: auto;
 }
 
 .card-details table {

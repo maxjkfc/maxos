@@ -1,8 +1,10 @@
 package web
 
 import (
+	"cmp"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -19,12 +21,9 @@ import (
 // the cost of a page does not grow with the month.
 const pageSize = 100
 
-// transactionsView is the list of the transactions of one month.
+// transactionsView is the list of the transactions of a period.
 type transactionsView struct {
-	Month   string
-	Prev    string
-	Next    string
-	Current string
+	Nav     periodNav
 	Filters filterView
 	Rows    []txRow
 	// Page is the number of this page, from 1; PrevPage and NextPage are the links
@@ -37,13 +36,14 @@ type transactionsView struct {
 }
 
 // filterView is the form that narrows the list: a choice for each filter, with the
-// month it keeps.
+// period it keeps.
 type filterView struct {
-	Month    string
-	Accounts []choice
-	Statuses []choice
-	Kinds    []choice
-	Reset    string
+	Period     []param
+	Accounts   []choice
+	Categories []choice
+	Statuses   []choice
+	Kinds      []choice
+	Reset      string
 	// WithoutPeriods is whether the list leaves the periods of instalment plans out,
 	// which the form keeps, and WithPeriods is the link to the same list with them.
 	WithoutPeriods bool
@@ -62,17 +62,24 @@ type choice struct {
 type txRow struct {
 	Href string
 	Date string
+	// Time is when on the day it happened, as the clock of the user read it, and empty when
+	// that is not known.
+	Time string
 	// Posted is the posting date, when it tells something: the transaction has one
 	// and it is not the day it happened.
 	Posted string
 	// Title is what the row is called: the description, or what a transaction that
 	// was given none is of (see rowTitle).
 	Title string
-	// Details are what the row says under its title, each once and only when there
-	// is something to say, in this order: the shop, the categories, the kind, where
-	// it is in an instalment plan, the accounts. What the title already is, is left
-	// out.
-	Details   []detail
+	// Details are what the row says under its title, only when there is something to
+	// say: the shop, the kind when the categories do not say it, and where it is in an
+	// instalment plan. What the title already is, is left out.
+	Details []string
+	// Categories are what it was spent on or earned from, each after the one it is under; a
+	// transaction that has none has its kind there.
+	Categories []string
+	Accounts   []string
+
 	Status    string
 	StatusKey string
 	Class     string
@@ -80,11 +87,6 @@ type txRow struct {
 	Area      string
 	Project   string
 }
-
-// detail is one thing a row says under its title: a name, or the names of what the
-// transaction is of or to (its categories, its accounts), between which a line may
-// break but not inside one.
-type detail []string
 
 // movement is what a transaction moved on one account, or in one party's dealing,
 // or in the principal of an instalment plan that is not yet due.
@@ -98,19 +100,24 @@ type movement struct {
 	Amount   amountView
 }
 
-// transactions lists the transactions of a month, with the filters of the query. It
+// transactions lists the transactions of a period, with the filters of the query. It
 // asks for one page, and reads the lists that name the rows once.
 func (h *handlers) transactions(r *http.Request) (webserver.Page, error) {
 	ctx := r.Context()
-	q, err := queryOf(r, "month", "account", "status", "kind", "periods", "page")
+	q, err := queryOf(r, append([]string{"account", "category", "status", "kind", "periods", "page"}, periodParams...)...)
 	if err != nil {
 		return webserver.Page{}, err
 	}
-	month, err := monthParam(q, h.today())
+	today := h.today()
+	p, err := periodParam(q, today)
 	if err != nil {
 		return webserver.Page{}, err
 	}
 	account, withoutAccount, err := accountParam(q)
+	if err != nil {
+		return webserver.Page{}, err
+	}
+	category, err := idParam(q, "category")
 	if err != nil {
 		return webserver.Page{}, err
 	}
@@ -122,14 +129,16 @@ func (h *handlers) transactions(r *http.Request) (webserver.Page, error) {
 	if err != nil {
 		return webserver.Page{}, err
 	}
-	f := listFilter{Month: month, Account: account, WithoutAccount: withoutAccount, WithoutPeriods: withoutPeriods, Status: q.Get("status"), Kind: q.Get("kind")}
-
-	to := model.LastDayOf(month)
+	f := listFilter{
+		Period: p, Account: account, WithoutAccount: withoutAccount, Category: category,
+		WithoutPeriods: withoutPeriods, Status: q.Get("status"), Kind: q.Get("kind"),
+	}
 	out, err := h.p.ListTransactions.ListTransactions(ctx, usecase.ListTransactionsInput{
 		Status:             f.Status,
 		Kind:               f.Kind,
-		From:               &month,
-		To:                 &to,
+		From:               &p.Days.From,
+		To:                 &p.Days.To,
+		CategoryID:         category,
 		AccountID:          account,
 		WithoutAccount:     withoutAccount,
 		ExcludePlanPeriods: withoutPeriods,
@@ -145,30 +154,29 @@ func (h *handlers) transactions(r *http.Request) (webserver.Page, error) {
 	}
 
 	v := transactionsView{
-		Month:    webserver.FormatMonth(month),
-		Prev:     f.link(month.AddDate(0, -1, 0), 1),
-		Next:     f.link(month.AddDate(0, 1, 0), 1),
-		Current:  f.link(model.MonthOf(h.today()), 1),
+		Nav:      p.nav(transactionsHref, f.others(), today),
 		Filters:  f.form(names),
 		Page:     page,
-		Filtered: f.Account != nil || f.WithoutAccount || f.WithoutPeriods || f.Status != "" || f.Kind != "",
+		Filtered: f.Account != nil || f.WithoutAccount || f.Category != nil || f.WithoutPeriods || f.Status != "" || f.Kind != "",
 	}
 	if page > 1 {
-		v.PrevPage = f.link(month, page-1)
+		v.PrevPage = f.link(page - 1)
 	}
 	if out.HasMore {
-		v.NextPage = f.link(month, page+1)
+		v.NextPage = f.link(page + 1)
 	}
 	for _, t := range out.Transactions {
-		v.Rows = append(v.Rows, buildRow(names, t))
+		v.Rows = append(v.Rows, buildRow(names, t, h.location()))
 	}
 	return webserver.Page{Name: "transactions", Title: "交易", Nav: navTransactions, Data: v}, nil
 }
 
-// listFilter is what narrows the list of a month.
+// listFilter is what narrows the list.
 type listFilter struct {
-	Month   time.Time
+	Period  period
 	Account *uuid.UUID
+	// Category lists the transactions of the category and of those under it.
+	Category *uuid.UUID
 	// WithoutAccount lists the transactions that are of no account, which an account
 	// cannot be chosen for.
 	WithoutAccount bool
@@ -192,36 +200,44 @@ func accountParam(q url.Values) (account *uuid.UUID, without bool, err error) {
 	return account, false, err
 }
 
-// link is the page of the list of a month, and of a page of it, with the filters
-// kept.
-func (f listFilter) link(month time.Time, page int) string {
-	q := url.Values{"month": {webserver.FormatMonth(month)}, "status": {f.Status}, "kind": {f.Kind}}
+// others are the parameters of the filters, which the links to other periods keep.
+func (f listFilter) others() url.Values {
+	q := url.Values{"status": {f.Status}, "kind": {f.Kind}}
 	switch {
 	case f.Account != nil:
 		q.Set("account", f.Account.String())
 	case f.WithoutAccount:
 		q.Set("account", noAccount)
 	}
+	if f.Category != nil {
+		q.Set("category", f.Category.String())
+	}
 	if f.WithoutPeriods {
 		q.Set("periods", noPeriods)
 	}
+	return q
+}
+
+// link is a page of the list, with the filters kept.
+func (f listFilter) link(page int) string {
+	q := f.others()
 	if page > 1 {
 		q.Set("page", strconv.Itoa(page))
 	}
-	return link("/app/transactions", q)
+	return f.Period.link(transactionsHref, q)
 }
 
 // form is the form of the filters, with the choices that are set marked.
 func (f listFilter) form(r *refs) filterView {
 	v := filterView{
-		Month:          webserver.FormatMonth(f.Month),
-		Reset:          link("/app/transactions", url.Values{"month": {webserver.FormatMonth(f.Month)}}),
+		Period:         params(f.Period.values()),
+		Reset:          f.Period.link(transactionsHref, nil),
 		WithoutPeriods: f.WithoutPeriods,
 	}
 	if f.WithoutPeriods {
 		withPeriods := f
 		withPeriods.WithoutPeriods = false
-		v.WithPeriods = withPeriods.link(f.Month, 1)
+		v.WithPeriods = withPeriods.link(1)
 	}
 	v.Accounts = append(v.Accounts,
 		choice{Value: "", Label: "全部帳戶", Selected: f.Account == nil && !f.WithoutAccount},
@@ -234,6 +250,18 @@ func (f listFilter) form(r *refs) filterView {
 		}
 		v.Accounts = append(v.Accounts, choice{Value: a.ID.String(), Label: label, Selected: f.Account != nil && *f.Account == a.ID})
 	}
+	for _, c := range r.categories {
+		label := r.categoryPath(c.ID)
+		if c.ArchivedAt != nil {
+			label += "（已封存）"
+		}
+		v.Categories = append(v.Categories, choice{Value: c.ID.String(), Label: label, Selected: f.Category != nil && *f.Category == c.ID})
+	}
+	// By the label a subcategory comes after the one it is under.
+	slices.SortFunc(v.Categories, func(a, b choice) int {
+		return cmp.Or(strings.Compare(a.Label, b.Label), strings.Compare(a.Value, b.Value))
+	})
+	v.Categories = slices.Insert(v.Categories, 0, choice{Value: "", Label: "全部類別", Selected: f.Category == nil})
 	v.Statuses = choices(statusOptions, "全部狀態", f.Status)
 	v.Kinds = choices(kindOptions, "全部種類", f.Kind)
 	return v
@@ -248,10 +276,9 @@ func choices(options []option, all, selected string) []choice {
 }
 
 // buildRow lays a transaction out as a row of a list.
-func buildRow(r *refs, t usecase.Transaction) txRow {
+func buildRow(r *refs, t usecase.Transaction, loc *time.Location) txRow {
 	kind := kindLabel(t.Kind)
-	categories := categoryNames(r, t)
-	title := rowTitle(t, joinNames(categories), kind)
+	title := rowTitle(t, joinNames(categoryNames(r, t)), kind)
 	row := txRow{
 		Href:      transactionLink(t.ID),
 		Date:      webserver.FormatDate(t.OccurredOn),
@@ -262,19 +289,32 @@ func buildRow(r *refs, t usecase.Transaction) txRow {
 		Movements: movementsOf(r, t),
 		Area:      r.optionalName(t.AreaID),
 		Project:   r.optionalName(t.ProjectID),
+		Accounts:  accountNames(r, t),
+	}
+	if t.OccurredAt != nil {
+		row.Time = webserver.FormatTime(*t.OccurredAt, loc)
 	}
 	if t.PostedOn != nil {
 		if posted := webserver.FormatDate(*t.PostedOn); posted != row.Date {
 			row.Posted = posted
 		}
 	}
-	details := []detail{{strings.TrimSpace(t.Merchant)}, categories, {kind}}
-	if t.PlanSeq != nil {
-		details = append(details, detail{planLabel(*t.PlanSeq)})
+	for _, id := range categoryIDs(t) {
+		row.Categories = append(row.Categories, r.categoryPath(id))
 	}
-	details = append(details, accountNames(r, t))
+	details := []string{strings.TrimSpace(t.Merchant)}
+	switch {
+	case len(row.Categories) == 0:
+		row.Categories = []string{kind}
+	case t.Kind != string(model.KindExpense) && t.Kind != string(model.KindIncome):
+		// The fee of a transfer has a category, which does not say that it is a transfer.
+		details = append(details, kind)
+	}
+	if t.PlanSeq != nil {
+		details = append(details, planLabel(*t.PlanSeq))
+	}
 	for _, d := range details {
-		if text := joinNames(d); text != "" && text != title {
+		if d != "" && d != title {
 			row.Details = append(row.Details, d)
 		}
 	}
@@ -317,17 +357,23 @@ func planLabel(seq int) string {
 	return "分期第 " + strconv.Itoa(seq) + " 期"
 }
 
-// categoryNames are the categories of the expense and income postings of a
+// categoryIDs are the categories of the expense and income postings of a
 // transaction, each once, in the order of the postings.
+func categoryIDs(t usecase.Transaction) []uuid.UUID {
+	var ids []uuid.UUID
+	for _, p := range t.Postings {
+		if p.CategoryID != nil && !slices.Contains(ids, *p.CategoryID) {
+			ids = append(ids, *p.CategoryID)
+		}
+	}
+	return ids
+}
+
+// categoryNames are the names of categoryIDs.
 func categoryNames(r *refs, t usecase.Transaction) []string {
 	var names []string
-	seen := make(map[uuid.UUID]bool)
-	for _, p := range t.Postings {
-		if p.CategoryID == nil || seen[*p.CategoryID] {
-			continue
-		}
-		seen[*p.CategoryID] = true
-		names = append(names, r.categoryName(*p.CategoryID))
+	for _, id := range categoryIDs(t) {
+		names = append(names, r.categoryName(id))
 	}
 	return names
 }

@@ -61,6 +61,11 @@ func FormatMoment(moment time.Time, loc *time.Location) string {
 	return moment.In(loc).Format("2006-01-02 15:04")
 }
 
+// FormatTime formats the time of a moment, as the clock of loc read it: 18:30.
+func FormatTime(moment time.Time, loc *time.Location) string {
+	return moment.In(loc).Format("15:04")
+}
+
 // groupThousands puts a comma between the thousands of the whole part of a number
 // written as digits, with a decimal point or without one.
 func groupThousands(number string) string {

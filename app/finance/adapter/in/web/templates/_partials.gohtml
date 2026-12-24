@@ -18,3 +18,49 @@
 
 {{/* The codes of what has no price, in a row. */}}
 {{define "missing"}}{{range $i, $code := .}}{{if $i}}、{{end}}{{$code}}{{end}}{{end}}
+
+{{/* The links between periods, and the form of a range of days; the data is a periodNav. */}}
+{{define "periodnav"}}<div class="period">
+<nav class="spans" aria-label="切換日、週、月、年">{{range .Spans}}<a href="{{.Href}}"{{if .Selected}} aria-current="true"{{end}}>{{.Label}}</a>{{end}}</nav>
+<form class="range" method="get" action="{{.Action}}">
+<input type="hidden" name="view" value="range">
+{{range .Others}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">
+{{end}}<label><span class="sr-only">開始日期</span><input type="date" name="from" value="{{.From}}" required></label>
+<span aria-hidden="true">到</span>
+<label><span class="sr-only">結束日期</span><input type="date" name="to" value="{{.To}}" required></label>
+<button type="submit">查看區間</button>
+</form>
+</div>
+<nav class="month-nav period-nav" aria-label="切換期間">
+<a class="button" href="{{.Prev}}" rel="prev">← {{.PrevLabel}}</a>
+<strong>{{.Title}}</strong>
+<a class="button" href="{{.Next}}" rel="next">{{.NextLabel}} →</a>
+{{if .Current}}<a href="{{.Current}}">{{.CurrentLabel}}</a>{{end}}
+</nav>{{end}}
+
+{{/* The rows of a list of transactions, newest first; the data has Rows and Nav. */}}
+{{define "tx-table"}}<div class="table-wrap tx-wrap">
+<table class="tx" role="table">
+<caption class="sr-only">{{.Nav.Title}} 的交易，新的在前</caption>
+<thead role="rowgroup"><tr role="row">
+<th scope="col" role="columnheader" class="tx-date">時間</th>
+<th scope="col" role="columnheader" class="tx-main">內容</th>
+<th scope="col" role="columnheader" class="tx-sub">細節</th>
+<th scope="col" role="columnheader" class="tx-cat">類別</th>
+<th scope="col" role="columnheader" class="tx-acct">帳戶</th>
+<th scope="col" role="columnheader" class="tx-status">狀態</th>
+<th scope="col" role="columnheader" class="tx-amount">金額</th>
+</tr></thead>
+<tbody role="rowgroup">
+{{range .Rows}}{{$many := gt (len .Movements) 1}}<tr role="row" class="{{.Class}}">
+<td role="cell" class="tx-date"><span class="tx-day">{{.Date}}</span>{{if .Time}} <span class="tx-time">{{.Time}}</span>{{end}}{{if .Posted}}<span class="tx-posted">入帳日 {{.Posted}}</span>{{end}}</td>
+<th scope="row" role="rowheader" class="tx-main"><span class="tx-title"><a href="{{.Href}}" title="{{.Title}}">{{.Title}}</a></span></th>
+<td role="cell" class="tx-sub">{{range $i, $d := .Details}}{{if $i}} · {{end}}<span>{{$d}}</span>{{end}}{{if .Area}} <span class="chip"><span class="sr-only">領域：</span>{{.Area}}</span>{{end}}{{if .Project}} <span class="chip">專案：<wbr>{{.Project}}</span>{{end}}</td>
+<td role="cell" class="tx-cat">{{range $i, $n := .Categories}}{{if $i}}、<wbr>{{end}}{{$n}}{{end}}</td>
+<td role="cell" class="tx-acct">{{range $i, $n := .Accounts}}{{if $i}}、<wbr>{{end}}{{$n}}{{end}}</td>
+<td role="cell" class="tx-status"><span class="pill pill-{{.StatusKey}}">{{.Status}}</span></td>
+<td role="cell" class="tx-amount">{{range .Movements}}<span class="tx-move">{{if or $many .Indirect}}<span class="where">{{.Where}}</span>{{end}}{{template "amount" .Amount}}</span>{{end}}</td>
+</tr>
+{{end}}</tbody>
+</table>
+</div>{{end}}

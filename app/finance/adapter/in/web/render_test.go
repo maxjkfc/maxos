@@ -55,6 +55,7 @@ func TestTheTransactionsOfAMonth(t *testing.T) {
 	f := newFake()
 	expense := lunchTransaction(1, date(2026, time.November, 14), cash, "120")
 	expense.Merchant = "巷口麵店"
+	expense.OccurredAt = new(time.Date(2026, time.November, 14, 4, 5, 0, 0, time.UTC)) // 12:05 for the user
 	expense.AreaID, expense.ProjectID = &home, &trip
 	draft := transaction(seqID(2), "income", "draft", date(2026, time.November, 13),
 		accountPosting(1, checking, twd, "50000"), usecase.Posting{Seq: 2, Book: "income", CategoryID: &salary, InstrumentID: twd, Quantity: dec("-50000")})
@@ -94,13 +95,14 @@ func TestTheTransactionsOfAMonth(t *testing.T) {
 	})
 	t.Run("a row says what it is called, what it is of, its status and its amount, each in a cell", func(t *testing.T) {
 		row := rowOf(page, expense)
-		wantCell(t, row, "tx-date", "2026-11-14")
+		wantCell(t, row, "tx-date", "2026-11-14 12:05")
 		// The header of the row is what it is called and nothing else: a screen reader reads it
 		// before every cell of the row, and what the row is of is a cell of its own.
 		wantCell(t, row, "tx-main", "午餐 1")
-		// The shop, the category, the kind and the account, in this order, then the area and the
-		// project.
-		wantCell(t, row, "tx-sub", "巷口麵店 · 午餐 · 支出 · 現金 領域： 家庭 專案：日本旅行")
+		// The shop, then the area and the project.
+		wantCell(t, row, "tx-sub", "巷口麵店 領域： 家庭 專案：日本旅行")
+		wantCell(t, row, "tx-cat", "飲食 › 午餐")
+		wantCell(t, row, "tx-acct", "現金")
 		wantCell(t, row, "tx-status", "已確認")
 		wantIn(t, row, amount("−120.00", "TWD"))
 	})
@@ -115,14 +117,15 @@ func TestTheTransactionsOfAMonth(t *testing.T) {
 		wantCell(t, rowOf(page, posted), "tx-date", "2026-11-05 入帳日 2026-11-07")
 		// Neither a transaction with no posting date, nor one posted on the day it happened, has
 		// anything to say about it.
-		wantCell(t, rowOf(page, expense), "tx-date", "2026-11-14")
+		wantCell(t, rowOf(page, expense), "tx-date", "2026-11-14 12:05")
 		wantCell(t, rowOf(page, postedOnTheDay), "tx-date", "2026-11-09")
 	})
 	t.Run("a draft is a row of its own look, and says it is a draft", func(t *testing.T) {
 		wantIn(t, page, `<tr role="row" class="draft">`)
 		row := rowOf(page, draft)
 		wantCell(t, row, "tx-main", "十一月薪水")
-		wantCell(t, row, "tx-sub", "薪水 · 收入 · 活期戶頭")
+		wantCell(t, row, "tx-cat", "薪水")
+		wantCell(t, row, "tx-acct", "活期戶頭")
 		wantCell(t, row, "tx-status", "草稿")
 		wantIn(t, row, amount("+50,000.00", "TWD"))
 	})
@@ -134,9 +137,10 @@ func TestTheTransactionsOfAMonth(t *testing.T) {
 		row := rowOf(page, voided)
 		wantLabels(t, row, "活期戶頭", "現金")
 		wantIn(t, row, amount("−1,000.00", "TWD"), amount("+1,000.00", "TWD"))
-		// With nothing else to call it by it is called by its kind, which is not said again.
+		// With nothing else to call it by it is called by its kind.
 		wantCell(t, row, "tx-main", "轉帳")
-		wantCell(t, row, "tx-sub", "活期戶頭、現金")
+		wantCell(t, row, "tx-cat", "轉帳")
+		wantCell(t, row, "tx-acct", "活期戶頭、現金")
 	})
 	t.Run("a foreign amount is in its own instrument", func(t *testing.T) {
 		wantIn(t, rowOf(page, foreign), amount("−100.00", "USD"))
@@ -144,7 +148,9 @@ func TestTheTransactionsOfAMonth(t *testing.T) {
 	t.Run("a period of an instalment plan says which", func(t *testing.T) {
 		row := rowOf(page, plan)
 		wantCell(t, row, "tx-main", "利息")
-		wantCell(t, row, "tx-sub", "分期 · 分期第 2 期 · 信用卡")
+		wantCell(t, row, "tx-sub", "分期 · 分期第 2 期")
+		wantCell(t, row, "tx-cat", "利息")
+		wantCell(t, row, "tx-acct", "信用卡")
 	})
 	t.Run("the months around it, and the next page", func(t *testing.T) {
 		wantIn(t, page,

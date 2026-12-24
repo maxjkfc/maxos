@@ -507,6 +507,9 @@ type ListTransactionsInput struct {
 	// paid out to them or received from them, a share of an expense that they
 	// owe me, or an expense that they paid.
 	PartyID *uuid.UUID
+	// CategoryID lists the transactions that have an expense or an income of that category,
+	// or of a subcategory of it.
+	CategoryID *uuid.UUID
 	// PlanID lists the transactions of that instalment plan: its origin, which has
 	// the id of the plan, and its periods. They are ordinary transactions to the
 	// list, each on its own day, whatever Status says.
@@ -532,7 +535,8 @@ type ListTransactionsInput struct {
 }
 
 // ListTransactionsOutput is a page of transactions, newest first: by the day
-// they happened on, and for the same day the latest made first.
+// they happened on, for the same day by the time, those without one last, and then the
+// latest made first.
 type ListTransactionsOutput struct {
 	Transactions []Transaction
 	// HasMore is true when more transactions follow this page: ask again with

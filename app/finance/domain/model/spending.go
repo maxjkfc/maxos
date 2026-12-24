@@ -181,11 +181,13 @@ type TopLevelSpending struct {
 // none of its subcategories, is not in the result. The categories are the largest
 // Total first and, for the same Total, by category id.
 func TopLevelSpendingOfMonth(month time.Time, rows []SpendingRow) ([]TopLevelSpending, decimal.Decimal) {
+	return TopLevelSpendingOf(slices.DeleteFunc(slices.Clone(rows), func(row SpendingRow) bool { return !sameMonth(month, row.Month) }))
+}
+
+// TopLevelSpendingOf is TopLevelSpendingOfMonth of all the rows, whatever month they are of.
+func TopLevelSpendingOf(rows []SpendingRow) ([]TopLevelSpending, decimal.Decimal) {
 	byCategory := make(map[uuid.UUID]Spending)
 	for _, row := range rows {
-		if !sameMonth(month, row.Month) {
-			continue
-		}
 		s, seen := byCategory[row.CategoryID]
 		if !seen {
 			s = Spending{CategoryID: row.CategoryID, ParentID: row.ParentID}
