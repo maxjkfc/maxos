@@ -161,6 +161,7 @@ func FinanceModule() fx.Option {
 			fx.Annotate(financepg.NewBudgetRepo, fx.As(new(financerepo.BudgetRepo))),
 			fx.Annotate(financepg.NewRecurringRepo, fx.As(new(financerepo.RecurringRepo))),
 			fx.Annotate(financepg.NewCostBasisRepo, fx.As(new(financerepo.CostBasisRepo))),
+			fx.Annotate(financepg.NewPriceRepo, fx.As(new(financerate.Store))),
 			fx.Annotate(postgres.NewDB, fx.As(new(financetx.Transactor))),
 		),
 		financeinstrument.Module(),
@@ -248,14 +249,16 @@ func newBookkeepingRegistrar(p bookkeepingPorts) mcpserver.Registrar {
 
 // RateModule provides the exchange rates and the prices, which come over the internet:
 // those of the central bank of Taiwan, those of Binance for crypto, and those of Yahoo for stocks. The prices are kept
-// in memory for a while. A test supplies sources of its own instead.
+// in memory for a while, and in the database, which answers when a source fails: so it needs FinanceModule. A test
+// supplies sources of its own instead.
 func RateModule() fx.Option {
 	bank := financerateout.NewFrankfurter(financerateout.FrankfurterURL)
 	return fx.Provide(
 		func() financerate.Source { return bank },
-		func(clk financeclock.Clock, logger *slog.Logger) financerate.History {
+		func(clk financeclock.Clock, store financerate.Store, logger *slog.Logger) financerate.History {
 			rates := financerateout.NewShared(bank, clk.Now, logger)
-			return financerateout.NewCached(financerateout.NewMarket(rates, financerateout.BinanceURL, financerateout.NewYahoo(financerateout.YahooURL)), clk.Now, logger)
+			market := financerateout.NewMarket(rates, financerateout.BinanceURL, financerateout.NewYahoo(financerateout.YahooURL))
+			return financerateout.NewCached(financerateout.NewKept(market, store, logger), clk.Now, logger)
 		},
 	)
 }
