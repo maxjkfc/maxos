@@ -393,3 +393,13 @@ func TestWhatCountsAtACostThatIsNotItsValueIsNotSetBesideTheMarket(t *testing.T)
 		t.Errorf("of costs that were all set: %s; %s", returned(out.Return), benchmarked(out))
 	}
 }
+
+func TestWhatAReconciliationFoundOfNothingIsWorthThePriceOfItsDay(t *testing.T) {
+	// Ten shares that were not recorded, found when the market was at 40: they count at the 100
+	// that each was worth, which would have bought 25 units of it.
+	p := &portfolio{prices: withMarket{t, marketDays}}
+	p.found("2026-08-03", stock, "10")
+	if got, want := benchmarked(p.read(t)), "0050 of 11-13: 1000 (0 false 2026-08-03) against 2000 (100 false 2026-08-03) leads by -1000 without []"; got != want {
+		t.Errorf("%s, want %s", got, want)
+	}
+}

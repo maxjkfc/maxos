@@ -20,6 +20,9 @@ type Payment struct {
 	// record right, and what it found or missed counts at a cost. One that undoes another, as
 	// when a transfer between two accounts was missed and each is put right, takes it away.
 	corrected bool
+	// atCost tells, of such a payment, that it counts at what the rest had cost or at what was
+	// lost before, and not at the price of its day.
+	atCost bool
 }
 
 // Return is what the money that was put into an investment has earned.

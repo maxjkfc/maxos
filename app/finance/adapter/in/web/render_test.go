@@ -1267,13 +1267,13 @@ func TestTheInvestments(t *testing.T) {
 	b.Lead, b.Market.Percent, b.Without, b.PriceOn = dec("12.5"), dec("-3"), []string{"2330", "00631L"}, date(2026, time.November, 19)
 	hero = between(s.page("/app/investments"), `id="hero-title"`, "</section>")
 	wantIn(t, hero, "和大盤對照（不含 2330、00631L）：", `<span class="amt neg">−3.0%</span>`, "你多 "+`<span class="amt">12.50`,
-		"訂正過成本或對帳修正過數量的標的不在對照裡", "來源這次沒有回答，0050 用的是 2026-11-19 的價格。")
+		"已經持有時對帳又補了、扣了數量的標的不在對照裡", "來源這次沒有回答，0050 用的是 2026-11-19 的價格。")
 	// Why there is none.
 	f.invested.Benchmark = nil
 	for gap, want := range map[usecase.BenchmarkGap]string{
 		usecase.BenchmarkNoPrices:          "查不到 0050 的價格，這次沒有和大盤對照。",
 		usecase.BenchmarkShort:             "同樣的錢放在 0050 不夠拿",
-		usecase.BenchmarkNothingComparable: "持有的標的都訂正過成本或對帳修正過數量",
+		usecase.BenchmarkNothingComparable: "持有的標的都訂正過成本，或已經持有時對帳又補了、扣了數量",
 	} {
 		f.invested.NoBenchmark = gap
 		hero = between(s.page("/app/investments"), `id="hero-title"`, "</section>")

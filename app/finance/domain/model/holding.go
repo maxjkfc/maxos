@@ -65,11 +65,11 @@ type Holding struct {
 }
 
 // PaidAtValue reports whether each of the payments is money that moved, or what was first
-// recorded at the price of its day: none is a cost that the owner set for a later day, and
-// none what a reconciliation or a change of shares counts at a cost. Only such payments say
+// recorded or found at the price of its day: none is a cost that the owner set for a later
+// day, and none what a reconciliation or a change of shares counts at what the rest had cost. Only such payments say
 // what the same money would have bought of anything else on their days.
 func (h Holding) PaidAtValue() bool {
-	return h.ReturnFrom == nil && !slices.ContainsFunc(h.Payments, func(p Payment) bool { return p.corrected })
+	return h.ReturnFrom == nil && !slices.ContainsFunc(h.Payments, func(p Payment) bool { return p.atCost })
 }
 
 // CostBasis is what one unit had cost on average at the end of a day, in the base currency, as
@@ -265,9 +265,13 @@ func HoldingsOf(postings []InvestmentPosting, bases []CostBasis, v Valuer) []Hol
 			bases = bases[1:]
 		}
 	}
+	// valued is whether a correction counted all of what it found at the price of its day,
+	// because none was held: it is set by apply, for each move.
+	valued := false
 	// apply does to the holding what the move says, and reports whether what it paid is known.
 	apply := func(h *Holding, m move) bool {
 		size := m.Quantity.Abs()
+		whole := size
 		if m.Kind == KindShareChange && h.changeShares(m.Quantity) {
 			return true
 		}
@@ -276,6 +280,7 @@ func HoldingsOf(postings []InvestmentPosting, bases []CostBasis, v Valuer) []Hol
 			// New shares of what is not there: something was not recorded, as when a
 			// reconciliation finds it.
 			m.paid, m.known = v.Value(m.InstrumentID, size, m.Day)
+			valued = true
 		case m.Book != BookAdjustment:
 		case m.Quantity.IsNegative():
 			taken := decimal.Min(size, decimal.Max(h.Quantity, decimal.Zero))
@@ -306,6 +311,7 @@ func HoldingsOf(postings []InvestmentPosting, bases []CostBasis, v Valuer) []Hol
 				return true
 			}
 			m.paid, m.known = v.Value(m.InstrumentID, size, m.Day)
+			valued = size.Equal(whole)
 		}
 		if m.Quantity.IsPositive() {
 			estimated := m.Book == BookOpening || m.Book == BookAdjustment || m.Kind == KindShareChange
@@ -337,6 +343,7 @@ func HoldingsOf(postings []InvestmentPosting, bases []CostBasis, v Valuer) []Hol
 		// What the cost grew by, less what was gained, is the money that went in: a sale takes
 		// its cost out and gains the rest of what it gave, so what it gave came out.
 		cost, realised := h.Cost, h.Realised
+		valued = false
 		known := apply(h, m)
 		paid := h.Cost.Sub(cost).Sub(h.Realised.Sub(realised))
 		corrected := m.Book == BookAdjustment || m.Kind == KindShareChange
@@ -344,7 +351,7 @@ func HoldingsOf(postings []InvestmentPosting, bases []CostBasis, v Valuer) []Hol
 			paid = h.undo(paid)
 		}
 		if !paid.IsZero() {
-			h.Payments = append(h.Payments, Payment{Day: m.Day, Amount: paid, corrected: corrected})
+			h.Payments = append(h.Payments, Payment{Day: m.Day, Amount: paid, corrected: corrected, atCost: corrected && !valued})
 		}
 		h.PaymentsUnknown = h.PaymentsUnknown || !known
 	}
