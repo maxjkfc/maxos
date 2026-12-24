@@ -133,23 +133,39 @@ type investmentsOutput struct {
 	Unrealised  string           `json:"unrealised_gain_twd,omitempty" jsonschema:"Of those whose cost and price are both known. Left out when there is none."`
 	Realised    string           `json:"realised_gain_twd"`
 	Dividends   string           `json:"dividends_twd" jsonschema:"All cash dividends so far, which are income and in neither of the gains."`
+	Return      *returnItem      `json:"return,omitempty" jsonschema:"Of all of them together, those that were sold too. Left out when that of any cannot be told."`
 	Incomplete  bool             `json:"incomplete" jsonschema:"True when something is not known, and is left out of the sums. Say so when you give them."`
 }
 
 type investmentItem struct {
-	Code        string `json:"code"`
-	Quantity    string `json:"quantity"`
-	AverageCost string `json:"average_cost_twd,omitempty"`
-	Cost        string `json:"cost_twd,omitempty" jsonschema:"Left out when a rate that it needs is missing."`
-	Estimated   bool   `json:"cost_estimated,omitempty" jsonschema:"True when some of it was held before the ledger began: its cost is the price of the day it was first recorded on, and not what was paid. It is true as well after a reverse split of more shares than are recorded: then reconcile_account puts the quantity right first, and set_average_cost does not help."`
-	CostSetOn   string `json:"cost_set_on,omitempty" jsonschema:"The last day that the owner gave the average cost for, with set_average_cost. The cost goes on from it. When it was given in another currency, the change of the rate until that day is in the cost, not in the gain."`
-	Price       string `json:"price_twd,omitempty"`
-	PriceOn     string `json:"price_of,omitempty"`
-	Value       string `json:"value_twd,omitempty"`
-	Unrealised  string `json:"unrealised_gain_twd,omitempty"`
-	Realised    string `json:"realised_gain_twd,omitempty"`
-	RealisedEst bool   `json:"realised_gain_estimated,omitempty" jsonschema:"True when something was sold while its cost was estimated."`
-	Dividends   string `json:"dividends_twd,omitempty" jsonschema:"The cash dividends it has paid, before fees. They are income, and in neither of the gains."`
+	Code        string      `json:"code"`
+	Quantity    string      `json:"quantity"`
+	AverageCost string      `json:"average_cost_twd,omitempty"`
+	Cost        string      `json:"cost_twd,omitempty" jsonschema:"Left out when a rate that it needs is missing."`
+	Estimated   bool        `json:"cost_estimated,omitempty" jsonschema:"True when some of it was held before the ledger began: its cost is the price of the day it was first recorded on, and not what was paid. It is true as well after a reverse split of more shares than are recorded: then reconcile_account puts the quantity right first, and set_average_cost does not help."`
+	CostSetOn   string      `json:"cost_set_on,omitempty" jsonschema:"The last day that the owner gave the average cost for, with set_average_cost. The cost goes on from it. When it was given in another currency, the change of the rate until that day is in the cost, not in the gain."`
+	Price       string      `json:"price_twd,omitempty"`
+	PriceOn     string      `json:"price_of,omitempty"`
+	Value       string      `json:"value_twd,omitempty"`
+	Unrealised  string      `json:"unrealised_gain_twd,omitempty"`
+	Realised    string      `json:"realised_gain_twd,omitempty"`
+	RealisedEst bool        `json:"realised_gain_estimated,omitempty" jsonschema:"True when something was sold while its cost was estimated."`
+	Dividends   string      `json:"dividends_twd,omitempty" jsonschema:"The cash dividends it has paid, before fees. They are income, and in neither of the gains."`
+	Return      *returnItem `json:"return,omitempty" jsonschema:"Left out when it cannot be told: a price is missing, or nothing was paid for it."`
+}
+
+// returnItem is what the money that was put in has earned.
+type returnItem struct {
+	Percent    string `json:"percent" jsonschema:"What the money that was put in has earned, weighted by how long it was in: of the purchases, the sales, the cash dividends and what is left at the price of today. Negative for a loss."`
+	Annualised bool   `json:"annualised" jsonschema:"True when percent is of a year. False when it is of the whole time since the day in since, which is less than a year: say so, and do not turn it into a rate of a year."`
+	Since      string `json:"since" jsonschema:"The day of the first payment that is in it, YYYY-MM-DD: the first purchase, or the day that the average cost was last set for with set_average_cost, when what was before is not in it."`
+}
+
+func toReturn(r *usecase.InvestmentReturn) *returnItem {
+	if r == nil {
+		return nil
+	}
+	return &returnItem{Percent: r.Percent.String(), Annualised: r.Annualised, Since: r.Since.Format(time.DateOnly)}
 }
 
 func addInvestmentsTool(s *sdk.Server, uc usecase.GetInvestments) {
@@ -166,6 +182,7 @@ func addInvestmentsTool(s *sdk.Server, uc usecase.GetInvestments) {
 		result := investmentsOutput{
 			Date: out.Day.Format(time.DateOnly), Investments: make([]investmentItem, len(out.Investments)),
 			Unrealised: optionalString(out.Unrealised), Realised: out.Realised.String(), Dividends: out.Dividends.String(), Incomplete: out.Incomplete,
+			Return: toReturn(out.Return),
 		}
 		for i, v := range out.Investments {
 			result.Investments[i] = toInvestment(v)
@@ -344,6 +361,7 @@ func toInvestment(v usecase.Investment) investmentItem {
 		Code: v.Code, Quantity: v.Quantity.String(), Cost: optionalString(v.Cost), Estimated: v.Estimated, CostSetOn: optionalDay(v.CostSetOn),
 		Price: optionalString(v.Price), PriceOn: optionalDay(v.PriceOn), Value: optionalString(v.Value),
 		Unrealised: optionalString(v.Unrealised), Realised: optionalString(v.Realised), RealisedEst: v.RealisedEstimated,
+		Return: toReturn(v.Return),
 	}
 	if !v.Dividends.IsZero() {
 		item.Dividends = v.Dividends.String()

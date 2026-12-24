@@ -53,20 +53,22 @@ func (s *Service) GetInvestments(ctx context.Context) (usecase.GetInvestmentsOut
 
 	dividends := make(map[uuid.UUID]decimal.Decimal, len(paid))
 	holdings := model.HoldingsOf(postings, bases, book)
-	for _, d := range paid {
-		dividends[d.InstrumentID] = d.Amount
+	for _, d := range paid { // the oldest come first
+		dividends[d.InstrumentID] = dividends[d.InstrumentID].Add(d.Amount)
 		out.Dividends = out.Dividends.Add(d.Amount)
 		day, held := since[d.InstrumentID]
 		if !held {
 			holdings = append(holdings, model.Holding{InstrumentID: d.InstrumentID})
 		}
-		if !held || d.First.Before(day) {
-			since[d.InstrumentID] = d.First
+		if !held || d.Day.Before(day) {
+			since[d.InstrumentID] = d.Day
 		}
 	}
 
 	var cost, value decimal.Decimal
 	known := false
+	var payments []model.Payment // of all of them, while the return of each can be told
+	returns := true
 	for _, h := range holdings {
 		i := usecase.Investment{InstrumentID: h.InstrumentID, Code: book.codes[h.InstrumentID], Quantity: h.Quantity, Estimated: h.Estimated, RealisedEstimated: h.RealisedEstimated, CostSetOn: h.CostSetOn, Dividends: dividends[h.InstrumentID], Since: since[h.InstrumentID]}
 		if !h.Unknown {
@@ -93,10 +95,31 @@ func (s *Service) GetInvestments(ctx context.Context) (usecase.GetInvestmentsOut
 		} else {
 			out.Incomplete = true
 		}
+		// What it paid in dividends came out of it, from the day that its payments begin.
+		paidFor := h.Payments
+		for _, d := range paid {
+			if d.InstrumentID == h.InstrumentID && (h.ReturnFrom == nil || d.Day.After(*h.ReturnFrom)) && len(h.Payments) > 0 && !d.Day.Before(h.Payments[0].Day) {
+				paidFor = append(paidFor[:len(paidFor):len(paidFor)], model.Payment{Day: d.Day, Amount: d.Amount.Neg()})
+			}
+		}
+		switch {
+		case h.PaymentsUnknown || i.Value == nil:
+			returns = false
+		case len(paidFor) > 0:
+			payments = append(payments, paidFor...)
+			if r, ok := model.ReturnOf(paidFor, *i.Value, today); ok {
+				i.Return = &usecase.InvestmentReturn{Percent: r.Percent, Annualised: r.Annualised, Since: r.Since}
+			}
+		}
 		out.Investments = append(out.Investments, i)
 	}
 	if known {
 		out.Cost, out.Value, out.Unrealised = &cost, &value, new(value.Sub(cost))
+	}
+	if returns && len(payments) > 0 {
+		if r, ok := model.ReturnOf(payments, value, today); ok {
+			out.Return = &usecase.InvestmentReturn{Percent: r.Percent, Annualised: r.Annualised, Since: r.Since}
+		}
 	}
 	slices.SortStableFunc(out.Investments, func(a, b usecase.Investment) int {
 		switch {

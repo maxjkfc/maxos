@@ -17,6 +17,7 @@ type investmentsView struct {
 	Rows []investmentRow
 	// Total has the sums of those that everything is known of.
 	Total      investmentFigures
+	Return     *returnView
 	Dividends  amountView
 	Incomplete bool
 	// Estimated is whether any of the rows is.
@@ -41,7 +42,33 @@ type investmentRow struct {
 	Estimated bool
 	// RealisedEstimated is of the realised gain, and Estimated of the cost.
 	RealisedEstimated bool
+	// Return is nil when it cannot be told.
+	Return *returnView
 	investmentFigures
+}
+
+// returnView is what the money that was put in has earned: the rate, with its sign, whether
+// it is below nothing, and what time it is of.
+type returnView struct {
+	Percent  string
+	Negative bool
+	// Note is "年化" for a rate of a year, and otherwise says that it is not one.
+	Note  string
+	Since string
+}
+
+func returnOf(r *usecase.InvestmentReturn) *returnView {
+	if r == nil {
+		return nil
+	}
+	v := &returnView{Percent: webserver.FormatAmount(r.Percent, 1) + "%", Negative: r.Percent.IsNegative(), Note: "未滿一年，未年化", Since: webserver.FormatDate(r.Since)}
+	if r.Percent.IsPositive() {
+		v.Percent = "+" + v.Percent
+	}
+	if r.Annualised {
+		v.Note = "年化"
+	}
+	return v
 }
 
 // investmentFigures are nil for what is not known. Rate is the unrealised gain over the cost.
@@ -90,6 +117,7 @@ func buildInvestments(r *refs, in usecase.GetInvestmentsOutput) investmentsView 
 	v := investmentsView{
 		Day: webserver.FormatDate(in.Day), Incomplete: in.Incomplete,
 		Total:     figures(in.Cost, in.Value, in.Unrealised, &in.Realised),
+		Return:    returnOf(in.Return),
 		Dividends: r.base(in.Dividends),
 	}
 	for _, i := range in.Investments {
@@ -97,6 +125,7 @@ func buildInvestments(r *refs, in usecase.GetInvestmentsOutput) investmentsView 
 		row := investmentRow{
 			Code: instrument.Code, Name: instrument.Name, Quantity: r.money(i.InstrumentID, i.Quantity), Held: !i.Quantity.IsZero(), Estimated: i.Estimated, RealisedEstimated: i.RealisedEstimated,
 			investmentFigures: figures(i.Cost, i.Value, i.Unrealised, i.Realised),
+			Return:            returnOf(i.Return),
 		}
 		if i.AverageCost != nil && (i.CostSetOn != nil || !i.AverageCost.IsZero()) {
 			row.AverageCost = webserver.FormatAmount(*i.AverageCost, pricePlaces(*i.AverageCost))

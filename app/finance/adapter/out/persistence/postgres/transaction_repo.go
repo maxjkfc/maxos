@@ -681,15 +681,15 @@ func (r *TransactionRepo) InvestmentPostings(ctx context.Context, day time.Time)
 	return postings, nil
 }
 
-// Dividends adds up what each instrument paid.
-func (r *TransactionRepo) Dividends(ctx context.Context, day time.Time) ([]model.Dividends, error) {
+// Dividends adds up what each instrument paid on each day.
+func (r *TransactionRepo) Dividends(ctx context.Context, day time.Time) ([]model.Dividend, error) {
 	rows, err := r.q.ListDividends(ctx, day)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]model.Dividends, len(rows))
+	out := make([]model.Dividend, len(rows))
 	for i, row := range rows {
-		out[i] = model.Dividends(row)
+		out[i] = model.Dividend(row)
 	}
 	return out, nil
 }
