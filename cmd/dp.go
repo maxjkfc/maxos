@@ -88,7 +88,11 @@ func newLocation(cfg config.Config) *time.Location {
 // newPool builds the pool and ties it to the app: the database is checked when
 // the app starts and the pool is closed when it stops.
 func newPool(lc fx.Lifecycle, cfg config.Config) (*pgxpool.Pool, error) {
-	pool, err := postgres.NewPool(context.Background(), cfg.DatabaseURL)
+	open := postgres.NewPool
+	if cfg.ReadOnly {
+		open = postgres.NewReadOnlyPool
+	}
+	pool, err := open(context.Background(), cfg.DatabaseURL)
 	if err != nil {
 		return nil, err
 	}

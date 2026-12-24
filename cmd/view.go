@@ -1,0 +1,132 @@
+package cmd
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"strconv"
+
+	"github.com/spf13/cobra"
+	"go.uber.org/fx"
+
+	"github.com/maxjkfc/maxos/pkg/config"
+	"github.com/maxjkfc/maxos/pkg/webserver"
+)
+
+// viewHost is the only address that view listens on: this machine. It is not a setting,
+// because the pages it serves ask nobody who they are.
+const viewHost = "127.0.0.1"
+
+func newViewCmd() *cobra.Command {
+	var port uint16
+	cmd := &cobra.Command{
+		Use:   "view",
+		Short: "Show the read-only pages on this machine only, with no sign-in",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			cfg, err := config.Load(false)
+			if err != nil {
+				return err
+			}
+			if port == 0 {
+				return errors.New("--port must be a port from 1 to 65535")
+			}
+			return runUntilStopped(ViewApp(cfg, port, cmd.OutOrStdout()))
+		},
+	}
+	cmd.Flags().Uint16Var(&port, "port", 8090, "port to listen on")
+	return cmd
+}
+
+// ViewApp is the app that view runs: the pages of the database of cfg on port of this
+// machine, which it says on out once it listens. A test runs it as well, with more
+// options, so that what it checks is what the command starts.
+func ViewApp(cfg config.Config, port uint16, out io.Writer, more ...fx.Option) *fx.App {
+	cfg.HTTPAddr = net.JoinHostPort(viewHost, strconv.Itoa(int(port)))
+	cfg.ReadOnly = true
+	return fx.New(
+		fx.Supply(cfg),
+		InfraModule(),
+		CatalogModule(),
+		FinanceModule(),
+		RateModule(),
+		WebModule(),
+		ViewModule(),
+		fx.Invoke(serveHTTP, func(lc fx.Lifecycle) { sayWhere(lc, out, cfg.HTTPAddr) }),
+		fx.Options(more...),
+	)
+}
+
+// sayWhere prints the address of the pages once the server listens.
+func sayWhere(lc fx.Lifecycle, out io.Writer, addr string) {
+	lc.Append(fx.StartHook(func(context.Context) error {
+		_, err := fmt.Fprintf(out, "\n  http://%s%s/\n\n  Ctrl-C to stop\n\n", addr, webserver.Prefix)
+		return err
+	}))
+}
+
+// ViewModule provides what view serves: the pages, and nothing that writes. It needs the
+// registry of the pages (WebModule).
+func ViewModule() fx.Option {
+	return fx.Provide(newViewHandler)
+}
+
+// newViewHandler is the pages for whoever sits at this machine. There is no token to
+// check, so what stands in front of them is onlyThisMachine. The MCP endpoint is not
+// here: its tools write.
+func newViewHandler(pages *webserver.Registry) (http.Handler, error) {
+	web, err := pages.Pages(func(*http.Request) (webserver.User, bool) {
+		return webserver.User{Name: "本機"}, true
+	}, onlyThisMachine)
+	if err != nil {
+		return nil, fmt.Errorf("build the pages: %w", err)
+	}
+	mux := http.NewServeMux()
+	mux.Handle(webserver.Prefix+"/", web)
+	mux.Handle(webserver.Prefix, web)
+	mux.Handle("GET /{$}", http.RedirectHandler(webserver.Prefix+"/", http.StatusFound))
+	return webserver.Secure(onlyThisMachine(mux)), nil
+}
+
+// onlyThisMachine refuses a request that did not come from this machine, or that was not
+// sent to it by name. The second is what a web site elsewhere can do through the browser
+// of the owner: point a name of its own at 127.0.0.1 and read the answer as its own page
+// (DNS rebinding). The browser then sends that name as the Host.
+//
+// A request that a proxy or a tunnel says it passes on is refused too. That is only a
+// help against a mistake: a proxy on this machine that says nothing and rewrites the Host
+// cannot be told from the browser of the owner, so none may be pointed at view.
+func onlyThisMachine(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !fromLoopback(r.RemoteAddr) || !namesThisMachine(r.Host) || passedOn(r.Header) {
+			http.Error(w, "forbidden: only from this machine", http.StatusForbidden)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func fromLoopback(remoteAddr string) bool {
+	host, _, err := net.SplitHostPort(remoteAddr)
+	return err == nil && net.ParseIP(host).IsLoopback()
+}
+
+// passedOn reports whether a proxy says it passes the request on for someone else.
+func passedOn(h http.Header) bool {
+	for _, name := range []string{"Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "Cf-Connecting-Ip"} {
+		if h.Get(name) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+func namesThisMachine(host string) bool {
+	if name, _, err := net.SplitHostPort(host); err == nil {
+		host = name
+	}
+	return host == viewHost || host == "localhost"
+}

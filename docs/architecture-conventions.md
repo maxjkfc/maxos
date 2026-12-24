@@ -19,6 +19,7 @@ cmd/                             Cobra 子指令與 FX 組裝
   root.go  serve.go  mcp_stdio.go  migrate.go  import.go
   dp.go                          所有 FX module 的組裝
   web.go                         網頁的 FX module（WebModule）
+  view.go                        `view`：只在本機看的唯讀網頁（ViewModule）
 app/
   <context>/
     domain/
@@ -105,7 +106,7 @@ adapter  →  usecase  →  domain
 | MCP | 官方 Go SDK，Streamable HTTP（stateless）與 stdio | |
 | 網頁 | `html/template` 伺服器端渲染；圖表是伺服器產生的 inline SVG（`pkg/svgchart`）；一份內嵌的樣式表 | 沒有 JavaScript、CDN 或任何外部請求；`Content-Security-Policy: default-src 'self'` |
 | 對外入口 | Cloudflare Tunnel，對應 MCP（`/mcp`）與唯讀網頁（`/app/`） | |
-| 認證 | Cloudflare Access（Managed OAuth、passkey）；origin 驗證 `Cf-Access-Jwt-Assertion` | 沒有關閉驗證的開關 |
+| 認證 | Cloudflare Access（Managed OAuth、passkey）；origin 驗證 `Cf-Access-Jwt-Assertion` | `serve` 沒有關閉驗證的開關；`view` 不用登入，只限本機、唯讀（`docs/design/web-readonly.md` 第 3 節） |
 
 ## 6. 資料庫慣例
 
