@@ -230,8 +230,9 @@ type bookkeepingPorts struct {
 	RecordCharge financeusecase.RecordCharge
 	SettleCharge financeusecase.SettleNamedCharge
 
-	Cost financeusecase.SetNamedCost
-	Goal financeusecase.SetGoal
+	Cost     financeusecase.SetNamedCost
+	Goal     financeusecase.SetGoal
+	CashFlow financeusecase.GetCashFlow
 
 	Clock financeclock.Clock
 }
@@ -245,7 +246,7 @@ func newBookkeepingRegistrar(p bookkeepingPorts) mcpserver.Registrar {
 		Trade: p.Trade, Shares: p.Shares, Instrument: p.Instrument, NetWorth: p.NetWorth, Investments: p.Investments, Review: p.Review, Now: p.Clock.Now,
 		Compare: p.Compare, PostingDates: p.PostingDates,
 		SetCharge: p.SetCharge, StopCharge: p.StopCharge, Charges: p.Charges, RecordCharge: p.RecordCharge, SettleCharge: p.SettleCharge,
-		Cost: p.Cost, Goal: p.Goal,
+		Cost: p.Cost, Goal: p.Goal, CashFlow: p.CashFlow,
 	})
 }
 

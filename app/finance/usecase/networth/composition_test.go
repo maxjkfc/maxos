@@ -26,6 +26,13 @@ type ledger struct {
 	repo.TransactionRepo
 	flows    []model.Flow
 	balances []model.Balance
+	// figures are those of the statement of a card that is open, and statements what was
+	// asked for.
+	figures    map[uuid.UUID][]model.StatementFigures
+	statements []model.StatementPeriod
+	// summaries are the plans, and plans those of them that may be read.
+	summaries []model.InstalmentPlanSummary
+	plans     map[uuid.UUID]model.InstalmentPlan
 }
 
 func (l *ledger) Flows(context.Context, time.Time) ([]model.Flow, error) { return l.flows, nil }
@@ -86,6 +93,7 @@ type book struct {
 	accounts    accountList
 	instruments instrumentList
 	goal        *oneGoal
+	charges     chargeList
 }
 
 // oneGoal is the goal that is set, or none.
@@ -122,7 +130,7 @@ func (b *book) owed(instrument uuid.UUID, quantity string) {
 
 func (b *book) read(t *testing.T, in usecase.GetNetWorthInput, prices priceList) usecase.GetNetWorthOutput {
 	t.Helper()
-	out, err := networth.New(&b.ledger, b.accounts, b.instruments, nil, b.goal, prices, clockAt(today)).GetNetWorth(context.Background(), in)
+	out, err := networth.New(&b.ledger, b.accounts, b.instruments, nil, b.goal, b.charges, prices, clockAt(today)).GetNetWorth(context.Background(), in)
 	if err != nil {
 		t.Fatal(err)
 	}

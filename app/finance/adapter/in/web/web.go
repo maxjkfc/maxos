@@ -52,6 +52,7 @@ type Ports struct {
 	GetSpendingComparison usecase.GetSpendingComparison
 	GetDraftSummary       usecase.GetDraftSummary
 	GetRecurringCharges   usecase.GetRecurringCharges
+	GetCashFlow           usecase.GetCashFlow
 	GetPeriodReport       usecase.GetPeriodReport
 
 	ListAccounts     usecase.ListAccounts
@@ -72,7 +73,7 @@ type handlers struct {
 
 // NewRegistrar returns the registrar that adds the pages of the finance context to
 // the site: the dashboard, the overview, the transactions, the drafts, the statements of cards, the
-// budgets, the spending, the recurring charges, the rewards, the net worth, the investments and the review of a month.
+// budgets, the spending, the recurring charges, the rewards, the net worth, the cash flow, the investments and the review of a month.
 func NewRegistrar(p Ports) webserver.Registrar {
 	h := &handlers{p: p}
 	return func(site *webserver.Site) {
@@ -82,6 +83,7 @@ func NewRegistrar(p Ports) webserver.Registrar {
 		site.Nav(webserver.NavItem{Order: 10, Key: navOverview, Label: "總覽", Href: "/app/"})
 		site.Nav(webserver.NavItem{Order: 12, Key: navReview, Label: "月回顧", Href: "/app/review"})
 		site.Nav(webserver.NavItem{Order: 15, Key: navNetWorth, Label: "淨資產", Href: "/app/networth"})
+		site.Nav(webserver.NavItem{Order: 16, Key: navCashFlow, Label: "現金流", Href: "/app/cashflow"})
 		site.Nav(webserver.NavItem{Order: 17, Key: navInvestments, Label: "投資", Href: "/app/investments"})
 		site.Nav(webserver.NavItem{Order: 20, Key: navTransactions, Label: "交易", Href: "/app/transactions"})
 		site.Nav(webserver.NavItem{Order: 30, Key: navDrafts, Label: "草稿", Href: "/app/drafts"})
@@ -103,6 +105,7 @@ func NewRegistrar(p Ports) webserver.Registrar {
 		site.Get("/app/recurring", h.recurring)
 		site.Get("/app/rewards", h.rewards)
 		site.Get("/app/networth", h.netWorth)
+		site.Get("/app/cashflow", h.cashFlow)
 		site.Get("/app/review", h.review)
 		site.Get("/app/investments", h.investments)
 	}
@@ -122,6 +125,7 @@ const (
 	navNetWorth     = "networth"
 	navRewards      = "rewards"
 	navRecurring    = "recurring"
+	navCashFlow     = "cashflow"
 )
 
 // today is the day it is for the user, as a date at midnight UTC.

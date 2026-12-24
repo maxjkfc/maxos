@@ -132,3 +132,14 @@ func NewStatementFigures(instrumentID uuid.UUID, previous, charges, credits deci
 		Closing:      previous.Sub(charges).Add(credits),
 	}
 }
+
+// Unpaid divides what the card owes at the end of the statement into two sizes: billed is
+// what it owed when the statement began and the credits of the statement have not paid off,
+// and since is the rest, which the statement charged. A credit pays off what was owed before
+// first, as a payment does; a refund is a credit like it, and cannot be told apart. A card
+// that owes nothing has neither.
+func (f StatementFigures) Unpaid() (billed, since decimal.Decimal) {
+	owed := decimal.Max(f.Closing.Neg(), decimal.Zero)
+	billed = decimal.Min(owed, decimal.Max(f.Previous.Add(f.Credits).Neg(), decimal.Zero))
+	return billed, owed.Sub(billed)
+}

@@ -58,8 +58,9 @@ type Ports struct {
 	RecordCharge usecase.RecordCharge
 	SettleCharge usecase.SettleNamedCharge
 
-	Cost usecase.SetNamedCost
-	Goal usecase.SetGoal
+	Cost     usecase.SetNamedCost
+	Goal     usecase.SetGoal
+	CashFlow usecase.GetCashFlow
 
 	// Now is the time in the timezone of the owner.
 	Now func() time.Time
@@ -91,6 +92,7 @@ func NewRegistrar(p Ports) mcpserver.Registrar {
 		addRecordShareChangeTool(s, caller, p.Shares)
 		addInstrumentTool(s, p.Instrument)
 		addNetWorthTool(s, p.NetWorth)
+		addCashFlowTool(s, p.CashFlow)
 		addInvestmentsTool(s, p.Investments)
 		addReviewTool(s, p.Review, p.Now)
 		addCompareStatementTool(s, p.Compare)

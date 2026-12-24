@@ -60,6 +60,7 @@ type financeWebPorts struct {
 	GetSpendingComparison usecase.GetSpendingComparison
 	GetDraftSummary       usecase.GetDraftSummary
 	GetRecurringCharges   usecase.GetRecurringCharges
+	GetCashFlow           usecase.GetCashFlow
 	GetPeriodReport       usecase.GetPeriodReport
 
 	ListAccounts     usecase.ListAccounts
@@ -96,6 +97,7 @@ func newFinanceWebRegistrar(p financeWebPorts) webserver.Registrar {
 		GetSpendingComparison: p.GetSpendingComparison,
 		GetDraftSummary:       p.GetDraftSummary,
 		GetRecurringCharges:   p.GetRecurringCharges,
+		GetCashFlow:           p.GetCashFlow,
 		GetPeriodReport:       p.GetPeriodReport,
 		ListAccounts:          p.ListAccounts,
 		ListInstitutions:      p.ListInstitutions,

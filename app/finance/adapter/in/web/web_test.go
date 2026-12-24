@@ -68,6 +68,7 @@ func TestTheRoutes(t *testing.T) {
 		"GET /app/budgets",
 		"GET /app/cards",
 		"GET /app/cards/{account}",
+		"GET /app/cashflow",
 		"GET /app/dashboard",
 		"GET /app/drafts",
 		"GET /app/investments",
@@ -338,6 +339,7 @@ func TestPagesIssueAFixedNumberOfCalls(t *testing.T) {
 		"the rewards":         "/app/rewards",
 		"the recurring":       "/app/recurring",
 		"the net worth":       "/app/networth",
+		"the cash flow":       "/app/cashflow",
 		"the review":          "/app/review",
 		"the investments":     "/app/investments",
 	}
@@ -375,6 +377,7 @@ func TestPagesIssueAFixedNumberOfCalls(t *testing.T) {
 			f.recurring.Charges = append(f.recurring.Charges, usecase.RecurringCharge{ID: seqID(9000 + i), AccountID: card, InstrumentID: twd, EveryMonths: 1})
 			f.recurring.Due = append(f.recurring.Due, usecase.DueCharge{ChargeID: seqID(9000 + i), DueOn: month})
 			f.accounts = append(f.accounts, usecase.Account{ID: seqID(2000 + i), Name: fmt.Sprintf("帳戶 %d", i), Kind: "bank"})
+			f.cashFlow.Payments = append(f.cashFlow.Payments, usecase.CashPayment{AccountID: seqID(2000 + i), Account: "卡", Card: true, DueOn: &month, Amount: dec("1")})
 		}
 		f.drafts.Count = n
 		f.statement.Transactions = append([]usecase.StatementTransaction(nil), f.statement.Transactions...)
