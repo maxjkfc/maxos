@@ -53,8 +53,10 @@ type Investment struct {
 	Dividends decimal.Decimal
 	// Since is the day it was first recorded on.
 	Since time.Time
-	// Return is nil when it cannot be told: a price or a rate that it needs is missing, or
-	// nothing was paid for it.
+	// Return is nil when it cannot be told: a price or a rate that it needs is missing, nothing
+	// was paid for it, its cost was set to nothing, or more of it was sold than was recorded
+	// before it was bought. It rests on what the cost rests on: with Estimated, on the price of
+	// the day that some of it was first recorded on.
 	Return *InvestmentReturn
 }
 
@@ -128,7 +130,8 @@ type GetInvestmentsOutput struct {
 	// Dividends adds up all of them.
 	Dividends decimal.Decimal
 	// Return is of all of them together, those that are no longer held too. It is nil when
-	// that of any of them cannot be told.
+	// that of any that is held or was paid for cannot be told. One that only paid dividends,
+	// and was never recorded as held, is not in it.
 	Return *InvestmentReturn
 	// Incomplete tells that something is not known, and is in none of the sums it belongs to.
 	Incomplete bool

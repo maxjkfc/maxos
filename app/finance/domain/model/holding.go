@@ -56,7 +56,8 @@ type Holding struct {
 	// that day: nil when they go back to the beginning.
 	Payments   []Payment
 	ReturnFrom *time.Time
-	// PaymentsUnknown tells that one of them is not known: a price that it needs is missing.
+	// PaymentsUnknown tells that one of them is not known: a price that it needs is missing, or
+	// the owner set the cost of what is held to nothing, which is no payment to earn anything on.
 	PaymentsUnknown bool
 	// short tells that shares were taken away that are not recorded: while some are missing, the
 	// cost of what is recorded is of more shares than there are.
@@ -84,6 +85,8 @@ func (h *Holding) set(b CostBasis) {
 	h.Payments, h.PaymentsUnknown, h.ReturnFrom = nil, false, &b.AsOf
 	if h.Cost.IsPositive() {
 		h.Payments = []Payment{{Day: b.AsOf, Amount: h.Cost}}
+	} else if h.Quantity.IsPositive() {
+		h.PaymentsUnknown = true
 	}
 }
 

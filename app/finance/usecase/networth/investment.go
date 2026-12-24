@@ -67,8 +67,11 @@ func (s *Service) GetInvestments(ctx context.Context) (usecase.GetInvestmentsOut
 
 	var cost, value decimal.Decimal
 	known := false
-	var payments []model.Payment // of all of them, while the return of each can be told
-	returns := true
+	// payments and worth are of all whose return can be told, and returns is whether that is
+	// every one that is held or was paid for. held is whether anything is left of them.
+	var payments []model.Payment
+	var worth decimal.Decimal
+	returns, held := true, false
 	for _, h := range holdings {
 		i := usecase.Investment{InstrumentID: h.InstrumentID, Code: book.codes[h.InstrumentID], Quantity: h.Quantity, Estimated: h.Estimated, RealisedEstimated: h.RealisedEstimated, CostSetOn: h.CostSetOn, Dividends: dividends[h.InstrumentID], Since: since[h.InstrumentID]}
 		if !h.Unknown {
@@ -102,22 +105,25 @@ func (s *Service) GetInvestments(ctx context.Context) (usecase.GetInvestmentsOut
 				paidFor = append(paidFor[:len(paidFor):len(paidFor)], model.Payment{Day: d.Day, Amount: d.Amount.Neg()})
 			}
 		}
+		var r model.Return
+		told := false
+		if !h.PaymentsUnknown && i.Value != nil {
+			r, told = model.ReturnOf(paidFor, *i.Value, today, h.Quantity.IsZero())
+		}
 		switch {
-		case h.PaymentsUnknown || i.Value == nil:
+		case told:
+			i.Return = &usecase.InvestmentReturn{Percent: r.Percent, Annualised: r.Annualised, Since: r.Since}
+			payments, worth, held = append(payments, paidFor...), worth.Add(*i.Value), held || !h.Quantity.IsZero()
+		case len(h.Payments) > 0 || !h.Quantity.IsZero():
 			returns = false
-		case len(paidFor) > 0:
-			payments = append(payments, paidFor...)
-			if r, ok := model.ReturnOf(paidFor, *i.Value, today); ok {
-				i.Return = &usecase.InvestmentReturn{Percent: r.Percent, Annualised: r.Annualised, Since: r.Since}
-			}
 		}
 		out.Investments = append(out.Investments, i)
 	}
 	if known {
 		out.Cost, out.Value, out.Unrealised = &cost, &value, new(value.Sub(cost))
 	}
-	if returns && len(payments) > 0 {
-		if r, ok := model.ReturnOf(payments, value, today); ok {
+	if returns {
+		if r, ok := model.ReturnOf(payments, worth, today, !held); ok {
 			out.Return = &usecase.InvestmentReturn{Percent: r.Percent, Annualised: r.Annualised, Since: r.Since}
 		}
 	}

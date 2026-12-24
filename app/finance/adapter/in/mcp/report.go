@@ -133,7 +133,7 @@ type investmentsOutput struct {
 	Unrealised  string           `json:"unrealised_gain_twd,omitempty" jsonschema:"Of those whose cost and price are both known. Left out when there is none."`
 	Realised    string           `json:"realised_gain_twd"`
 	Dividends   string           `json:"dividends_twd" jsonschema:"All cash dividends so far, which are income and in neither of the gains."`
-	Return      *returnItem      `json:"return,omitempty" jsonschema:"Of all of them together, those that were sold too. Left out when that of any cannot be told."`
+	Return      *returnItem      `json:"return,omitempty" jsonschema:"Of all of them together, those that were sold too. Left out when that of any that is held or was paid for cannot be told."`
 	Incomplete  bool             `json:"incomplete" jsonschema:"True when something is not known, and is left out of the sums. Say so when you give them."`
 }
 
@@ -151,14 +151,14 @@ type investmentItem struct {
 	Realised    string      `json:"realised_gain_twd,omitempty"`
 	RealisedEst bool        `json:"realised_gain_estimated,omitempty" jsonschema:"True when something was sold while its cost was estimated."`
 	Dividends   string      `json:"dividends_twd,omitempty" jsonschema:"The cash dividends it has paid, before fees. They are income, and in neither of the gains."`
-	Return      *returnItem `json:"return,omitempty" jsonschema:"Left out when it cannot be told: a price is missing, or nothing was paid for it."`
+	Return      *returnItem `json:"return,omitempty" jsonschema:"Left out when it cannot be told: a price or a rate is missing, nothing was paid for it, its cost was set to zero, or more was sold than was recorded before it was bought. With cost_estimated it rests on an estimate too: say so."`
 }
 
 // returnItem is what the money that was put in has earned.
 type returnItem struct {
-	Percent    string `json:"percent" jsonschema:"What the money that was put in has earned, weighted by how long it was in: of the purchases, the sales, the cash dividends and what is left at the price of today. Negative for a loss."`
+	Percent    string `json:"percent" jsonschema:"What the money that was put in has earned, weighted by how long it was in: of the purchases, the sales, the cash dividends and what is left at the price of today. What was held before the ledger began, or was found by a reconciliation, counts as bought at the price of that day, and what a reconciliation took away as given back at its cost. Negative for a loss."`
 	Annualised bool   `json:"annualised" jsonschema:"True when percent is of a year. False when it is of the whole time since the day in since, which is less than a year: say so, and do not turn it into a rate of a year."`
-	Since      string `json:"since" jsonschema:"The day of the first payment that is in it, YYYY-MM-DD: the first purchase, or the day that the average cost was last set for with set_average_cost, when what was before is not in it."`
+	Since      string `json:"since" jsonschema:"The day of the first payment that is in it, YYYY-MM-DD: the day it was first bought or recorded, or the day that the average cost was last set for with set_average_cost, when what was before is not in it."`
 }
 
 func toReturn(r *usecase.InvestmentReturn) *returnItem {

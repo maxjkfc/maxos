@@ -22,33 +22,40 @@ func TestTheReturnWeighsMoneyByHowLongItWasIn(t *testing.T) {
 		payments []pay
 		value    string
 		after    int
+		closed   bool
 		want     string // percent, annualised, the day it is since; empty for none
 	}{
-		{"a tenth more after a year", []pay{{0, "100"}}, "110", 365, "10 true 0"},
-		{"a fifth and a bit more after two years is a tenth a year", []pay{{0, "100"}}, "121", 730, "10 true 0"},
-		{"less than a year is not made into one", []pay{{0, "100"}}, "105", 73, "5 false 0"},
-		{"a loss", []pay{{0, "100"}}, "80", 100, "-20 false 0"},
+		{"a tenth more after a year", []pay{{0, "100"}}, "110", 365, false, "10 true 0"},
+		{"a fifth and a bit more after two years is a tenth a year", []pay{{0, "100"}}, "121", 730, false, "10 true 0"},
+		{"less than a year is not made into one", []pay{{0, "100"}}, "105", 73, false, "5 false 0"},
+		{"a loss", []pay{{0, "100"}}, "80", 100, false, "-20 false 0"},
 		// 100g² + 100g = 230
-		{"money that came later weighs less", []pay{{0, "100"}, {365, "100"}}, "230", 730, "9.7 true 0"},
-		{"they need not come in order", []pay{{365, "100"}, {0, "100"}}, "230", 730, "9.7 true 0"},
-		{"bought and worth more on the same day", []pay{{0, "100"}}, "103", 0, "3 false 0"},
-		{"sold, which ends it on that day whatever today is", []pay{{0, "100"}, {365, "-120"}}, "0", 900, "20 true 0"},
-		{"sold within the year", []pay{{0, "100"}, {73, "-110"}}, "0", 900, "10 false 0"},
-		{"part of it was sold for what all of it cost", []pay{{0, "100"}, {365, "-100"}}, "100", 730, "61.8 true 0"},
+		{"money that came later weighs less", []pay{{0, "100"}, {365, "100"}}, "230", 730, false, "9.7 true 0"},
+		{"they need not come in order", []pay{{365, "100"}, {0, "100"}}, "230", 730, false, "9.7 true 0"},
+		{"bought and worth more on the same day", []pay{{0, "100"}}, "103", 0, false, "3 false 0"},
+		{"sold, which ends it on that day whatever today is", []pay{{0, "100"}, {365, "-120"}}, "0", 900, true, "20 true 0"},
+		{"sold within the year", []pay{{0, "100"}, {73, "-110"}}, "0", 900, true, "10 false 0"},
+		{"part of it was sold for what all of it cost", []pay{{0, "100"}, {365, "-100"}}, "100", 730, false, "61.8 true 0"},
 		// 5/√g + 100/g = 100, with the dividend half way
-		{"a dividend is money that came out", []pay{{0, "100"}, {365, "-5"}}, "100", 730, "2.5 true 0"},
-		{"it begins with the first payment", []pay{{100, "100"}}, "110", 465, "10 true 100"},
-		{"all of it is lost", []pay{{0, "100"}}, "0", 400, "-100 false 0"},
-		{"nothing was paid", nil, "100", 10, ""},
-		{"nothing was paid for what is there", []pay{{0, "0"}}, "100", 10, ""},
-		{"more came out than there is, with nothing put in", []pay{{0, "-50"}}, "100", 10, ""},
-		{"what is left is owed", []pay{{0, "100"}}, "-10", 10, ""},
+		{"a dividend is money that came out", []pay{{0, "100"}, {365, "-5"}}, "100", 730, false, "2.5 true 0"},
+		{"it begins with the first payment", []pay{{100, "100"}}, "110", 465, false, "10 true 100"},
+		{"all of it is lost, and still held", []pay{{0, "100"}}, "0", 400, false, "-100 true 0"},
+		{"part was sold for little, and the rest held until it was worth nothing", []pay{{0, "100"}, {30, "-10"}}, "0", 1095, false, "-100 true 0"},
+		{"all of it was given away", []pay{{0, "100"}, {30, "0"}}, "0", 400, true, "-100 false 0"},
+		{"nothing was paid", nil, "100", 10, false, ""},
+		{"nothing was paid for what is there", []pay{{0, "0"}}, "100", 10, false, ""},
+		{"more came out than there is, with nothing put in", []pay{{0, "-50"}}, "100", 10, false, ""},
+		{"what is left is owed", []pay{{0, "100"}}, "-10", 10, false, ""},
+		// Money that came out before it went in is a loan, and its rate is no return.
+		{"sold before it was recorded, and bought back for more", []pay{{0, "-300"}, {10, "400"}}, "0", 20, true, ""},
+		{"and for less", []pay{{0, "-400"}, {10, "300"}}, "0", 20, true, ""},
+		{"more was sold than there was, and bought back", []pay{{0, "80"}, {0, "-300"}, {9, "400"}}, "220", 13, false, ""},
 	} {
 		payments := make([]model.Payment, len(tt.payments))
 		for i, p := range tt.payments {
 			payments[i] = model.Payment{Day: start.AddDate(0, 0, p.after), Amount: decimal.RequireFromString(p.amount)}
 		}
-		r, ok := model.ReturnOf(payments, decimal.RequireFromString(tt.value), start.AddDate(0, 0, tt.after))
+		r, ok := model.ReturnOf(payments, decimal.RequireFromString(tt.value), start.AddDate(0, 0, tt.after), tt.closed)
 		got := ""
 		if ok {
 			got = fmt.Sprint(r.Percent, " ", r.Annualised, " ", int(r.Since.Sub(start).Hours()/24))
@@ -99,6 +106,7 @@ func TestAHoldingRemembersWhatWasPaidForItAndWhatItGave(t *testing.T) {
 		{"a cost that was set is the one payment that they begin with", [][]p{trade(1, "-2", twd, "160"), trade(10, "-1", twd, "120")}, basis(5, "50"), "5=100 10=120 false 2026-11-05"},
 		{"and makes up for a rate that was missing", [][]p{trade(5, "-1", dollarID, "2"), trade(10, "1", twd, "-90")}, basis(5, "70"), "5=70 10=-90 false 2026-11-05"},
 		{"one of the day of the last of them too", [][]p{trade(1, "-2", twd, "160")}, basis(10, "70"), "10=140 false 2026-11-10"},
+		{"a cost of nothing is no payment, and what comes after cannot be told of", [][]p{trade(1, "-2", twd, "160"), trade(10, "-1", twd, "120")}, basis(5, "0"), "10=120 true 2026-11-05"},
 	} {
 		var postings []p
 		for _, m := range tt.moves {

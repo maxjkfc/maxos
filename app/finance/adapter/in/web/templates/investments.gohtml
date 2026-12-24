@@ -8,7 +8,7 @@
 {{end}}<p class="hero-sub muted"><span class="nowrap">已實現損益 {{template "amount" .Total.Realised}}</span>　<span class="nowrap">領過的股利 {{template "amount" .Dividends}}</span></p>
 {{with .Return}}<p class="hero-sub muted"><span class="nowrap">報酬率 <span class="amt{{if .Negative}} neg{{end}}">{{.Percent}}</span></span>　<span class="nowrap">{{.Note}}，自 {{.Since}}</span></p>
 {{end}}{{if .Incomplete}}<p class="hero-sub">有標的缺少價格或匯率，沒有算進它缺的合計。</p>
-{{end}}<p class="hero-note muted small">到今天（{{.Day}}）為止已確認的非幣別標的。成本是平均成本，不分帳戶；用外幣付的以付款當天的匯率換算，所以損益包含匯率的漲跌。手續費與交易稅是支出，不算進成本；股利是收入，不算進損益。報酬率是投入的錢賺了多少，放得久的錢算得重：買的時候付的、賣的時候拿回的、領過的股利，加上今天的現值；滿一年的換算成一年的，未滿一年的是這段期間的。訂正過成本的，從訂正那天算起。</p>
+{{end}}<p class="hero-note muted small">到今天（{{.Day}}）為止已確認的非幣別標的。成本是平均成本，不分帳戶；用外幣付的以付款當天的匯率換算，所以損益包含匯率的漲跌。手續費與交易稅是支出，不算進成本；股利是收入，不算進損益。報酬率是投入的錢賺了多少，放得久的錢算得重：買的時候付的、賣的時候拿回的、領過的股利，加上今天的現值；滿一年的換算成一年的，未滿一年的是這段期間的。訂正過成本的，從訂正那天算起；成本「含估計」的，報酬率也是。算不出來的寫「—」。</p>
 </section>
 
 <div class="table-wrap">

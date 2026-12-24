@@ -37,18 +37,23 @@ const (
 )
 
 // ReturnOf works out the return of the payments and of what is left of them, which is worth
-// value on the day. When nothing came back and nothing is left, all of it is lost. ok is false
-// when there is none to tell: nothing was paid in, what is left is below nothing, or no rate
-// between losing all and a millionfold makes them even.
-func ReturnOf(payments []Payment, value decimal.Decimal, day time.Time) (r Return, ok bool) {
+// value on the day. closed tells that nothing is left: then it ended with the last payment,
+// whatever the day is. When nothing came back and what is left is worth nothing, all of it is
+// lost.
+//
+// ok is false when there is none to tell: nothing was paid in, what is left is below nothing,
+// no rate between losing all and a millionfold makes them even, or the money came out before
+// it went in, as when more was sold than was recorded and bought back later: the rate that
+// makes those even is that of a loan, where more is worse.
+func ReturnOf(payments []Payment, value decimal.Decimal, day time.Time, closed bool) (r Return, ok bool) {
 	if len(payments) == 0 || value.IsNegative() {
 		return Return{}, false
 	}
 	payments = slices.Clone(payments)
 	slices.SortStableFunc(payments, func(a, b Payment) int { return a.Day.Compare(b.Day) })
 	first, end := payments[0].Day, day
-	if value.IsZero() {
-		end = payments[len(payments)-1].Day // nothing is left: it ended with the last of them
+	if closed {
+		end = payments[len(payments)-1].Day
 	}
 	span := end.Sub(first).Hours() / 24
 
@@ -90,20 +95,24 @@ func ReturnOf(payments []Payment, value decimal.Decimal, day time.Time) (r Retur
 			}
 			return sum
 		}
+		// Of an investment, the less the money grows the more is left over: it is worth more
+		// than nothing at the least growth and less at the most. One that is short even at
+		// the least growth has lost all but nothing.
 		low, high := leastGrowth, mostGrowth
-		atLow := worth(low)
-		if atLow == 0 || math.Signbit(atLow) == math.Signbit(worth(high)) {
+		if worth(high) >= 0 {
 			return Return{}, false
 		}
-		for range returnSteps {
-			mid := math.Sqrt(low * high)
-			if math.Signbit(worth(mid)) == math.Signbit(atLow) {
-				low = mid
-			} else {
-				high = mid
+		growth = 0
+		if worth(low) > 0 {
+			for range returnSteps {
+				if mid := math.Sqrt(low * high); worth(mid) > 0 {
+					low = mid
+				} else {
+					high = mid
+				}
 			}
+			growth = math.Sqrt(low * high)
 		}
-		growth = math.Sqrt(low * high)
 	}
 	r = Return{Since: first}
 	if span >= yearDays {
