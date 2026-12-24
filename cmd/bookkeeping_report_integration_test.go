@@ -626,6 +626,29 @@ func TestAnAccountIsAddedOnceAndHoldsNothing(t *testing.T) {
 	if n := b.count(`SELECT count(*) FROM fin_institution WHERE name = '台新'`); n != 0 {
 		t.Errorf("%d institutions were added for accounts that were refused", n)
 	}
+	b.refused("add_account", map[string]any{"name": "台新戶頭", "kind": "bank", "new_institution": true}, "refused", "needs the name of the institution")
+	// An institution that there is, in another case and spacing, is the one: none is added.
+	got = account{}
+	b.ok("add_account", map[string]any{"name": "玉山活存", "kind": "bank", "institution": " 玉 山 ", "new_institution": true}, &got)
+	if s := said(got); s != "玉山活存 bank of 玉山 -/- added true false" {
+		t.Errorf("of an institution that there is: %s", s)
+	}
+	// One that is not there: all that there are are said, not only those that are like it.
+	b.ok("add_account", map[string]any{"name": "國泰世華戶頭", "kind": "bank", "institution": "國泰世華銀行", "new_institution": true}, &struct{}{})
+	b.refused("add_account", map[string]any{"name": "台新戶頭", "kind": "bank", "institution": "台新銀行"}, "no institution is called", "國泰世華銀行", "玉山", "new_institution")
+	// What is archived has its name taken: neither used nor added again.
+	if _, err := b.pool.Exec(t.Context(), `UPDATE fin_institution SET archived_at = now() WHERE name = '玉山'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.pool.Exec(t.Context(), `UPDATE fin_account SET archived_at = now() WHERE name = '玉山活存'`); err != nil {
+		t.Fatal(err)
+	}
+	b.refused("add_account", map[string]any{"name": "玉山外幣", "kind": "bank", "institution": "玉山"}, "refused", "archived")
+	b.refused("add_account", map[string]any{"name": "玉山外幣", "kind": "bank", "institution": "玉 山", "new_institution": true}, "refused", "archived")
+	b.refused("add_account", map[string]any{"name": "玉山 活存", "kind": "bank"}, "refused", "archived")
+	if n := b.count(`SELECT count(*) FROM fin_institution WHERE replace(name, ' ', '') = '玉山'`); n != 1 {
+		t.Errorf("%d institutions called 玉山, want the archived one alone", n)
+	}
 	// It is there for the record tools, and holds nothing until something is recorded.
 	var known struct{ Accounts []struct{ Name string } }
 	b.ok("bookkeeping_context", map[string]any{}, &known)

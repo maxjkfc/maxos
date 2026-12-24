@@ -4,7 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
+
+	"github.com/google/uuid"
 
 	"github.com/maxjkfc/maxos/app/finance/domain/model"
 	"github.com/maxjkfc/maxos/app/finance/usecase/port/in/usecase"
@@ -29,12 +32,14 @@ func (s *Service) AddAccount(ctx context.Context, in usecase.AddAccountInput) (u
 	if err != nil {
 		return usecase.AddAccountOutput{}, fmt.Errorf("list accounts: %w", err)
 	}
+	var archived string
 	for _, a := range accounts.Accounts {
 		if fold(a.Name) != fold(in.Name) {
 			continue
 		}
 		if a.ArchivedAt != nil {
-			return usecase.AddAccountOutput{}, fmt.Errorf("account %q: %w", a.Name, model.ErrArchived)
+			archived = a.Name
+			continue
 		}
 		out := usecase.AddAccountOutput{Name: a.Name, Kind: a.Kind, ClosingDay: a.ClosingDay, PaymentDueDay: a.PaymentDueDay}
 		if a.InstitutionID != nil {
@@ -42,33 +47,28 @@ func (s *Service) AddAccount(ctx context.Context, in usecase.AddAccountInput) (u
 		}
 		return out, nil
 	}
+	if archived != "" {
+		return usecase.AddAccountOutput{}, fmt.Errorf("account %q: %w", archived, model.ErrArchived)
+	}
 	// What the ledger refuses is refused before an institution is added for it.
 	if _, err := model.NewAccount(model.NewAccountParams{Name: in.Name, Kind: model.AccountKind(in.Kind), ClosingDay: in.ClosingDay, PaymentDueDay: in.PaymentDueDay}); err != nil {
 		return usecase.AddAccountOutput{}, err
 	}
 	create := usecase.CreateAccountInput{Name: in.Name, Kind: in.Kind, ClosingDay: in.ClosingDay, PaymentDueDay: in.PaymentDueDay}
 	out := usecase.AddAccountOutput{Added: true}
-	if strings.TrimSpace(in.Institution) != "" {
-		id, err := find("institution", in.Institution, kept)
-		var unknown *usecase.UnknownNameError
-		errors.As(err, &unknown)
-		switch {
-		case err == nil:
-			out.Institution = nameOf(id, kept)
-		case in.NewInstitution && unknown != nil && !unknown.Ambiguous:
-			made, err := s.d.CreateInstitution.CreateInstitution(ctx, usecase.CreateInstitutionInput{Name: in.Institution})
-			if err != nil {
-				return usecase.AddAccountOutput{}, err
-			}
-			id, out.Institution, out.InstitutionAdded = made.ID, made.Name, true
-		default:
-			// No list has the institutions: when none is like it, all that there are are said.
-			if unknown != nil && len(unknown.Candidates) == 0 {
-				unknown.Candidates = inUse(kept)
-			}
+	switch {
+	case strings.TrimSpace(in.Institution) != "":
+		id, added, err := s.institution(ctx, in.Institution, in.NewInstitution, kept)
+		if err != nil {
 			return usecase.AddAccountOutput{}, err
 		}
-		create.InstitutionID = &id
+		create.InstitutionID, out.InstitutionAdded = &id, added
+		out.Institution = strings.TrimSpace(in.Institution)
+		if !added {
+			out.Institution = nameOf(id, kept)
+		}
+	case in.NewInstitution:
+		return usecase.AddAccountOutput{}, usecase.ErrInstitutionUnnamed
 	}
 	a, err := s.d.CreateAccount.CreateAccount(ctx, create)
 	if err != nil {
@@ -76,4 +76,32 @@ func (s *Service) AddAccount(ctx context.Context, in usecase.AddAccountInput) (u
 	}
 	out.Name, out.Kind, out.ClosingDay, out.PaymentDueDay = a.Name, a.Kind, a.ClosingDay, a.PaymentDueDay
 	return out, nil
+}
+
+// institution finds the one of the name, or adds it when it is said to be new. One that is
+// archived is neither found nor added again: its name is taken.
+func (s *Service) institution(ctx context.Context, name string, isNew bool, kept []entry) (uuid.UUID, bool, error) {
+	id, err := find("institution", name, kept)
+	var unknown *usecase.UnknownNameError
+	if err == nil || !errors.As(err, &unknown) || unknown.Ambiguous {
+		return id, false, err
+	}
+	var gone *usecase.UnknownNameError
+	if _, err := find("institution", name, anyOf(kept)); !errors.As(err, &gone) || gone.Ambiguous {
+		return uuid.Nil, false, fmt.Errorf("institution %q: %w", name, model.ErrArchived)
+	}
+	if !isNew {
+		// No list has the institutions, so all that there are are said, the likeliest first.
+		for _, other := range inUse(kept) {
+			if !slices.Contains(unknown.Candidates, other) {
+				unknown.Candidates = append(unknown.Candidates, other)
+			}
+		}
+		return uuid.Nil, false, unknown
+	}
+	made, err := s.d.CreateInstitution.CreateInstitution(ctx, usecase.CreateInstitutionInput{Name: name})
+	if err != nil {
+		return uuid.Nil, false, err
+	}
+	return made.ID, true, nil
 }

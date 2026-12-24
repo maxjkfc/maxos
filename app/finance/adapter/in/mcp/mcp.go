@@ -239,7 +239,7 @@ var refusals = []error{
 	usecase.ErrCostNegative, usecase.ErrDayToCome, usecase.ErrNoCostBasis,
 	model.ErrGoalNotPositive, usecase.ErrGoalDayPast,
 	model.ErrMixClassUnknown, model.ErrMixShareOutOfRange, model.ErrMixNotWhole,
-	model.ErrInvalidAccountKind, model.ErrNotACard, model.ErrDayOutOfRange, model.ErrDueDayWithoutClosingDay,
+	model.ErrInvalidAccountKind, model.ErrNotACard, model.ErrDayOutOfRange, model.ErrDueDayWithoutClosingDay, usecase.ErrInstitutionUnnamed,
 }
 
 const (

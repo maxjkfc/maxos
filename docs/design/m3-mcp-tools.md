@@ -10,7 +10,7 @@
 | 2 | `record_income`、`record_transfer`、`record_exchange`、`record_dealing`、`record_reward`、`find_transactions`、`void_transaction` | 完成 |
 | 3 | `reconcile_account`、`get_balances`、`get_dealings`、`get_budgets`、`set_area_budget`、`set_project_budget`、`set_active_project` | 完成 |
 
-買賣在 M5 補上（`record_trade`，新增標的的 `add_instrument`，與配股、分割的 `record_share_change`）；分期、信用卡結帳日不在工具裡：真實帳本裡分期只有個位數。
+買賣在 M5 補上（`record_trade`，新增標的的 `add_instrument`，與配股、分割的 `record_share_change`）；分期不在工具裡：真實帳本裡分期只有個位數。信用卡的結帳日與繳款日只能在 `add_account` 新增卡時給，之後不能用工具改。
 
 ## 決定
 
@@ -47,7 +47,9 @@
 
 - **立刻生效，之後不能用工具改或刪**，所以工具說明要 AI 先跟使用者確認，和 `add_instrument` 一樣。
 - **同名的已經存在時回傳原本的**（忽略大小寫與空白），什麼都不改；重複呼叫是安全的。已封存的同名帳戶會拒絕。
-- **機構用名稱**，要是已經有的；沒有的要加 `new_institution` 才建立，避免把另一種寫法當成新的機構。帳戶被拒絕時（種類不對、不是卡卻給了結帳日……）不會留下新建的機構。
+- **機構用名稱**，要是已經有的；沒有的會拒絕並列出全部現有的機構（沒有別的工具列機構），加 `new_institution` 才建立，避免把另一種寫法當成新的機構。已封存的機構名稱不能用，也不會再建一個。帳戶被拒絕時（種類不對、不是卡卻給了結帳日……）不會留下新建的機構。
+- **建機構與建帳戶是兩次寫入**，不在同一個交易裡：先檢查過帳戶本身，所以只有資料庫出錯或同時有人建了同名帳戶時，才會留下沒有帳戶的機構；再呼叫一次會用到它。
+- 信用卡的結帳日與繳款日只能在新增時給，之後不能用工具改。
 - **新帳戶沒有餘額**：原本就有的錢用 `reconcile_account` 補，每個幣別或標的一次。
 - 沒有做的：改名、改種類、改機構、封存。
 
