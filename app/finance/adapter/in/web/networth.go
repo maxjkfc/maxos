@@ -33,6 +33,24 @@ type netWorthView struct {
 	Reserve *reserveView
 	// ReserveWithout are the currencies whose rate is missing, for which there is no reserve.
 	ReserveWithout []string
+	// Goal is nil when the owner has set none.
+	Goal *goalView
+}
+
+// goalView is the goal of the owner and how far the net worth is from it. The texts are empty
+// for what there is not.
+type goalView struct {
+	Amount, Left  amountView
+	Percent       string
+	Reached, Late bool
+	// ThisMonth is whether the day to reach it by is in the month of today.
+	ThisMonth     bool
+	ReachBy       string
+	MonthlySaved  *amountView
+	MonthsToGo    string
+	ExpectedIn    string
+	MonthsLeft    string
+	NeededMonthly *amountView
 }
 
 // savingsView is what was saved in the months that tell how the owner lives.
@@ -98,7 +116,7 @@ func (h *handlers) netWorth(r *http.Request) (webserver.Page, error) {
 	if _, err := queryOf(r); err != nil {
 		return webserver.Page{}, err
 	}
-	worth, err := h.p.GetNetWorth.GetNetWorth(ctx, usecase.GetNetWorthInput{Composition: true})
+	worth, err := h.p.GetNetWorth.GetNetWorth(ctx, usecase.GetNetWorthInput{Composition: true, Goal: true})
 	if err != nil {
 		return webserver.Page{}, fail(err)
 	}
@@ -167,6 +185,24 @@ func buildNetWorth(r *refs, in usecase.GetNetWorthOutput) netWorthView {
 		}
 	}
 	v.ReserveWithout = in.ReserveWithout
+	if g := in.Goal; g != nil {
+		goal := &goalView{
+			Amount: r.base(g.Amount), Left: r.base(g.Left), Percent: webserver.FormatAmount(g.Percent, 1) + "%", Reached: g.Reached, Late: g.Late,
+		}
+		if g.ReachBy != nil {
+			goal.ReachBy = webserver.FormatDate(*g.ReachBy)
+		}
+		if g.MonthlySaved != nil {
+			goal.MonthlySaved = new(r.signed(model.BaseCurrencyID, *g.MonthlySaved))
+		}
+		if g.MonthsToGo != nil {
+			goal.MonthsToGo, goal.ExpectedIn = strconv.Itoa(*g.MonthsToGo), webserver.FormatMonth(*g.ExpectedIn)
+		}
+		if g.MonthsLeft != nil {
+			goal.MonthsLeft, goal.NeededMonthly, goal.ThisMonth = strconv.Itoa(*g.MonthsLeft), new(r.base(*g.NeededMonthly)), *g.MonthsLeft == 0
+		}
+		v.Goal = goal
+	}
 	if x := in.Reserve; x != nil {
 		v.Reserve = &reserveView{
 			Months: webserver.FormatAmount(x.Months, 1), AtHand: r.base(x.AtHand), MonthlyExpense: r.base(x.MonthlyExpense), OverMonths: x.OverMonths,

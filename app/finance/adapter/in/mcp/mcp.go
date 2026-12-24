@@ -59,6 +59,7 @@ type Ports struct {
 	SettleCharge usecase.SettleNamedCharge
 
 	Cost usecase.SetNamedCost
+	Goal usecase.SetGoal
 
 	// Now is the time in the timezone of the owner.
 	Now func() time.Time
@@ -99,6 +100,7 @@ func NewRegistrar(p Ports) mcpserver.Registrar {
 		addGetChargesTool(s, p.Charges)
 		addSettleChargesTool(s, caller, p.RecordCharge, p.SettleCharge)
 		addSetCostTool(s, p.Cost, p.Now)
+		addSetGoalTool(s, p.Goal)
 	}
 }
 
@@ -229,6 +231,7 @@ var refusals = []error{
 	model.ErrNoCardPosting, model.ErrPostedBeforeOccurred, model.ErrTransactionVoid, usecase.ErrStatementUnusable,
 	model.ErrEveryMonthsOutOfRange, usecase.ErrFirstDueTooOld, usecase.ErrChargeNotDue, usecase.ErrNotTheExpense, usecase.ErrUnknownCharge,
 	usecase.ErrCostNegative, usecase.ErrDayToCome, usecase.ErrNoCostBasis,
+	model.ErrGoalNotPositive, usecase.ErrGoalDayPast,
 }
 
 const (

@@ -165,6 +165,94 @@ func TestTheReportsSayWhatIsKnownAndWhatIsNot(t *testing.T) {
 	}
 }
 
+func TestTheOwnerSetsAGoalForTheNetWorth(t *testing.T) {
+	b := newBooksOfAllKinds(t)
+	type goal struct {
+		Amount  string `json:"amount_twd"`
+		ReachBy string `json:"reach_by"`
+		Left    string `json:"left_twd"`
+		Percent string
+		Reached bool
+		Needed  string `json:"needed_per_month_twd"`
+		Months  *int   `json:"months_until_reach_by"`
+	}
+	type output struct {
+		Total string `json:"net_worth_twd"`
+		Goal  *goal
+	}
+	var worth struct {
+		Total string `json:"total_twd"`
+		Goal  *goal
+	}
+	b.ok("get_net_worth", map[string]any{}, &worth)
+	if worth.Goal != nil || worth.Total == "" {
+		t.Fatalf("before a goal is set: %+v", worth)
+	}
+	total := dec(worth.Total)
+
+	b.refused("set_net_worth_goal", map[string]any{}, "give either amount_twd, or remove")
+	b.refused("set_net_worth_goal", map[string]any{"amount_twd": "1000", "remove": true}, "give either amount_twd, or remove")
+	b.refused("set_net_worth_goal", map[string]any{"amount_twd": "0"}, "refused", "greater than zero", "Nothing was changed")
+	b.refused("set_net_worth_goal", map[string]any{"amount_twd": "1000", "reach_by": "2026-11-14"}, "refused", "after today")
+	b.refused("set_net_worth_goal", map[string]any{"amount_twd": "1000.001"}, "refused", "decimal places")
+	b.refused("set_net_worth_goal", map[string]any{"remove": true, "reach_by": "2027-01-31"}, "give no reach_by with remove")
+	b.ok("set_net_worth_goal", map[string]any{"remove": true}, &struct{}{}) // none is set: it is done
+
+	// Today is the 14th of November 2026: December and January are the two months until then.
+	var got output
+	left := dec("5000000").Sub(total)
+	b.ok("set_net_worth_goal", map[string]any{"amount_twd": "5000000", "reach_by": "2027-01-31"}, &got)
+	if g := got.Goal; g == nil || got.Total != worth.Total || g.Amount != "5000000" || g.ReachBy != "2027-01-31" || !dec(g.Left).Equal(left) ||
+		!dec(g.Percent).Equal(total.Div(dec("50000")).Round(1)) || g.Reached || g.Months == nil || *g.Months != 2 || !dec(g.Needed).Equal(left.Div(dec("2")).Round(2)) {
+		t.Errorf("set: %+v of %s", got.Goal, got.Total)
+	}
+	b.ok("get_net_worth", map[string]any{}, &worth)
+	if worth.Goal == nil || worth.Goal.Amount != "5000000" || worth.Goal.Left != got.Goal.Left {
+		t.Errorf("the net worth says of it: %+v", worth.Goal)
+	}
+	// Set again, without a day: it takes the place of the other.
+	got = output{}
+	b.ok("set_net_worth_goal", map[string]any{"amount_twd": "6000000.5"}, &got)
+	if g := got.Goal; g == nil || g.Amount != "6000000.5" || g.ReachBy != "" || g.Months != nil || g.Needed != "" {
+		t.Errorf("set again: %+v", got.Goal)
+	}
+	got = output{}
+	b.ok("set_net_worth_goal", map[string]any{"remove": true}, &got)
+	worth.Goal = nil
+	b.ok("get_net_worth", map[string]any{}, &worth)
+	if got.Goal != nil || worth.Goal != nil {
+		t.Errorf("taken away: %+v and %+v", got.Goal, worth.Goal)
+	}
+
+	// October is a month that is over: 100,000 earned and 300 spent, which is what a month saves.
+	// 4,900,300 are missing: fifty such months, from November 2026.
+	var earned recorded
+	b.ok("record_income", asked(map[string]any{
+		"date": "2026-10-01", "account": "國泰銀行", "currency": "TWD", "lines": []map[string]any{{"category": "薪水", "amount": "100000"}},
+	}), &earned)
+	b.confirm(earned.Draft.ID)
+	b.spend("300", map[string]any{"date": "2026-10-20", "account": "國泰銀行"})
+	var paced struct {
+		Goal struct {
+			Left    string `json:"left_twd"`
+			Percent string
+			Saved   string `json:"saved_per_month_twd"`
+			ToGo    *int   `json:"months_to_go"`
+			In      string `json:"expected_in"`
+			Late    bool   `json:"reach_by_passed"`
+		}
+	}
+	b.ok("set_net_worth_goal", map[string]any{"amount_twd": "5000000"}, &paced)
+	if g := paced.Goal; g.Left != "4900300" || g.Percent != "1.9" || g.Saved != "99700" || g.ToGo == nil || *g.ToGo != 50 || g.In != "2031-01" || g.Late {
+		t.Errorf("at what was saved in October: %+v", g)
+	}
+	paced.Goal.ToGo = nil
+	b.ok("get_net_worth", map[string]any{}, &paced)
+	if g := paced.Goal; g.Saved != "99700" || g.ToGo == nil || *g.ToGo != 50 || g.In != "2031-01" {
+		t.Errorf("the net worth says of it: %+v", g)
+	}
+}
+
 func TestTheOwnerSetsWhatAnInvestmentCost(t *testing.T) {
 	b := newBooksOfAllKinds(t)
 	b.prices["BTC"] = map[string]string{"2026-11-10": "2000000", "2026-11-14": "3000000"}

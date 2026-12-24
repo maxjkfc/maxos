@@ -161,6 +161,7 @@ func FinanceModule() fx.Option {
 			fx.Annotate(financepg.NewBudgetRepo, fx.As(new(financerepo.BudgetRepo))),
 			fx.Annotate(financepg.NewRecurringRepo, fx.As(new(financerepo.RecurringRepo))),
 			fx.Annotate(financepg.NewCostBasisRepo, fx.As(new(financerepo.CostBasisRepo))),
+			fx.Annotate(financepg.NewGoalRepo, fx.As(new(financerepo.GoalRepo))),
 			fx.Annotate(financepg.NewPriceRepo, fx.As(new(financerateout.Store))),
 			fx.Annotate(postgres.NewDB, fx.As(new(financetx.Transactor))),
 		),
@@ -230,6 +231,7 @@ type bookkeepingPorts struct {
 	SettleCharge financeusecase.SettleNamedCharge
 
 	Cost financeusecase.SetNamedCost
+	Goal financeusecase.SetGoal
 
 	Clock financeclock.Clock
 }
@@ -243,7 +245,7 @@ func newBookkeepingRegistrar(p bookkeepingPorts) mcpserver.Registrar {
 		Trade: p.Trade, Shares: p.Shares, Instrument: p.Instrument, NetWorth: p.NetWorth, Investments: p.Investments, Review: p.Review, Now: p.Clock.Now,
 		Compare: p.Compare, PostingDates: p.PostingDates,
 		SetCharge: p.SetCharge, StopCharge: p.StopCharge, Charges: p.Charges, RecordCharge: p.RecordCharge, SettleCharge: p.SettleCharge,
-		Cost: p.Cost,
+		Cost: p.Cost, Goal: p.Goal,
 	})
 }
 

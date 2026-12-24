@@ -50,6 +50,15 @@ func (i instrumentList) List(context.Context, bool) ([]model.Instrument, error) 
 	return i.instruments, nil
 }
 
+func (i instrumentList) Get(_ context.Context, id uuid.UUID) (model.Instrument, error) {
+	for _, instrument := range i.instruments {
+		if instrument.ID == id {
+			return instrument, nil
+		}
+	}
+	return model.Instrument{}, model.ErrNotFound
+}
+
 // priceList has one price for each code, of every day.
 type priceList map[string]string
 
@@ -76,6 +85,27 @@ type book struct {
 	ledger      ledger
 	accounts    accountList
 	instruments instrumentList
+	goal        *oneGoal
+}
+
+// oneGoal is the goal that is set, or none.
+type oneGoal struct{ set *model.Goal }
+
+func (g *oneGoal) Set(_ context.Context, goal model.Goal) error { g.set = &goal; return nil }
+
+func (g *oneGoal) Get(context.Context) (model.Goal, error) {
+	if g.set == nil {
+		return model.Goal{}, model.ErrNotFound
+	}
+	return *g.set, nil
+}
+
+func (g *oneGoal) Delete(context.Context) error {
+	if g.set == nil {
+		return model.ErrNotFound
+	}
+	g.set = nil
+	return nil
 }
 
 func (b *book) hold(account, instrument uuid.UUID, quantity, unbilled string) {
@@ -92,7 +122,7 @@ func (b *book) owed(instrument uuid.UUID, quantity string) {
 
 func (b *book) read(t *testing.T, in usecase.GetNetWorthInput, prices priceList) usecase.GetNetWorthOutput {
 	t.Helper()
-	out, err := networth.New(&b.ledger, b.accounts, b.instruments, nil, prices, clockAt(today)).GetNetWorth(context.Background(), in)
+	out, err := networth.New(&b.ledger, b.accounts, b.instruments, nil, b.goal, prices, clockAt(today)).GetNetWorth(context.Background(), in)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +142,7 @@ var (
 // newBook has two banks of two institutions, cash, a card of the first institution and a broker
 // of the second.
 func newBook() *book {
-	b := &book{}
+	b := &book{goal: &oneGoal{}}
 	for _, a := range []uuid.UUID{bankA, bankB, cash, card, broker} {
 		b.accounts.accounts = append(b.accounts.accounts, model.Account{ID: a, Kind: model.AccountKind(kindOf[a]), InstitutionID: institutionOf[a]})
 	}
