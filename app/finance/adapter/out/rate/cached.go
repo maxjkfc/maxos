@@ -21,6 +21,8 @@ const (
 
 // Cached keeps what a history answered, in memory, for each instrument. When the source fails
 // it answers with what it has, which may lack the last days: a price says what day it is of.
+// A source that gives prices together with its failure, as Kept does, adds the days that the
+// memory lacks, and is asked again as soon as any other that failed.
 type Cached struct {
 	source rate.History
 	now    func() time.Time
@@ -109,6 +111,7 @@ func (e *entry) ask(ctx context.Context, c *Cached, i rate.Instrument, from, to 
 		if !errors.Is(err, rate.ErrNoSource) {
 			c.logger.WarnContext(ctx, "prices are not to be had", "instrument", i.Code, "err", err)
 		}
+		e.prices = mergeDays(e.prices, prices)
 		e.until = c.now().Add(failedFor)
 		return
 	}

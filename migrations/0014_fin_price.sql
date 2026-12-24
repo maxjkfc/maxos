@@ -8,7 +8,7 @@ CREATE TABLE fin_price (
     on_day        date NOT NULL,
     -- In the base currency, with as many decimal places as the source gave.
     price         numeric NOT NULL,
-    -- When it was last told to be this.
+    -- When a source last said so. The price of a day that was not over then is not its close.
     fetched_at    timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (instrument_id, on_day),
     CONSTRAINT fin_price_price_check CHECK (price >= 0)
