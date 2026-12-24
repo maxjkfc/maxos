@@ -206,6 +206,7 @@ type reviewOutput struct {
 	Rewards   string `json:"rewards_twd"`
 	Expense   string `json:"expense_twd"`
 	Saved     string `json:"saved_twd" jsonschema:"Income and rewards less expense."`
+	Rate      string `json:"saving_rate_percent,omitempty" jsonschema:"How much of income and rewards was saved, in hundredths; negative when more was spent than earned. Left out when nothing was earned. Of a month that is not over it is of the days so far, and says little before the income of the month has come."`
 	LastSpent string `json:"expense_month_before_twd"`
 
 	Top  []reviewCategory `json:"top_categories"`
@@ -279,7 +280,7 @@ func toReview(out usecase.MonthlyReview) reviewOutput {
 		From: out.Days.From.Format(time.DateOnly), To: out.Days.To.Format(time.DateOnly), Over: out.Over,
 		Income: out.Income.String(), Rewards: out.Rewards.String(), Expense: out.Expense.String(), Saved: out.Saved.String(),
 		LastSpent: out.Spent.LastMonth.String(), Top: toReviewCategories(out.Top), Rose: toReviewCategories(out.Rose),
-		Drafts: out.Drafts, EarlierDrafts: out.EarlierDrafts,
+		Drafts: out.Drafts, EarlierDrafts: out.EarlierDrafts, Rate: optionalString(out.SavingRate),
 	}
 	for _, a := range out.Unreconciled {
 		u := reviewUnreconciled{Account: a.Account}

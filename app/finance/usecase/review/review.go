@@ -78,7 +78,7 @@ func (s *Service) GetMonthlyReview(ctx context.Context, in usecase.GetMonthlyRev
 	for _, m := range worth.Months {
 		if m.Month.Equal(month) {
 			out.NetWorth = &m
-			out.Income, out.Rewards, out.Expense, out.Saved = m.Income, m.Rewards, m.Expense, m.Saved
+			out.Income, out.Rewards, out.Expense, out.Saved, out.SavingRate = m.Income, m.Rewards, m.Expense, m.Saved, m.SavingRate
 		}
 	}
 

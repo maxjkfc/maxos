@@ -17,10 +17,12 @@ type reviewView struct {
 
 	Saved                    amountView
 	Income, Rewards, Expense amountView
-	Before, Since            amountView
-	Top, Rose                reviewCategories
-	Worth                    *reviewWorth
-	Budgets                  []reviewBudgetRow
+	// SavingRate is empty when nothing was earned.
+	SavingRate    string
+	Before, Since amountView
+	Top, Rose     reviewCategories
+	Worth         *reviewWorth
+	Budgets       []reviewBudgetRow
 
 	Drafts, EarlierDrafts int
 	DraftsHref            string
@@ -102,6 +104,9 @@ func buildReview(r *refs, in usecase.MonthlyReview) reviewView {
 		Before: r.base(in.Spent.LastMonth), Since: r.changed(model.BaseCurrencyID, in.Spent.SinceLastMonth),
 		Top: categories("花最多的類別", in.Top), Rose: categories("比上個月增加最多的類別", in.Rose),
 		Drafts: in.Drafts, EarlierDrafts: in.EarlierDrafts, DraftsHref: draftsHref,
+	}
+	if in.SavingRate != nil {
+		v.SavingRate = percentText(in.SavingRate)
 	}
 	if w := in.NetWorth; w != nil {
 		v.Worth = &reviewWorth{Total: r.base(w.Total), Missing: w.Missing, Change: changeView(r, w.Change)}

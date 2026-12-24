@@ -28,7 +28,7 @@ type GetNetWorth interface {
 
 // GetNetWorthInput says how many months to go back, the one today is in included: 1 to
 // MaxNetWorthMonths, and 12 when it is zero. Composition asks for what today's is made of,
-// which takes two more reads.
+// and for how long the money at hand would last, which take two more reads.
 type GetNetWorthInput struct {
 	Months      int
 	Composition bool
@@ -118,9 +118,45 @@ type NetWorthMonth struct {
 	// Income, Rewards and Expense, which is positive, are what was earned and spent in the month,
 	// and Saved what is left: they need no price.
 	Income, Rewards, Expense, Saved decimal.Decimal
+	// SavingRate is how much of what was earned Saved is, in hundredths to one place, and below
+	// nothing when more was spent. It is nil when nothing was earned.
+	SavingRate *decimal.Decimal
 	// Change is since the end of the month before. It is nil when it cannot be worked out,
 	// because a price is missing.
 	Change *NetWorthChange
+}
+
+// MaxReserveMonths is how many months, the latest that are over and have something earned or
+// spent, tell what a month costs.
+const MaxReserveMonths = 6
+
+// NetWorthSavings is what was earned and spent in some months together. Months is how many
+// they are, from From to To, which are the first days of the first and the last of them; a
+// month between them in which nothing was earned or spent is not one of them. Earned is Income
+// and Rewards together, and Rate is as NetWorthMonth.SavingRate.
+//
+// A refund is an income, and what it gives back stays an expense: both are higher by it. What
+// a reconciliation finds missing is an expense of its day, whenever it was spent.
+type NetWorthSavings struct {
+	Months                                  int
+	From, To                                time.Time
+	Income, Rewards, Earned, Expense, Saved decimal.Decimal
+	Rate                                    *decimal.Decimal
+}
+
+// NetWorthReserve is how many months the money at hand would pay for.
+//
+// AtHand is what the accounts hold of currencies, the base currency and the others, at the
+// rates of today, less what is owed in them and what is still to be charged of instalments.
+// What parties owe is not in it, nor is anything that is not a currency: neither is at hand.
+// Nor is what a loan owes, which is not due now.
+// MonthlyExpense is what a month cost on average in the latest OverMonths months that are
+// over and have something earned or spent, at most MaxReserveMonths of them. Months is the
+// one over the other, to one place, and nothing when nothing is at hand.
+type NetWorthReserve struct {
+	AtHand, MonthlyExpense decimal.Decimal
+	OverMonths             int
+	Months                 decimal.Decimal
 }
 
 // GetNetWorthOutput holds the net worth.
@@ -143,4 +179,14 @@ type GetNetWorthOutput struct {
 	Unsettled bool
 	// Months are oldest first, from the first month that has a transaction.
 	Months []NetWorthMonth
+	// Savings is what was saved in the months of Months that are over and in which something
+	// was earned or spent, the one that the ledger begins in aside when it begins after its
+	// 1st. It is nil when there is none.
+	Savings *NetWorthSavings
+	// Reserve is how long the money that is at hand would last. It is nil when the composition
+	// is not asked for or is Unsettled, when there is no such month to tell what a month costs,
+	// when they cost nothing, and when a currency that is held has no rate: ReserveWithout are
+	// the codes of those.
+	Reserve        *NetWorthReserve
+	ReserveWithout []string
 }

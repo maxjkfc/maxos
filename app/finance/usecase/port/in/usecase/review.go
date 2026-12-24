@@ -31,6 +31,9 @@ type MonthlyReview struct {
 	Over            bool
 
 	Income, Rewards, Expense, Saved decimal.Decimal
+	// SavingRate is how much of Income and Rewards Saved is, in hundredths to one place. It is
+	// nil when nothing was earned.
+	SavingRate *decimal.Decimal
 	// Spent is Expense beside that of the days of the month before.
 	Spent ComparedSpending
 	// Top are the categories that most was spent on, at most ReviewCategories of them, and
