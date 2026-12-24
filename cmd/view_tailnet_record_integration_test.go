@@ -1,18 +1,25 @@
 package cmd_test
 
 import (
+	"bytes"
+	"context"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"go.uber.org/fx"
 
 	financerate "github.com/maxjkfc/maxos/app/finance/usecase/port/out/rate"
 	"github.com/maxjkfc/maxos/cmd"
+	"github.com/maxjkfc/maxos/pkg/config"
 )
 
 // recordPages are the pages of `view tailnet --record` over the ledger of b.
@@ -115,14 +122,16 @@ func TestAnExpenseIsNotedFromThePhoneAndConfirmedThere(t *testing.T) {
 	}
 
 	// The form of the page notes a draft, once however often it is sent.
-	for range 2 {
+	// Sent again, with another amount too, it notes nothing and says so.
+	for _, tt := range []struct{ amount, done string }{{"1,250.5", "noted"}, {"1,250.5", "already"}, {"9999", "already"}} {
+		filled.Set("amount", tt.amount)
 		rec := served(pages, sentForm("/app/expenses", filled))
 		if rec.Code != http.StatusSeeOther || !strings.HasPrefix(rec.Header().Get("Location"), "/app/expenses/new?") {
 			t.Fatalf("the expense: %d to %q\n%s", rec.Code, rec.Header().Get("Location"), rec.Body)
 		}
 		next, err := url.Parse(rec.Header().Get("Location"))
-		if err != nil || next.Query().Get("account") != "國泰Cube 信用卡" || next.Query().Get("category") != "飲食/午餐" || next.Query().Get("done") != "noted" {
-			t.Errorf("after the expense the form is %q, want it to keep the account and the category", rec.Header().Get("Location"))
+		if err != nil || next.Query().Get("account") != "國泰Cube 信用卡" || next.Query().Get("category") != "飲食/午餐" || next.Query().Get("done") != tt.done {
+			t.Errorf("after the expense of %s the form is %q, want it to keep the account and the category and say %s", tt.amount, rec.Header().Get("Location"), tt.done)
 		}
 	}
 	var status, source, actor, description string
@@ -176,6 +185,80 @@ func TestAnExpenseIsNotedFromThePhoneAndConfirmedThere(t *testing.T) {
 	}
 	if rec := served(pages, sentForm("/app/expenses/not-an-id/confirm", url.Values{"token": {again}})); rec.Code != http.StatusNotFound {
 		t.Errorf("confirming what is no id: %d, want 404", rec.Code)
+	}
+}
+
+// TestTheRecordCommandListensOnThisMachineAndWrites runs the app of the command, and
+// notes an expense over a real connection.
+func TestTheRecordCommandListensOnThisMachineAndWrites(t *testing.T) {
+	b := newBooks(t)
+	port := freePort(t)
+	var (
+		out bytes.Buffer
+		cfg config.Config
+	)
+	app := cmd.TailnetRecordApp(config.Config{DatabaseURL: databaseURL(t, b.pool), Timezone: time.UTC}, tailnetOwner, port, &out, fx.Populate(&cfg))
+	if err := app.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = app.Stop(context.Background()) })
+
+	addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(int(port)))
+	if cfg.HTTPAddr != addr || cfg.ReadOnly {
+		t.Errorf("listens on %q, read-only %v; want %q and a connection that writes", cfg.HTTPAddr, cfg.ReadOnly, addr)
+	}
+	wantOnlyLoopback(t, port)
+	if !strings.Contains(out.String(), "these pages write") {
+		t.Errorf("said %q, want it to say that the pages write", out.String())
+	}
+	client := &http.Client{
+		Transport:     &http.Transport{DisableKeepAlives: true},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	ask := func(method, path string, form url.Values, login string) (int, string) {
+		t.Helper()
+		var body io.Reader
+		if form != nil {
+			body = strings.NewReader(form.Encode())
+		}
+		req, err := http.NewRequestWithContext(t.Context(), method, "http://"+addr+path, body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Host = tailnetHost
+		req.Header.Set(loginHeader, login)
+		if form != nil {
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			req.Header.Set("Sec-Fetch-Site", "same-origin")
+		}
+		res, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = res.Body.Close() }()
+		page, err := io.ReadAll(res.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res.StatusCode, string(page)
+	}
+	if code, _ := ask("GET", "/app/expenses/new", nil, otherLogin); code != http.StatusForbidden {
+		t.Errorf("the form for another account: %d, want 403", code)
+	}
+	code, page := ask("GET", "/app/expenses/new", nil, ownerLogin)
+	token, key := formToken.FindStringSubmatch(page), formKey.FindStringSubmatch(page)
+	if code != http.StatusOK || token == nil || key == nil {
+		t.Fatalf("the form: %d\n%s", code, page)
+	}
+	filled := url.Values{"token": {token[1]}, "key": {key[1]}, "amount": {"80"}, "currency": {"TWD"}, "category": {"飲食/午餐"}, "account": {"國泰Cube 信用卡"}}
+	if code, _ := ask("POST", "/app/expenses", filled, otherLogin); code != http.StatusForbidden {
+		t.Errorf("an expense of another account: %d, want 403", code)
+	}
+	if code, page := ask("POST", "/app/expenses", filled, ownerLogin); code != http.StatusSeeOther {
+		t.Fatalf("the expense: %d\n%s", code, page)
+	}
+	if n := b.count(`SELECT count(*) FROM fin_transaction t JOIN inbox_item i ON i.id = t.inbox_item_id WHERE t.status = 'draft' AND i.source = 'web'`); n != 1 {
+		t.Errorf("%d drafts were noted over the connection, want one", n)
 	}
 }
 

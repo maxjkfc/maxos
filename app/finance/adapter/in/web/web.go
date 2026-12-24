@@ -66,8 +66,9 @@ type Ports struct {
 	ListParties  catalogusecase.ListParties
 	ListTags     catalogusecase.ListTags
 
-	// What the page that notes an expense calls. They are nil in an app whose pages only
-	// read, and the page is not there.
+	// What the page that notes an expense calls. The page is there only on a site that
+	// takes forms (webserver.Site.Writes), whether these are given or not; they may be
+	// nil in an app that has no bookkeeping use cases, as view.
 	NoteExpense        usecase.NoteExpense
 	ListNotedDrafts    usecase.ListNotedDrafts
 	ConfirmNotedDrafts usecase.ConfirmNotedDrafts

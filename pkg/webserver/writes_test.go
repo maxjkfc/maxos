@@ -75,12 +75,13 @@ func TestAFormIsDoneOnlyForAPageOfThisSiteWithItsToken(t *testing.T) {
 		t.Fatalf("a form of the page: %d to %q, want 303 to the page the action names", rec.Code, rec.Header().Get("Location"))
 	}
 	wantSecure(t, "the answer to a form", rec)
-	// A browser that says nothing of the site says where the page is from.
-	if rec := send(pages, "/app/things", url.Values{"token": {token}, "name": {"second"}}, map[string]string{"Origin": "https://maxos.example"}); rec.Code != http.StatusSeeOther {
-		t.Errorf("a form with the Origin of this site: %d, want 303", rec.Code)
+	if len(got) != 1 {
+		t.Fatalf("the action was done for %v, want the one form", got)
 	}
-	if len(got) != 2 {
-		t.Fatalf("the action was done for %v, want both", got)
+	// A last digit that is another one, whatever it was.
+	changed := token[:len(token)-1] + "0"
+	if changed == token {
+		changed = token[:len(token)-1] + "1"
 	}
 
 	for _, tt := range []struct {
@@ -92,11 +93,11 @@ func TestAFormIsDoneOnlyForAPageOfThisSiteWithItsToken(t *testing.T) {
 		{"from a site beside this one", url.Values{"token": {token}}, map[string]string{"Sec-Fetch-Site": "same-site"}},
 		{"typed into the address bar", url.Values{"token": {token}}, map[string]string{"Sec-Fetch-Site": "none"}},
 		{"from another site, which the Origin of this one does not make up for", url.Values{"token": {token}}, map[string]string{"Sec-Fetch-Site": "cross-site", "Origin": "https://maxos.example"}},
-		{"with the Origin of another site", url.Values{"token": {token}}, map[string]string{"Origin": "https://evil.example"}},
+		{"that only names this site as its Origin", url.Values{"token": {token}}, map[string]string{"Origin": "https://maxos.example"}},
 		{"with an Origin that is none", url.Values{"token": {token}}, map[string]string{"Origin": "null"}},
 		{"that says nothing of where it is from", url.Values{"token": {token}}, nil},
 		{"without the token", url.Values{}, sameOrigin},
-		{"with a token that was changed", url.Values{"token": {token[:len(token)-1] + "0"}}, sameOrigin},
+		{"with a token that was changed", url.Values{"token": {changed}}, sameOrigin},
 	} {
 		tt.form.Set("name", tt.name)
 		rec := send(pages, "/app/things", tt.form, tt.headers)
@@ -109,8 +110,8 @@ func TestAFormIsDoneOnlyForAPageOfThisSiteWithItsToken(t *testing.T) {
 	if rec := send(pages, "/app/things?token="+url.QueryEscape(token), url.Values{}, sameOrigin); rec.Code != http.StatusForbidden {
 		t.Errorf("a form with its token in the address: %d, want 403", rec.Code)
 	}
-	if len(got) != 2 {
-		t.Errorf("the action was done for %v, want nothing after the first two", got)
+	if len(got) != 1 {
+		t.Errorf("the action was done for %v, want nothing after the first", got)
 	}
 
 	// What an action refuses is a page with its status; a path with no action is not served.
@@ -126,7 +127,7 @@ func TestAFormIsDoneOnlyForAPageOfThisSiteWithItsToken(t *testing.T) {
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	rec = httptest.NewRecorder()
 	pages.ServeHTTP(rec, req)
-	if rec.Code != http.StatusUnauthorized || len(got) != 2 {
+	if rec.Code != http.StatusUnauthorized || len(got) != 1 {
 		t.Errorf("a form the guard refuses: %d, done for %v", rec.Code, got)
 	}
 }

@@ -28,6 +28,8 @@
 {{if .Drafts}}<ul class="noted">
 {{range .Drafts}}<li class="card">
 <div class="noted-head"><a href="{{.Href}}">{{.Title}}</a><span class="muted small">{{.Day}}・{{.Kind}}</span></div>
+{{with .Categories}}<div class="muted small">類別：{{range $i, $c := .}}{{if $i}}、{{end}}{{$c}}{{end}}</div>
+{{end}}
 {{range .Lines}}<div class="noted-head"><span class="muted small">{{.Account}}</span>{{template "amount" .Amount}}</div>
 {{end}}<div class="noted-actions">
 <form method="post" action="/app/expenses/{{.ID}}/confirm"><input type="hidden" name="token" value="{{$.Token}}"><button class="button-primary" type="submit" aria-label="確認 {{.Title}}">確認</button></form>

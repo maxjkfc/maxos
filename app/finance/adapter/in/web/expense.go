@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -44,6 +45,7 @@ const (
 // What the page says was just done, by the parameter done.
 var doneMessages = map[string]string{
 	"noted":     "已記成草稿。確認之後才算進餘額與支出。",
+	"already":   "這張表單先前已經送過，這次沒有再記一筆，也沒有改掉原本那筆。要改的話，丟掉下面那筆草稿再記一次。",
 	"confirmed": "已確認。",
 	"discarded": "已丟掉那筆草稿。",
 }
@@ -62,7 +64,9 @@ type expenseView struct {
 
 type notedDraftRow struct {
 	ID, Href, Day, Kind, Title string
-	// Lines are what it does to the accounts.
+	// Categories are the categories it is of, each once.
+	Categories []string
+	// Lines are what it does to the accounts, and to what parties owe.
 	Lines []notedDraftLine
 }
 
@@ -200,11 +204,16 @@ func notedDraft(r *refs, t usecase.NamedTransaction) notedDraftRow {
 		switch model.Book(p.Book) {
 		case model.BookAccount, model.BookInstalment:
 			row.Lines = append(row.Lines, notedDraftLine{Account: p.Name, Amount: r.signed(byCode[p.Currency], p.Quantity)})
+		case model.BookDealing:
+			row.Lines = append(row.Lines, notedDraftLine{Account: "往來：" + p.Name, Amount: r.signed(byCode[p.Currency], p.Quantity)})
 		case model.BookExpense, model.BookIncome:
-			if row.Title == "" {
-				row.Title = p.Name
+			if !slices.Contains(row.Categories, p.Name) {
+				row.Categories = append(row.Categories, p.Name)
 			}
 		}
+	}
+	if row.Title == "" {
+		row.Title = strings.Join(row.Categories, "、")
 	}
 	if row.Title == "" {
 		row.Title = row.Kind
@@ -219,9 +228,9 @@ func (h *handlers) noteExpense(r *http.Request) (string, error) {
 	if err != nil {
 		return "", webserver.BadRequest("表單不完整。請回到上一頁重新整理，再送一次。")
 	}
-	amount, err := decimal.NewFromString(strings.ReplaceAll(strings.TrimSpace(f.Get(fieldAmount)), ",", ""))
-	if err != nil || !amount.IsPositive() {
-		return "", webserver.BadRequest("金額要是大於 0 的數字，例如 120 或 85.5。")
+	amount, ok := amountOf(f.Get(fieldAmount))
+	if !ok {
+		return "", webserver.BadRequest("金額要是大於 0 的數字，例如 120、1,250 或 85.5。小數點用句點。")
 	}
 	day := h.today()
 	if value := f.Get(fieldDate); value != "" {
@@ -236,7 +245,7 @@ func (h *handlers) noteExpense(r *http.Request) (string, error) {
 	}
 	description := strings.TrimSpace(f.Get(fieldDescription))
 	user, _ := webserver.UserFrom(r.Context())
-	_, err = h.p.NoteExpense.NoteExpense(r.Context(), usecase.NoteExpenseInput{
+	noted, err := h.p.NoteExpense.NoteExpense(r.Context(), usecase.NoteExpenseInput{
 		NoteDetails: usecase.NoteDetails{
 			Source: webSource, Actor: user.Name, IdempotencyKey: key.String(),
 			// A form has no words of the owner, and the inbox refuses a key that comes
@@ -252,9 +261,32 @@ func (h *handlers) noteExpense(r *http.Request) (string, error) {
 	if err != nil {
 		return "", noteRefused(err)
 	}
+	// A key that noted an expense before notes nothing now, whatever the form says this
+	// time: the page must not say that it did.
+	done := "noted"
+	if noted.Duplicate {
+		done = "already"
+	}
 	return link(expenseHref, url.Values{
-		fieldAccount: {account}, fieldCategory: {category}, fieldCurrency: {currency}, "done": {"noted"},
+		fieldAccount: {account}, fieldCategory: {category}, fieldCurrency: {currency}, "done": {done},
 	}), nil
+}
+
+// amountPattern is an amount as a form may write it: digits, with commas between the
+// thousands or none at all, and a point before the decimals. No sign and no exponent,
+// and a comma is never a decimal point: 85,5 is refused, not read as 855.
+var amountPattern = regexp.MustCompile(`^(\d{1,3}(,\d{3})+|\d+)(\.\d+)?$`)
+
+// maxAmountLength is the longest an amount may be written, as the tools take it.
+const maxAmountLength = 40
+
+func amountOf(text string) (decimal.Decimal, bool) {
+	text = strings.TrimSpace(text)
+	if len(text) > maxAmountLength || !amountPattern.MatchString(text) {
+		return decimal.Decimal{}, false
+	}
+	amount, err := decimal.NewFromString(strings.ReplaceAll(text, ",", ""))
+	return amount, err == nil && amount.IsPositive()
 }
 
 // noteRefused is the page for an expense that was not noted: what the one who filled
@@ -266,8 +298,12 @@ func noteRefused(err error) error {
 		return &webserver.Error{Status: http.StatusBadRequest, Message: message, Err: err}
 	}
 	switch {
+	case errors.As(err, &name) && name.Ambiguous:
+		return refused("有兩個名稱只差大小寫或空白的帳戶或類別，這裡分不出選的是哪一個。這筆請 AI 記。")
 	case errors.As(err, &name):
 		return refused("選的帳戶、類別或幣別已經不能用了。請回到上一頁重新整理，再選一次。")
+	case errors.Is(err, model.ErrTextHasNUL):
+		return refused("說明裡有不能存的字元。")
 	case errors.As(err, &rate):
 		return refused("查不到這一天的匯率，這筆外幣支出沒有記下來。請稍後再試，或請 AI 記並給它台幣金額。")
 	case errors.Is(err, model.ErrTooManyDecimals):
@@ -313,6 +349,8 @@ func draftRefused(err error) error {
 		return &webserver.Error{Status: http.StatusBadRequest, Message: "這筆不是在這裡或由 AI 記的，不能在這裡處理。", Err: err}
 	case errors.Is(err, model.ErrNotDraft):
 		return &webserver.Error{Status: http.StatusBadRequest, Message: "這筆已經不是草稿了。", Err: err}
+	case errors.Is(err, model.ErrPartOfPlan):
+		return &webserver.Error{Status: http.StatusBadRequest, Message: "這是分期計畫裡的一期，不能單獨處理。", Err: err}
 	}
 	return fail(err)
 }

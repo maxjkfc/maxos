@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -82,19 +81,13 @@ func (s *Site) form(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
-// fromThisSite reports whether the browser says a page of this site sent the request.
-// Every browser of today says so with Sec-Fetch-Site; one that does not has to name
-// this site as the Origin. A request that says neither is refused.
+// fromThisSite reports whether the browser says a page of this site sent the request,
+// which every browser of today does with Sec-Fetch-Site. One that does not say is
+// refused: the Origin is no help, for a page sent with Referrer-Policy: no-referrer, as
+// these are, has its forms sent with an Origin of null.
 func fromThisSite(r *http.Request) bool {
-	if site := r.Header.Values("Sec-Fetch-Site"); len(site) > 0 {
-		return len(site) == 1 && site[0] == "same-origin"
-	}
-	origin := r.Header.Values("Origin")
-	if len(origin) != 1 {
-		return false
-	}
-	u, err := url.Parse(origin[0])
-	return err == nil && u.Host != "" && strings.EqualFold(u.Host, r.Host)
+	site := r.Header.Values("Sec-Fetch-Site")
+	return len(site) == 1 && site[0] == "same-origin"
 }
 
 // token is what a form of a page shown to user now carries: the time, and the MAC of
