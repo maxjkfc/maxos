@@ -76,6 +76,50 @@ func Load(requireAccess bool) (Config, error) {
 	return c, nil
 }
 
+// The environment variables of `view tailnet`.
+const (
+	TailscaleHostVariable  = "MAXOS_TAILSCALE_HOST"
+	TailscaleLoginVariable = "MAXOS_TAILSCALE_LOGIN"
+)
+
+// Tailnet is who may read the pages through `tailscale serve`, and by which name. Both
+// are personal data: they are settings, and no default.
+type Tailnet struct {
+	// Host is the full name of this machine in the tailnet, such as
+	// mac-mini.example-tailnet.ts.net, with no final dot.
+	Host string
+	// Login is the login name of the owner's Tailscale account, as Tailscale writes it.
+	Login string
+}
+
+// LoadTailnet reads the settings of `view tailnet`, apart from Load: no other command
+// needs them. Both are required, and they are reported together when missing. An error
+// does not repeat the value it refuses.
+func LoadTailnet() (Tailnet, error) {
+	t := Tailnet{
+		// `tailscale status --json` writes the name with a final dot.
+		Host:  strings.TrimSuffix(strings.TrimSpace(os.Getenv(TailscaleHostVariable)), "."),
+		Login: strings.TrimSpace(os.Getenv(TailscaleLoginVariable)),
+	}
+	var missing []string
+	if t.Host == "" {
+		missing = append(missing, TailscaleHostVariable)
+	}
+	if t.Login == "" {
+		missing = append(missing, TailscaleLoginVariable)
+	}
+	if len(missing) > 0 {
+		return Tailnet{}, fmt.Errorf("missing required environment variables: %s", strings.Join(missing, ", "))
+	}
+	// Serve answers only to names of the tailnet. An address or localhost here would let
+	// a page in a browser of this machine send the name the guard looks for.
+	name, ok := strings.CutSuffix(strings.ToLower(t.Host), ".ts.net")
+	if !ok || strings.ContainsAny(name, "/:@ ") {
+		return Tailnet{}, fmt.Errorf("%s must be the full name of this machine in the tailnet, such as mac-mini.example-tailnet.ts.net, with no https://, port or path", TailscaleHostVariable)
+	}
+	return t, nil
+}
+
 // MozeDirVariable names the environment variable that says where the files of a MOZE
 // import are.
 const MozeDirVariable = "MAXOS_MOZE_DIR"

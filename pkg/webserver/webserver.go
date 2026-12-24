@@ -9,7 +9,8 @@
 //   - Every route, the stylesheet and the answers to unknown paths and methods
 //     are behind the guard: there is no way to build the pages without one. For
 //     serve it is the Cloudflare Access verifier; for view, which listens on this
-//     machine only, a check that the request came from it.
+//     machine only, a check that the request came from it; for view tailnet, a check
+//     that `tailscale serve` passed it on for the owner.
 //   - Every response carries the security headers (see Secure).
 //   - Only GET (and HEAD) is served; any other method is 405. A write action later
 //     is a Post beside Get: it is where the check of the origin and of a token

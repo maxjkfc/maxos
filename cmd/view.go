@@ -17,7 +17,8 @@ import (
 )
 
 // viewHost is the only address that view listens on: this machine. It is not a setting,
-// because the pages it serves ask nobody who they are.
+// because the pages it serves ask nobody who they are, or take the word of a proxy on
+// this machine for it (`view tailnet`).
 const viewHost = "127.0.0.1"
 
 func newViewCmd() *cobra.Command {
@@ -38,6 +39,7 @@ func newViewCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().Uint16Var(&port, "port", 8090, "port to listen on")
+	cmd.AddCommand(newViewTailnetCmd())
 	return cmd
 }
 
@@ -45,6 +47,15 @@ func newViewCmd() *cobra.Command {
 // machine, which it says on out once it listens. A test runs it as well, with more
 // options, so that what it checks is what the command starts.
 func ViewApp(cfg config.Config, port uint16, out io.Writer, more ...fx.Option) *fx.App {
+	return localApp(cfg, port, ViewModule(), func(addr string) string {
+		return fmt.Sprintf("\n  http://%s%s/\n\n  Ctrl-C to stop\n\n", addr, webserver.Prefix)
+	}, out, more...)
+}
+
+// localApp is the pages of the database of cfg, which it cannot write, served on port of
+// this machine by the handler that handler provides. Once it listens it says on out what
+// banner makes of the address.
+func localApp(cfg config.Config, port uint16, handler fx.Option, banner func(addr string) string, out io.Writer, more ...fx.Option) *fx.App {
 	cfg.HTTPAddr = net.JoinHostPort(viewHost, strconv.Itoa(int(port)))
 	cfg.ReadOnly = true
 	return fx.New(
@@ -54,16 +65,16 @@ func ViewApp(cfg config.Config, port uint16, out io.Writer, more ...fx.Option) *
 		FinanceModule(),
 		RateModule(),
 		WebModule(),
-		ViewModule(),
-		fx.Invoke(serveHTTP, func(lc fx.Lifecycle) { sayWhere(lc, out, cfg.HTTPAddr) }),
+		handler,
+		fx.Invoke(serveHTTP, func(lc fx.Lifecycle) { sayWhere(lc, out, banner(cfg.HTTPAddr)) }),
 		fx.Options(more...),
 	)
 }
 
-// sayWhere prints the address of the pages once the server listens.
-func sayWhere(lc fx.Lifecycle, out io.Writer, addr string) {
+// sayWhere prints banner once the server listens.
+func sayWhere(lc fx.Lifecycle, out io.Writer, banner string) {
 	lc.Append(fx.StartHook(func(context.Context) error {
-		_, err := fmt.Fprintf(out, "\n  http://%s%s/\n\n  Ctrl-C to stop\n\n", addr, webserver.Prefix)
+		_, err := io.WriteString(out, banner)
 		return err
 	}))
 }
@@ -75,12 +86,18 @@ func ViewModule() fx.Option {
 }
 
 // newViewHandler is the pages for whoever sits at this machine. There is no token to
-// check, so what stands in front of them is onlyThisMachine. The MCP endpoint is not
-// here: its tools write.
+// check, so what stands in front of them is onlyThisMachine.
 func newViewHandler(pages *webserver.Registry) (http.Handler, error) {
+	return pagesOnly(pages, "本機", onlyThisMachine)
+}
+
+// pagesOnly is the pages and nothing else, with guard in front of all of them and of
+// what the mux answers on its own; user is who a page says is signed in. The MCP
+// endpoint is not here: its tools write.
+func pagesOnly(pages *webserver.Registry, user string, guard webserver.Guard) (http.Handler, error) {
 	web, err := pages.Pages(func(*http.Request) (webserver.User, bool) {
-		return webserver.User{Name: "本機"}, true
-	}, onlyThisMachine)
+		return webserver.User{Name: user}, true
+	}, guard)
 	if err != nil {
 		return nil, fmt.Errorf("build the pages: %w", err)
 	}
@@ -88,7 +105,7 @@ func newViewHandler(pages *webserver.Registry) (http.Handler, error) {
 	mux.Handle(webserver.Prefix+"/", web)
 	mux.Handle(webserver.Prefix, web)
 	mux.Handle("GET /{$}", http.RedirectHandler(webserver.Prefix+"/", http.StatusFound))
-	return webserver.Secure(onlyThisMachine(mux)), nil
+	return webserver.Secure(guard(mux)), nil
 }
 
 // onlyThisMachine refuses a request that did not come from this machine, or that was not
