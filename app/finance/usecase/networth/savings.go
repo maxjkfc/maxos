@@ -1,8 +1,11 @@
 package networth
 
 import (
+	"cmp"
+	"slices"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 
 	"github.com/maxjkfc/maxos/app/finance/domain/model"
@@ -11,11 +14,13 @@ import (
 
 // lived are the months that are over and in which something was earned or spent, oldest
 // first: those that tell how the owner lives. The month that today is in is not over, and a
-// month with nothing is one that the ledger does not have.
-func lived(months []usecase.NetWorthMonth, today time.Time) []usecase.NetWorthMonth {
+// month with nothing is one that the ledger does not have. Neither does it have all of the
+// month that it begins in, when its first day, which is first, is after the 1st.
+func lived(months []usecase.NetWorthMonth, today, first time.Time) []usecase.NetWorthMonth {
 	var out []usecase.NetWorthMonth
 	for _, m := range months {
-		if model.LastDayOf(m.Month).Before(today) && earningsOf(m).Any() {
+		begun := m.Month.Equal(model.MonthOf(first)) && first.Day() > 1
+		if model.LastDayOf(m.Month).Before(today) && !begun && earningsOf(m).Any() {
 			out = append(out, m)
 		}
 	}
@@ -27,8 +32,7 @@ func earningsOf(m usecase.NetWorthMonth) model.Earnings {
 }
 
 // savings adds up the months that were lived.
-func savings(months []usecase.NetWorthMonth, today time.Time) *usecase.NetWorthSavings {
-	months = lived(months, today)
+func savings(months []usecase.NetWorthMonth) *usecase.NetWorthSavings {
 	if len(months) == 0 {
 		return nil
 	}
@@ -38,7 +42,7 @@ func savings(months []usecase.NetWorthMonth, today time.Time) *usecase.NetWorthS
 	}
 	s := &usecase.NetWorthSavings{
 		Months: len(months), From: months[0].Month, To: months[len(months)-1].Month,
-		Income: all.Income, Rewards: all.Rewards, Expense: all.Expense, Saved: all.Saved(),
+		Income: all.Income, Rewards: all.Rewards, Earned: all.Income.Add(all.Rewards), Expense: all.Expense, Saved: all.Saved(),
 	}
 	if rate, ok := all.SavingRate(); ok {
 		s.Rate = &rate
@@ -46,10 +50,10 @@ func savings(months []usecase.NetWorthMonth, today time.Time) *usecase.NetWorthS
 	return s
 }
 
-// reserve is how long what the accounts hold of currencies would pay for a month as the
-// latest months that were lived cost.
-func (b *priceBook) reserve(months []usecase.NetWorthMonth, lines []usecase.NetWorthLine, today time.Time) *usecase.NetWorthReserve {
-	months = lived(months, today)
+// reserve is how long what the accounts hold of currencies, those that are loans aside, would
+// pay for a month as the latest months that were lived cost. Without the rate of a currency
+// that is held there is none, and the codes of those are returned.
+func (b *priceBook) reserve(months []usecase.NetWorthMonth, balances []model.Balance, accounts map[uuid.UUID]model.Account, today time.Time) (*usecase.NetWorthReserve, []string) {
 	if len(months) > usecase.MaxReserveMonths {
 		months = months[len(months)-usecase.MaxReserveMonths:]
 	}
@@ -58,21 +62,31 @@ func (b *priceBook) reserve(months []usecase.NetWorthMonth, lines []usecase.NetW
 		spent = spent.Add(m.Expense)
 	}
 	if !spent.IsPositive() {
-		return nil
+		return nil, nil
 	}
-	r := &usecase.NetWorthReserve{OverMonths: len(months), MonthlyExpense: spent.DivRound(decimal.NewFromInt(int64(len(months))), b.places)}
-	for _, l := range lines {
-		if !b.currency[l.InstrumentID] {
-			continue
+	held := make(map[uuid.UUID]decimal.Decimal)
+	for _, balance := range balances {
+		if b.currency[balance.InstrumentID] && accounts[balance.AccountID].Kind != model.AccountKindLoan {
+			held[balance.InstrumentID] = held[balance.InstrumentID].Add(balance.Quantity).Add(balance.UnbilledInstalment)
 		}
-		value, ok := b.Value(l.InstrumentID, l.Held.Add(l.Unbilled), today)
+	}
+	r := &usecase.NetWorthReserve{OverMonths: len(months)}
+	var without []string
+	for id, quantity := range held {
+		value, ok := b.Value(id, quantity, today)
 		if !ok {
-			return nil
+			without = append(without, b.codes[id])
 		}
 		r.AtHand = r.AtHand.Add(value)
 	}
-	if r.AtHand.IsPositive() {
-		r.Months = r.AtHand.DivRound(r.MonthlyExpense, 1)
+	if len(without) > 0 {
+		slices.SortFunc(without, cmp.Compare)
+		return nil, without
 	}
-	return r
+	n := decimal.NewFromInt(int64(len(months)))
+	r.MonthlyExpense = spent.DivRound(n, b.places)
+	if r.AtHand.IsPositive() {
+		r.Months = r.AtHand.Mul(n).DivRound(spent, 1)
+	}
+	return r, nil
 }

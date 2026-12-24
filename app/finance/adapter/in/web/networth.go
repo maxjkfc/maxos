@@ -31,6 +31,8 @@ type netWorthView struct {
 	// Savings and Reserve are nil when there is no month that tells them.
 	Savings *savingsView
 	Reserve *reserveView
+	// ReserveWithout are the currencies whose rate is missing, for which there is no reserve.
+	ReserveWithout []string
 }
 
 // savingsView is what was saved in the months that tell how the owner lives.
@@ -161,9 +163,10 @@ func buildNetWorth(r *refs, in usecase.GetNetWorthOutput) netWorthView {
 	if s := in.Savings; s != nil {
 		v.Savings = &savingsView{
 			Rate: percentText(s.Rate), Months: s.Months, From: webserver.FormatMonth(s.From), To: webserver.FormatMonth(s.To),
-			Earned: r.base(s.Income.Add(s.Rewards)), Expense: r.base(s.Expense), Saved: r.signed(model.BaseCurrencyID, s.Saved),
+			Earned: r.base(s.Earned), Expense: r.base(s.Expense), Saved: r.signed(model.BaseCurrencyID, s.Saved),
 		}
 	}
+	v.ReserveWithout = in.ReserveWithout
 	if x := in.Reserve; x != nil {
 		v.Reserve = &reserveView{
 			Months: webserver.FormatAmount(x.Months, 1), AtHand: r.base(x.AtHand), MonthlyExpense: r.base(x.MonthlyExpense), OverMonths: x.OverMonths,
