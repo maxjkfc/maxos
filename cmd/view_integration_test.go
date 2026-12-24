@@ -26,6 +26,12 @@ import (
 // viewHandler is what view serves, on pool, with the clock of the tests and no prices.
 func viewHandler(t *testing.T, pool *pgxpool.Pool) (http.Handler, *webserver.Registry) {
 	t.Helper()
+	return pagesHandler(t, pool, cmd.ViewModule())
+}
+
+// pagesHandler is what module serves of the pages, on pool, as viewHandler.
+func pagesHandler(t *testing.T, pool *pgxpool.Pool, module fx.Option) (http.Handler, *webserver.Registry) {
+	t.Helper()
 	var (
 		handler http.Handler
 		pages   *webserver.Registry
@@ -40,7 +46,7 @@ func viewHandler(t *testing.T, pool *pgxpool.Pool) (http.Handler, *webserver.Reg
 		cmd.CatalogModule(),
 		cmd.FinanceModule(),
 		cmd.WebModule(),
-		cmd.ViewModule(),
+		module,
 		historyOption(nil),
 		fx.Populate(&handler, &pages),
 	)
@@ -67,14 +73,42 @@ func databaseURL(t *testing.T, pool *pgxpool.Pool) string {
 	return "postgres://" + c.User + "@" + net.JoinHostPort(c.Host, strconv.Itoa(int(c.Port))) + "/" + name + "?sslmode=disable"
 }
 
-// TestTheViewCommandListensOnThisMachineAndCannotWrite runs the app of the command.
-func TestTheViewCommandListensOnThisMachineAndCannotWrite(t *testing.T) {
+func freePort(t *testing.T) uint16 {
+	t.Helper()
 	free, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	port := uint16(free.Addr().(*net.TCPAddr).Port)
 	_ = free.Close()
+	return port
+}
+
+// wantOnlyLoopback dials port on the other addresses of this machine, by which others
+// reach it, the tailnet among them: nothing may answer. It looks at the socket itself. A
+// machine with no network has none to try.
+func wantOnlyLoopback(t *testing.T, port uint16) {
+	t.Helper()
+	others, err := net.InterfaceAddrs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, other := range others {
+		ip, ok := other.(*net.IPNet)
+		if !ok || ip.IP.IsLoopback() || ip.IP.To4() == nil {
+			continue
+		}
+		conn, err := net.DialTimeout("tcp", net.JoinHostPort(ip.IP.String(), strconv.Itoa(int(port))), time.Second)
+		if err == nil {
+			_ = conn.Close()
+			t.Errorf("%s answers on the port of the pages, want only 127.0.0.1 to", ip.IP)
+		}
+	}
+}
+
+// TestTheViewCommandListensOnThisMachineAndCannotWrite runs the app of the command.
+func TestTheViewCommandListensOnThisMachineAndCannotWrite(t *testing.T) {
+	port := freePort(t)
 	var (
 		out  bytes.Buffer
 		pool *pgxpool.Pool
@@ -90,23 +124,7 @@ func TestTheViewCommandListensOnThisMachineAndCannotWrite(t *testing.T) {
 	if cfg.HTTPAddr != addr {
 		t.Errorf("listens on %q, want %q: nothing but this machine", cfg.HTTPAddr, addr)
 	}
-	// The socket itself: the other addresses of this machine, by which others reach it,
-	// have nothing on the port. A machine with no network has none to try.
-	others, err := net.InterfaceAddrs()
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, other := range others {
-		ip, ok := other.(*net.IPNet)
-		if !ok || ip.IP.IsLoopback() || ip.IP.To4() == nil {
-			continue
-		}
-		conn, err := net.DialTimeout("tcp", net.JoinHostPort(ip.IP.String(), strconv.Itoa(int(port))), time.Second)
-		if err == nil {
-			_ = conn.Close()
-			t.Errorf("%s answers on the port of view, want only 127.0.0.1 to", ip.IP)
-		}
-	}
+	wantOnlyLoopback(t, port)
 	url := "http://" + addr + "/app/"
 	if !strings.Contains(out.String(), url) {
 		t.Errorf("said %q, want the address %s", out.String(), url)

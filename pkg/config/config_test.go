@@ -80,6 +80,71 @@ func TestLoadRefusesATimezoneThatIsNotOne(t *testing.T) {
 	}
 }
 
+func TestLoadTailnetTakesTheNameAndTheAccount(t *testing.T) {
+	// As `tailscale status --json` writes the name, with the final dot.
+	t.Setenv("MAXOS_TAILSCALE_HOST", " mac-mini.example-tailnet.ts.net. ")
+	t.Setenv("MAXOS_TAILSCALE_LOGIN", " you@example.com ")
+
+	got, err := config.LoadTailnet()
+
+	want := config.Tailnet{Host: "mac-mini.example-tailnet.ts.net", Login: "you@example.com"}
+	if err != nil || got != want {
+		t.Fatalf("LoadTailnet = %+v, %v, want %+v", got, err, want)
+	}
+}
+
+func TestLoadTailnetRefusesWhatIsNotSet(t *testing.T) {
+	for _, tt := range []struct {
+		name, host, login string
+		want              []string
+	}{
+		{"neither", "", "", []string{"MAXOS_TAILSCALE_HOST", "MAXOS_TAILSCALE_LOGIN"}},
+		{"no account", "mac-mini.example-tailnet.ts.net", "", []string{"MAXOS_TAILSCALE_LOGIN"}},
+		{"an account of spaces", "mac-mini.example-tailnet.ts.net", "   ", []string{"MAXOS_TAILSCALE_LOGIN"}},
+		{"no name", "", "you@example.com", []string{"MAXOS_TAILSCALE_HOST"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("MAXOS_TAILSCALE_HOST", tt.host)
+			t.Setenv("MAXOS_TAILSCALE_LOGIN", tt.login)
+
+			_, err := config.LoadTailnet()
+
+			if err == nil {
+				t.Fatal("LoadTailnet took it, want it refused")
+			}
+			for _, name := range tt.want {
+				if !strings.Contains(err.Error(), name) {
+					t.Errorf("err = %q, want it to name %s", err, name)
+				}
+			}
+		})
+	}
+}
+
+func TestLoadTailnetRefusesANameThatIsNotOfATailnet(t *testing.T) {
+	for _, host := range []string{
+		"localhost",
+		"127.0.0.1",
+		"mac-mini",
+		"maxos.example.com",
+		"mac-mini.example-tailnet.ts.net.evil.example",
+		"https://mac-mini.example-tailnet.ts.net",
+		"mac-mini.example-tailnet.ts.net:443",
+		"mac-mini.example-tailnet.ts.net/app/",
+	} {
+		t.Run(host, func(t *testing.T) {
+			t.Setenv("MAXOS_TAILSCALE_HOST", host)
+			t.Setenv("MAXOS_TAILSCALE_LOGIN", "you@example.com")
+
+			_, err := config.LoadTailnet()
+
+			if err == nil || !strings.Contains(err.Error(), "MAXOS_TAILSCALE_HOST") {
+				t.Fatalf("LoadTailnet = %v, want it to refuse the name", err)
+			}
+		})
+	}
+}
+
 func TestMozeDirIsWhatTheVariableSaysOrUnderTheHome(t *testing.T) {
 	t.Run("the variable", func(t *testing.T) {
 		t.Setenv("MAXOS_MOZE_DIR", "  /data/moze ")

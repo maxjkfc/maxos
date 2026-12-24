@@ -12,7 +12,7 @@ SHELL := /bin/bash
 .SHELLFLAGS := -euo pipefail -c
 LOAD_ENV := set -a; [ -f .env ] && . ./.env; set +a; export PGPASSWORD="$$POSTGRES_PASSWORD";
 
-.PHONY: up down migrate view sqlc sqlc-check test-db trial-db backup backup-check restore check tunnel-up
+.PHONY: up down migrate view view-tailnet sqlc sqlc-check test-db trial-db backup backup-check restore check tunnel-up
 
 up:
 	docker compose up -d --wait postgres
@@ -27,6 +27,11 @@ migrate:
 # MAXOS_DB_NAME in .env names. Ctrl-C stops it.
 view: up
 	$(LOAD_ENV) MAXOS_DATABASE_URL="postgres://maxos@127.0.0.1:55432/$${MAXOS_DB_NAME:?set MAXOS_DB_NAME in .env}?sslmode=disable" go run . view
+
+# The same pages for a phone, through `tailscale serve`, which this does not run (see
+# README). Only the account that MAXOS_TAILSCALE_LOGIN names in .env gets in.
+view-tailnet: up
+	$(LOAD_ENV) MAXOS_DATABASE_URL="postgres://maxos@127.0.0.1:55432/$${MAXOS_DB_NAME:?set MAXOS_DB_NAME in .env}?sslmode=disable" go run . view tailnet
 
 sqlc:
 	docker run --rm -v "$(CURDIR):/src" -w /src $(SQLC_IMAGE) generate

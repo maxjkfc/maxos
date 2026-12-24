@@ -19,6 +19,7 @@ cp .env.example .env     # set POSTGRES_PASSWORD (and the Access values for `ser
 make up                  # start PostgreSQL (127.0.0.1:55432)
 make migrate             # apply migrations to the database maxos
 make view                # show the pages at http://127.0.0.1:8090/app/, on this machine only; shows the database MAXOS_DB_NAME in .env names
+make view-tailnet        # the same pages for your own Tailscale account, through `tailscale serve` (see Web pages below)
 make check               # go vet + golangci-lint + go test against a real Postgres (maxos_test) + sqlc drift check
 make sqlc                # regenerate app/*/adapter/out/persistence/postgres/dbgen (Docker)
 make backup              # write the real ledger to ~/maxos-backups and check that the file restores
@@ -33,6 +34,7 @@ Commands (`maxos <command>`), configured through environment variables:
 | `migrate`   | Apply migrations                                                    | `MAXOS_DATABASE_URL`                                                      |
 | `serve`     | HTTP MCP endpoint at `/mcp` and the read-only pages under `/app/`, every request verified by Access JWT | `MAXOS_DATABASE_URL`, `MAXOS_ACCESS_TEAM_DOMAIN`, `MAXOS_ACCESS_AUD`      |
 | `view`      | The read-only pages on this machine only (`127.0.0.1`, `--port`, default 8090), with no sign-in and a database connection that refuses writes | `MAXOS_DATABASE_URL` |
+| `view tailnet` | The same pages for your own Tailscale account, through `tailscale serve` on this machine (listens on `127.0.0.1`, `--port`, default 8091) | `MAXOS_DATABASE_URL`, `MAXOS_TAILSCALE_HOST`, `MAXOS_TAILSCALE_LOGIN` |
 | `mcp-stdio` | MCP over stdio for local clients (actor `local`, source `mcp-stdio`) | `MAXOS_DATABASE_URL`                                                      |
 | `import moze plan\|apply\|confirm\|verify\|status\|void` | Bring a MOZE export into the ledger as drafts, confirm it month by month and compare it with the export (see [Import from MOZE](#import-from-moze) below) | `MAXOS_DATABASE_URL` (not for `plan`); `MAXOS_MOZE_DIR` is optional |
 
@@ -55,6 +57,42 @@ To look at the pages without Cloudflare, run `make view` and open http://127.0.0
 The pages of `serve` need the same Cloudflare Access setup as `/mcp` (issue #2): they sit behind the same Access verifier, so a request without a valid `Cf-Access-Jwt-Assertion` header gets the same `401` as `/mcp`, the `CF_Authorization` cookie alone is not honoured, and `serve` has no switch that turns verification off, locally included. The verifier and the security headers are in front of the whole server, including what its router answers on its own: without a token even `/`, `//app`, `/app/../mcp` or `OPTIONS *` is a `401` and never a redirect, a `404` or a bare `200`, so the paths that exist are not told to anyone who is not signed in. `/mcp` carries the same headers, with `Cache-Control: no-store, no-transform`. The public hostname of the tunnel has to route `/app/*` to the app as well as `/mcp`, and the Access application has to cover both paths. The tests sign their own tokens with a self-signed key (`internal/webtest`); real Access is not reachable from them.
 
 Design, routes and how a write action would be added later: [docs/design/web-readonly.md](docs/design/web-readonly.md).
+
+### On a phone, through Tailscale
+
+`maxos view tailnet` (`make view-tailnet`) shows the pages of `view` to your own Tailscale account and to no other account of the tailnet. It listens on `127.0.0.1` only, has no `/mcp` and cannot write. `tailscale serve`, run on the same machine, forwards HTTPS from the tailnet to it and says who is asking. A request is answered only when its `Host` is this machine's name in the tailnet and it carries exactly one `Tailscale-User-Login`, equal to your account; another account, a tagged device and Funnel get `403`.
+
+Set both in `.env`; the command does not start without them:
+
+```sh
+MAXOS_TAILSCALE_HOST=mac-mini.example-tailnet.ts.net  # tailscale status --json | jq -r .Self.DNSName
+MAXOS_TAILSCALE_LOGIN=you@example.com                 # tailscale status --json | jq -r '.User[.Self.UserID|tostring].LoginName'
+```
+
+Turn it on. `tailscale serve` needs HTTPS certificates enabled for the tailnet, and a certificate puts the name of the machine in the public Certificate Transparency log.
+
+```sh
+tailscale serve status     # 443 has to be free: `tailscale serve` below would replace what it serves
+make view-tailnet          # stays in the foreground
+tailscale serve --bg 8091  # in another terminal, on the same machine
+```
+
+Then open `https://mac-mini.example-tailnet.ts.net/app/` on the phone (your own name of the machine). When 443 already serves something, take another port: `tailscale serve --bg --https=8443 8091`, `https://…:8443/app/` on the phone, and `--https=8443` in the command that turns it off.
+
+Turn it off, both parts: the forwarding outlives the program and a reboot, and would pass on to whatever listens on the port next. `off` removes every path served on 443.
+
+```sh
+tailscale serve --https=443 off
+# and Ctrl-C in the terminal of make view-tailnet
+```
+
+Limits:
+
+- Every device of your Tailscale account can read the pages, ones added later included. A server added with an auth key of yours, without a tag, is one.
+- A program on this machine can connect to the port and write the headers itself, just as it can read the pages of `view`.
+- Only the web server of `tailscale serve` removes headers that a sender wrote. Never point `tailscale funnel`, `tailscale serve --tcp` or `--tls-terminated-tcp`, another proxy or a tunnel at the port.
+- It needs Tailscale with a network interface of its own, as the macOS app has: `tailscale status --json | jq .TUN` must say `true`. `tailscaled --tun=userspace-networking` forwards connections from the tailnet to `127.0.0.1` itself, past `serve`, with whatever headers the sender writes.
+- Serve nothing else under the same name and port (`--set-path`): a script of another service there is of the same origin as the pages, and could read them in your browser.
 
 ## Import from MOZE
 
