@@ -35,6 +35,29 @@ type netWorthView struct {
 	ReserveWithout []string
 	// Goal is nil when the owner has set none.
 	Goal *goalView
+	// Mix is nil when the owner has set none.
+	Mix *mixView
+}
+
+// mixView is the mix that the owner wants, beside what the net worth is made of.
+type mixView struct {
+	// Compared is false when the net worth is not above nothing, and only what is wanted and
+	// what there is are written.
+	Compared bool
+	Band     string
+	// Off is whether any sort is that far from what is wanted.
+	Off  bool
+	Rows []mixRow
+}
+
+type mixRow struct {
+	Label           string
+	Target, Percent string
+	Value           amountView
+	TargetValue     *amountView
+	// Move is what is to be added, with its sign; nil when nothing is compared.
+	Move *amountView
+	Off  bool
 }
 
 // goalView is the goal of the owner and how far the net worth is from it. The texts are empty
@@ -116,7 +139,7 @@ func (h *handlers) netWorth(r *http.Request) (webserver.Page, error) {
 	if _, err := queryOf(r); err != nil {
 		return webserver.Page{}, err
 	}
-	worth, err := h.p.GetNetWorth.GetNetWorth(ctx, usecase.GetNetWorthInput{Composition: true, Goal: true})
+	worth, err := h.p.GetNetWorth.GetNetWorth(ctx, usecase.GetNetWorthInput{Composition: true, Goal: true, Mix: true})
 	if err != nil {
 		return webserver.Page{}, fail(err)
 	}
@@ -202,6 +225,20 @@ func buildNetWorth(r *refs, in usecase.GetNetWorthOutput) netWorthView {
 			goal.MonthsLeft, goal.NeededMonthly, goal.ThisMonth = strconv.Itoa(*g.MonthsLeft), new(r.base(*g.NeededMonthly)), *g.MonthsLeft == 0
 		}
 		v.Goal = goal
+	}
+	if m := in.Mix; m != nil {
+		mix := &mixView{Compared: m.Compared, Band: webserver.FormatAmount(m.Band, 0)}
+		for _, s := range m.Shares {
+			row := mixRow{
+				Label: netWorthClassLabel(s.Class), Target: webserver.FormatAmount(s.Target, 1) + "%", Percent: percentText(s.Percent), Value: r.base(s.Value), Off: s.Off,
+			}
+			if s.Move != nil {
+				row.TargetValue, row.Move = new(r.base(*s.TargetValue)), new(r.changed(model.BaseCurrencyID, *s.Move))
+			}
+			mix.Off = mix.Off || s.Off
+			mix.Rows = append(mix.Rows, row)
+		}
+		v.Mix = mix
 	}
 	if x := in.Reserve; x != nil {
 		v.Reserve = &reserveView{

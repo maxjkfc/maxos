@@ -442,3 +442,79 @@ func TestTheCashFlowSaysWhatIsToBePaidAndWhen(t *testing.T) {
 		t.Errorf("the average is %+v", a)
 	}
 }
+
+func TestTheOwnerSetsTheMixTheyWant(t *testing.T) {
+	b := newBooksOfAllKinds(t)
+	b.prices["BTC"] = map[string]string{"2026-11-14": "3000000"}
+	confirmed := func(tool string, args map[string]any) {
+		t.Helper()
+		var got recorded
+		b.ok(tool, asked(args), &got)
+		b.confirm(got.Draft.ID)
+	}
+	// 100,000 earned, of which 30,000 bought 0.01 BTC, which is worth 30,000 today; 2,000 are owed on the card.
+	confirmed("record_income", map[string]any{"date": "2026-10-01", "account": "國泰銀行", "currency": "TWD", "lines": []map[string]any{{"category": "薪水", "amount": "100000"}}})
+	confirmed("record_trade", map[string]any{
+		"date": "2026-10-05", "direction": "buy", "instrument": "BTC", "quantity": "0.01", "account": "海妖", "cash_account": "國泰銀行", "currency": "TWD", "amount": "30000",
+	})
+	b.spend("2000", map[string]any{"date": "2026-10-20"})
+
+	type share struct {
+		Class   string
+		Target  string `json:"target_percent"`
+		Value   string `json:"value_twd"`
+		Percent string
+		Wanted  string `json:"target_value_twd"`
+		Move    string `json:"move_twd"`
+		Off     bool   `json:"off_target"`
+	}
+	type mix struct {
+		Compared bool
+		Band     string `json:"band_percent"`
+		Shares   []share
+	}
+	var worth struct {
+		Total string `json:"total_twd"`
+		Mix   *mix   `json:"target_mix"`
+	}
+	b.ok("get_net_worth", map[string]any{}, &worth)
+	if worth.Mix != nil || worth.Total != "98000" {
+		t.Fatalf("before a mix is set: %+v", worth)
+	}
+	b.refused("set_target_mix", map[string]any{}, "give either the percents, or remove")
+	b.refused("set_target_mix", map[string]any{"twd_percent": "100", "remove": true}, "give either the percents, or remove")
+	b.refused("set_target_mix", map[string]any{"twd_percent": "60", "crypto_percent": "30"}, "refused", "add up to 100, not 90", "Nothing was changed")
+	b.refused("set_target_mix", map[string]any{"twd_percent": "60.25", "crypto_percent": "39.75"}, "refused", "one decimal place")
+	b.refused("set_target_mix", map[string]any{"twd_percent": "110", "crypto_percent": "-10"}, "refused", "0 or more")
+	b.ok("set_target_mix", map[string]any{"remove": true}, &struct{}{}) // none is set: it is done
+
+	var got struct {
+		Total string `json:"net_worth_twd"`
+		Mix   *mix   `json:"target_mix"`
+	}
+	b.ok("set_target_mix", map[string]any{"twd_percent": "50", "crypto_percent": "40", "stock_percent": "10"}, &got)
+	want := mix{Compared: true, Band: "5", Shares: []share{
+		{Class: "twd", Target: "50", Value: "68000", Percent: "69.4", Wanted: "49000", Move: "-19000", Off: true},
+		{Class: "crypto", Target: "40", Value: "30000", Percent: "30.6", Wanted: "39200", Move: "9200", Off: true},
+		{Class: "stock", Target: "10", Value: "0", Percent: "0", Wanted: "9800", Move: "9800", Off: true},
+	}}
+	if got.Total != "98000" || got.Mix == nil || fmt.Sprint(*got.Mix) != fmt.Sprint(want) {
+		t.Fatalf("set: %+v of %s, want %+v", got.Mix, got.Total, want)
+	}
+	b.ok("get_net_worth", map[string]any{}, &worth)
+	if worth.Mix == nil || fmt.Sprint(*worth.Mix) != fmt.Sprint(want) {
+		t.Errorf("the net worth says of it: %+v", worth.Mix)
+	}
+	// Set again, it takes the place of all of the other: the stock is no longer wanted, and is not listed.
+	got.Mix = nil
+	b.ok("set_target_mix", map[string]any{"twd_percent": "69.5", "crypto_percent": "30.5"}, &got)
+	if m := got.Mix; len(m.Shares) != 2 || m.Shares[0].Off || m.Shares[1].Off || m.Shares[1].Move != "-110" {
+		t.Errorf("set again: %+v", m)
+	}
+	b.ok("set_target_mix", map[string]any{"remove": true}, &got)
+	worth.Mix, got.Mix = nil, nil
+	b.ok("get_net_worth", map[string]any{}, &worth)
+	if got.Mix != nil || worth.Mix != nil || b.count(`SELECT count(*) FROM fin_target_mix`) != 0 {
+		t.Errorf("taken away: %+v and %+v", got.Mix, worth.Mix)
+	}
+}

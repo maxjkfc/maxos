@@ -31,6 +31,7 @@ type Service struct {
 	instruments  repo.InstrumentRepo
 	bases        repo.CostBasisRepo
 	goals        repo.GoalRepo
+	mixes        repo.MixRepo
 	charges      repo.RecurringRepo
 	prices       rate.History
 	clock        clock.Clock
@@ -42,16 +43,17 @@ var (
 	_ usecase.SetCostBasis   = (*Service)(nil)
 	_ usecase.SetGoal        = (*Service)(nil)
 	_ usecase.GetCashFlow    = (*Service)(nil)
+	_ usecase.SetTargetMix   = (*Service)(nil)
 )
 
 // New returns the use cases.
-func New(transactions repo.TransactionRepo, accounts repo.AccountRepo, instruments repo.InstrumentRepo, bases repo.CostBasisRepo, goals repo.GoalRepo, charges repo.RecurringRepo, prices rate.History, clk clock.Clock) *Service {
-	return &Service{transactions: transactions, accounts: accounts, instruments: instruments, bases: bases, goals: goals, charges: charges, prices: prices, clock: clk}
+func New(transactions repo.TransactionRepo, accounts repo.AccountRepo, instruments repo.InstrumentRepo, bases repo.CostBasisRepo, goals repo.GoalRepo, mixes repo.MixRepo, charges repo.RecurringRepo, prices rate.History, clk clock.Clock) *Service {
+	return &Service{transactions: transactions, accounts: accounts, instruments: instruments, bases: bases, goals: goals, mixes: mixes, charges: charges, prices: prices, clock: clk}
 }
 
 // Module provides the use cases to the Fx graph.
 func Module() fx.Option {
-	return fx.Provide(fx.Annotate(New, fx.As(new(usecase.GetNetWorth)), fx.As(new(usecase.GetInvestments)), fx.As(new(usecase.SetCostBasis)), fx.As(new(usecase.SetGoal)), fx.As(new(usecase.GetCashFlow))))
+	return fx.Provide(fx.Annotate(New, fx.As(new(usecase.GetNetWorth)), fx.As(new(usecase.GetInvestments)), fx.As(new(usecase.SetCostBasis)), fx.As(new(usecase.SetGoal)), fx.As(new(usecase.GetCashFlow)), fx.As(new(usecase.SetTargetMix))))
 }
 
 // GetNetWorth reads the flows once, which every day is worked out of, and the prices of the
@@ -83,16 +85,20 @@ func (s *Service) read(ctx context.Context, in usecase.GetNetWorthInput, priced 
 	}
 	out := usecase.GetNetWorthOutput{Day: today}
 	if len(flows) == 0 {
-		if !in.Goal {
-			return reading{out: out}, nil
-		}
 		// Nothing is confirmed: the net worth is nothing, and a goal is as far as it is.
-		base, err := s.instruments.Get(ctx, model.BaseCurrencyID)
-		if err != nil {
-			return reading{}, fmt.Errorf("get the base currency: %w", err)
+		if in.Goal {
+			base, err := s.instruments.Get(ctx, model.BaseCurrencyID)
+			if err != nil {
+				return reading{}, fmt.Errorf("get the base currency: %w", err)
+			}
+			if err := s.goal(ctx, &out, int32(base.Decimals)); err != nil {
+				return reading{}, err
+			}
 		}
-		if err := s.goal(ctx, &out, int32(base.Decimals)); err != nil {
-			return reading{}, err
+		if in.Mix {
+			if err := s.mix(ctx, &out, nil); err != nil {
+				return reading{}, err
+			}
 		}
 		return reading{out: out}, nil
 	}
@@ -151,6 +157,11 @@ func (s *Service) read(ctx context.Context, in usecase.GetNetWorthInput, priced 
 	out.Savings = savings(months)
 	if in.Goal {
 		if err := s.goal(ctx, &out, book.places); err != nil {
+			return reading{}, err
+		}
+	}
+	if in.Mix {
+		if err := s.mix(ctx, &out, book); err != nil {
 			return reading{}, err
 		}
 	}

@@ -93,6 +93,7 @@ type book struct {
 	accounts    accountList
 	instruments instrumentList
 	goal        *oneGoal
+	mix         *oneMix
 	charges     chargeList
 }
 
@@ -130,7 +131,7 @@ func (b *book) owed(instrument uuid.UUID, quantity string) {
 
 func (b *book) read(t *testing.T, in usecase.GetNetWorthInput, prices priceList) usecase.GetNetWorthOutput {
 	t.Helper()
-	out, err := networth.New(&b.ledger, b.accounts, b.instruments, nil, b.goal, b.charges, prices, clockAt(today)).GetNetWorth(context.Background(), in)
+	out, err := networth.New(&b.ledger, b.accounts, b.instruments, nil, b.goal, b.mix, b.charges, prices, clockAt(today)).GetNetWorth(context.Background(), in)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +151,7 @@ var (
 // newBook has two banks of two institutions, cash, a card of the first institution and a broker
 // of the second.
 func newBook() *book {
-	b := &book{goal: &oneGoal{}}
+	b := &book{goal: &oneGoal{}, mix: &oneMix{}}
 	for _, a := range []uuid.UUID{bankA, bankB, cash, card, broker} {
 		b.accounts.accounts = append(b.accounts.accounts, model.Account{ID: a, Kind: model.AccountKind(kindOf[a]), InstitutionID: institutionOf[a]})
 	}
