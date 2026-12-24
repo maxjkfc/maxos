@@ -90,6 +90,25 @@ func (h *Holding) set(b CostBasis) {
 	}
 }
 
+// undo takes a payment of a correction away from the earlier corrections that went the other
+// way, the latest first, and returns what is left of it. So what one reconciliation finds and
+// another misses, in whichever order, was never money that was in.
+func (h *Holding) undo(paid decimal.Decimal) decimal.Decimal {
+	for i := len(h.Payments) - 1; i >= 0 && !paid.IsZero(); i-- {
+		p := &h.Payments[i]
+		if !p.corrected || p.Amount.Sign() != -paid.Sign() {
+			continue
+		}
+		cut := decimal.Min(p.Amount.Abs(), paid.Abs())
+		if paid.IsNegative() {
+			cut = cut.Neg()
+		}
+		p.Amount, paid = p.Amount.Add(cut), paid.Sub(cut)
+	}
+	h.Payments = slices.DeleteFunc(h.Payments, func(p Payment) bool { return p.corrected && p.Amount.IsZero() })
+	return paid
+}
+
 // AverageCost is what one unit cost, and zero of nothing. What is missing carries no cost.
 func (h Holding) AverageCost() decimal.Decimal {
 	held := h.Quantity.Sub(h.missing)
@@ -311,8 +330,13 @@ func HoldingsOf(postings []InvestmentPosting, bases []CostBasis, v Valuer) []Hol
 		// its cost out and gains the rest of what it gave, so what it gave came out.
 		cost, realised := h.Cost, h.Realised
 		known := apply(h, m)
-		if paid := h.Cost.Sub(cost).Sub(h.Realised.Sub(realised)); !paid.IsZero() {
-			h.Payments = append(h.Payments, Payment{Day: m.Day, Amount: paid})
+		paid := h.Cost.Sub(cost).Sub(h.Realised.Sub(realised))
+		corrected := m.Book == BookAdjustment || m.Kind == KindShareChange
+		if corrected {
+			paid = h.undo(paid)
+		}
+		if !paid.IsZero() {
+			h.Payments = append(h.Payments, Payment{Day: m.Day, Amount: paid, corrected: corrected})
 		}
 		h.PaymentsUnknown = h.PaymentsUnknown || !known
 	}

@@ -75,6 +75,13 @@ func (p *portfolio) tradeIn(currency uuid.UUID, day string, instrument uuid.UUID
 		model.InvestmentPosting{TransactionID: tx, Day: dayOf(day), Kind: model.KindTrade, Book: model.BookConversion, InstrumentID: currency, Quantity: a})
 }
 
+// found is a quantity that a reconciliation found, or with a quantity below nothing missed.
+func (p *portfolio) found(day string, instrument uuid.UUID, quantity string) {
+	p.investments.postings = append(p.investments.postings, model.InvestmentPosting{
+		Day: dayOf(day), Kind: model.KindReconciliation, Book: model.BookAdjustment, InstrumentID: instrument, Quantity: decimal.RequireFromString(quantity).Neg(),
+	})
+}
+
 func (p *portfolio) dividend(day string, instrument uuid.UUID, amount string) {
 	p.investments.dividends = append(p.investments.dividends, model.Dividend{InstrumentID: instrument, Day: dayOf(day), Amount: decimal.RequireFromString(amount)})
 }
@@ -155,6 +162,30 @@ func TestDividendsAreMoneyThatCameOutOfAnInvestment(t *testing.T) {
 	p.dividend("2025-10-01", stock, "20")
 	if got, want := returned(of(p.read(t), stock)), want(t, true, "0", "2025-01-02", "800", "2025-09-01", "-900", "2025-10-01", "-20"); got != want {
 		t.Errorf("sold, with a dividend after: %s, want %s", got, want)
+	}
+}
+
+func TestPuttingAMissedTransferRightChangesNoReturn(t *testing.T) {
+	// Ten shares for 800 are worth 1,000 today. They were moved to another account, which nobody
+	// recorded: one account lacks them and the other has them, and each is put right.
+	for _, bought := range []string{"2025-01-02", "2026-01-02"} {
+		none := &portfolio{}
+		none.trade(bought, stock, "10", "800")
+		want := returned(of(none.read(t), stock))
+		for name, days := range map[string][2]string{
+			"both on one day":   {"2026-06-01", "2026-06-01"},
+			"the missing first": {"2026-06-01", "2026-06-02"},
+			"the found first":   {"2026-06-02", "2026-06-01"},
+		} {
+			p := &portfolio{}
+			p.trade(bought, stock, "10", "800")
+			p.found(days[1], stock, "10")
+			p.found(days[0], stock, "-10")
+			out := p.read(t)
+			if got := returned(of(out, stock)); got != want || returned(out.Return) != want {
+				t.Errorf("bought on %s, %s: %s, and all together %s, want %s", bought, name, got, returned(out.Return), want)
+			}
+		}
 	}
 }
 

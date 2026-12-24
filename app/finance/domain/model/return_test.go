@@ -150,6 +150,12 @@ func TestAHoldingRemembersWhatWasPaidForItAndWhatItGave(t *testing.T) {
 		{"what is found is paid the average", [][]p{trade(1, "-1", twd, "80"), one(posting(10, model.BookAdjustment, coinID, "-1"))}, nil, "1=80 10=80 false <nil>"},
 		{"what goes missing gives back what it cost", [][]p{trade(1, "-2", twd, "80"), one(posting(10, model.BookAdjustment, coinID, "1"))}, nil, "1=80 10=-40 false <nil>"},
 		{"a split is no payment", [][]p{trade(1, "-1", twd, "80"), one(shares)}, nil, "1=80 false <nil>"},
+		// A transfer between two accounts that was missed, and each put right: no money moved.
+		{"found in one account and missed in the other on one day", [][]p{trade(1, "-2", twd, "160"), one(posting(10, model.BookAdjustment, coinID, "-2")), one(posting(10, model.BookAdjustment, coinID, "2"))}, nil, "1=160 false <nil>"},
+		{"missed first, and found later", [][]p{trade(1, "-2", twd, "160"), one(posting(5, model.BookAdjustment, coinID, "2")), one(posting(10, model.BookAdjustment, coinID, "-2"))}, nil, "1=160 false <nil>"},
+		{"found first, and missed later", [][]p{trade(1, "-2", twd, "160"), one(posting(5, model.BookAdjustment, coinID, "-2")), one(posting(10, model.BookAdjustment, coinID, "2"))}, nil, "1=160 false <nil>"},
+		{"more is found than is missed", [][]p{trade(1, "-2", twd, "160"), one(posting(5, model.BookAdjustment, coinID, "-2")), one(posting(10, model.BookAdjustment, coinID, "1"))}, nil, "1=160 5=80 false <nil>"},
+		{"what is found and then sold was in", [][]p{trade(1, "-2", twd, "160"), one(posting(5, model.BookAdjustment, coinID, "-2")), trade(10, "2", twd, "-200")}, nil, "1=160 5=160 10=-200 false <nil>"},
 		{"a rate is missing", [][]p{trade(5, "-1", dollarID, "2")}, nil, "true <nil>"},
 		{"a cost that was set is the one payment that they begin with", [][]p{trade(1, "-2", twd, "160"), trade(10, "-1", twd, "120")}, basis(5, "50"), "5=100 10=120 false 2026-11-05"},
 		{"and makes up for a rate that was missing", [][]p{trade(5, "-1", dollarID, "2"), trade(10, "1", twd, "-90")}, basis(5, "70"), "5=70 10=-90 false 2026-11-05"},

@@ -15,6 +15,10 @@ import (
 type Payment struct {
 	Day    time.Time
 	Amount decimal.Decimal
+	// corrected tells that no money moved: a reconciliation, or a change of shares, put the
+	// record right, and what it found or missed counts at a cost. One that undoes another, as
+	// when a transfer between two accounts was missed and each is put right, takes it away.
+	corrected bool
 }
 
 // Return is what the money that was put into an investment has earned.
