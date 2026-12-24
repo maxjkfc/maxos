@@ -18,18 +18,20 @@ const MaxNetWorthMonths = 120
 // An instrument is worth its price of the day, or of the last day before it that has one,
 // but no more than two weeks before. One that has none is left out of the totals and named.
 //
-// What today's is made of is given three ways, each of which adds up to it: by what sort of
-// thing is held, by the kind of account that holds it, and by the institution that keeps the
-// account. What is still to be charged of instalments counts with its account, and what
-// parties owe is a share of its own, for no account holds it.
+// What today's is made of is given, when it is asked for, three ways, each of which adds up
+// to it: by what sort of thing is held, by the kind of account that holds it, and by the
+// institution that keeps the account. What is still to be charged of instalments counts with
+// its account, and what parties owe is a share of its own, for no account holds it.
 type GetNetWorth interface {
 	GetNetWorth(ctx context.Context, in GetNetWorthInput) (GetNetWorthOutput, error)
 }
 
 // GetNetWorthInput says how many months to go back, the one today is in included: 1 to
-// MaxNetWorthMonths, and 12 when it is zero.
+// MaxNetWorthMonths, and 12 when it is zero. Composition asks for what today's is made of,
+// which takes two more reads.
 type GetNetWorthInput struct {
-	Months int
+	Months      int
+	Composition bool
 }
 
 // NetWorthLine is what I have of an instrument.
@@ -46,7 +48,7 @@ type NetWorthLine struct {
 	PriceOn *time.Time
 	Value   *decimal.Decimal
 	// Percent is how much of the net worth Value is, to one place. It is nil when there is no
-	// price, and when the net worth is not above nothing.
+	// price, when the net worth is not above nothing, and when the composition is not asked for.
 	Percent *decimal.Decimal
 }
 
@@ -129,7 +131,10 @@ type GetNetWorthOutput struct {
 	// largest first, and those without a price last.
 	Lines []NetWorthLine
 	// Classes, AccountKinds and Institutions are what Total is made of, each the largest
-	// first, without the shares that are worth nothing and without what has no price.
+	// first, without the shares that are worth nothing and without what has no price. They
+	// are nil when the composition is not asked for. AccountKinds and Institutions are nil as
+	// well when the balances of the accounts are not those that Total was worked out of,
+	// because a transaction was confirmed or made void in between: then they would not add up.
 	Classes      []NetWorthClassShare
 	AccountKinds []NetWorthHolderShare
 	Institutions []NetWorthHolderShare
