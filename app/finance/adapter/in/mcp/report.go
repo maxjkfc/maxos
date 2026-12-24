@@ -94,6 +94,101 @@ type worthOutput struct {
 	Missing []string    `json:"without_price,omitempty" jsonschema:"What has no price today, which the total is without. Say so when you give the total."`
 	Lines   []worthLine `json:"holdings"`
 	Goal    *goalItem   `json:"goal,omitempty" jsonschema:"What the owner wants the net worth to reach, and how far it is. Left out when they have set none: set_net_worth_goal sets one."`
+	Mix     *mixItem    `json:"target_mix,omitempty" jsonschema:"What the owner wants the net worth to be made of, beside what it is made of. Left out when they have set none: set_target_mix sets one."`
+}
+
+// mixItem is the mix that is wanted beside the one there is.
+type mixItem struct {
+	Compared bool       `json:"compared" jsonschema:"False when the net worth is not above zero: then no share of it says anything, and only target_percent and value_twd are given."`
+	Band     string     `json:"band_percent" jsonschema:"How many hundredths of the net worth a class is from its target before off_target is true. It is measured before percent is rounded, so go by off_target, and not by percent less target_percent."`
+	Shares   []mixShare `json:"shares"`
+}
+
+type mixShare struct {
+	Class       string `json:"class" jsonschema:"twd is TWD, with what cards and loans owe and what instalments are still to charge in it taken off, and what parties owe in it added; foreign_currency the other currencies, USDT among them, counted the same way; crypto, stock and fund are the instruments of that kind, an ETF being a stock. What has no price is in none, and the net worth is without it: when get_net_worth or set_target_mix names any in without_price, say that the percents and moves are without them."`
+	Target      string `json:"target_percent"`
+	Value       string `json:"value_twd"`
+	Percent     string `json:"percent,omitempty" jsonschema:"How much of the net worth value_twd is, in hundredths."`
+	TargetValue string `json:"target_value_twd,omitempty"`
+	Move        string `json:"move_twd,omitempty" jsonschema:"What is to be added to make it target_value_twd, negative for what is to be taken away. The moves of all classes add up to zero."`
+	Off         bool   `json:"off_target,omitempty"`
+}
+
+// mixClasses are the names that the tools give the sorts of thing.
+var mixClasses = map[usecase.NetWorthClass]string{
+	usecase.NetWorthClassBase: "twd", usecase.NetWorthClassForeign: "foreign_currency", usecase.NetWorthClassCrypto: "crypto",
+	usecase.NetWorthClassStock: "stock", usecase.NetWorthClassFund: "fund",
+}
+
+func toMix(m *usecase.NetWorthMix) *mixItem {
+	if m == nil {
+		return nil
+	}
+	item := &mixItem{Compared: m.Compared, Band: m.Band.String(), Shares: make([]mixShare, len(m.Shares))}
+	for i, s := range m.Shares {
+		item.Shares[i] = mixShare{
+			Class: mixClasses[s.Class], Target: s.Target.String(), Value: s.Value.String(),
+			Percent: optionalString(s.Percent), TargetValue: optionalString(s.TargetValue), Move: optionalString(s.Move), Off: s.Off,
+		}
+	}
+	return item
+}
+
+type mixInput struct {
+	Base    string `json:"twd_percent,omitempty" jsonschema:"How much of the net worth is to be TWD, in hundredths, as a plain number with at most one decimal place. Left out is zero."`
+	Foreign string `json:"foreign_currency_percent,omitempty" jsonschema:"The other currencies together, USDT among them."`
+	Crypto  string `json:"crypto_percent,omitempty"`
+	Stock   string `json:"stock_percent,omitempty" jsonschema:"The instruments of the kind stock, an ETF among them."`
+	Fund    string `json:"fund_percent,omitempty" jsonschema:"The instruments of the kind fund. One that has no price, as a fund that is not traded on an exchange has none, counts as nothing: a share that is wanted of such funds is never met, so say that before you set one."`
+	Remove  bool   `json:"remove,omitempty" jsonschema:"True to take the mix away. Give nothing else with it."`
+}
+
+type mixOutput struct {
+	Total   string   `json:"net_worth_twd"`
+	Missing []string `json:"without_price,omitempty" jsonschema:"What has no price today, which the net worth and every class are without."`
+	Mix     *mixItem `json:"target_mix,omitempty" jsonschema:"The mix as it is now. Left out when it was taken away."`
+}
+
+func addSetMixTool(s *sdk.Server, uc usecase.SetTargetMix) {
+	sdk.AddTool(s, &sdk.Tool{
+		Name: "set_target_mix",
+		Description: "Set how much of their net worth the owner wants each class to be, in hundredths that add up to 100, or take the mix away. There is one mix: setting it again replaces all of it. " +
+			"Use it only when the owner names the shares themselves; do not suggest any. It changes no transaction. " +
+			"The answer sets it beside what the net worth is made of today, and says what would have to be moved to match it. That is arithmetic and no advice: it counts no tax and no fee, and says nothing of whether to move.",
+		Annotations: setAnnotations("Set the target mix"),
+	}, func(ctx context.Context, _ *sdk.CallToolRequest, in mixInput) (*sdk.CallToolResult, mixOutput, error) {
+		r := &reader{}
+		shares := make(map[usecase.NetWorthClass]decimal.Decimal)
+		for _, f := range []struct {
+			class usecase.NetWorthClass
+			field string
+			value string
+		}{
+			{usecase.NetWorthClassBase, "twd_percent", in.Base}, {usecase.NetWorthClassForeign, "foreign_currency_percent", in.Foreign},
+			{usecase.NetWorthClassCrypto, "crypto_percent", in.Crypto}, {usecase.NetWorthClassStock, "stock_percent", in.Stock},
+			{usecase.NetWorthClassFund, "fund_percent", in.Fund},
+		} {
+			if share := r.optionalAmount(f.field, f.value); share != nil {
+				shares[f.class] = *share
+			}
+		}
+		// A percent that cannot be read is not one that was left out.
+		if len(r.problems) == 0 && in.Remove == (len(shares) > 0) {
+			r.check(errors.New("give either the percents, or remove"))
+		}
+		if err := errors.Join(r.problems...); err != nil {
+			return nil, mixOutput{}, err
+		}
+		n := usecase.SetTargetMixInput{Shares: shares}
+		if in.Remove {
+			n.Shares = nil
+		}
+		out, err := uc.SetTargetMix(ctx, n)
+		if err != nil {
+			return nil, mixOutput{}, explainSet(err)
+		}
+		return nil, mixOutput{Total: out.Total.String(), Missing: out.Without, Mix: toMix(out.Mix)}, nil
+	})
 }
 
 // goalItem is the goal and how far the net worth is from it.
@@ -181,15 +276,17 @@ func addNetWorthTool(s *sdk.Server, uc usecase.GetNetWorth) {
 	sdk.AddTool(s, &sdk.Tool{
 		Name: "get_net_worth",
 		Description: "Get what everything the owner has and owes is worth today in TWD: accounts, dealings with parties and instalments still to be charged, at today's rates and prices. Only confirmed transactions count. " +
-			"It says how far that is from the goal of the owner, when they have set one. For how it changed in a month use get_monthly_review.",
+			"It says how far that is from the goal of the owner, and sets the mix that they want beside what it is made of, when they have set them. For how it changed in a month use get_monthly_review.",
 		Annotations: &sdk.ToolAnnotations{Title: "Net worth", ReadOnlyHint: true, OpenWorldHint: new(true)},
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, _ noInput) (*sdk.CallToolResult, worthOutput, error) {
 		// The months of a year tell what is saved in a month, which the goal is measured by.
-		out, err := uc.GetNetWorth(ctx, usecase.GetNetWorthInput{Goal: true})
+		out, err := uc.GetNetWorth(ctx, usecase.GetNetWorthInput{Goal: true, Mix: true})
 		if err != nil {
 			return nil, worthOutput{}, explainRead(err)
 		}
-		result := worthOutput{Date: out.Day.Format(time.DateOnly), Total: out.Total.String(), Lines: make([]worthLine, len(out.Lines)), Goal: toGoal(out.Goal)}
+		result := worthOutput{
+			Date: out.Day.Format(time.DateOnly), Total: out.Total.String(), Lines: make([]worthLine, len(out.Lines)), Goal: toGoal(out.Goal), Mix: toMix(out.Mix),
+		}
 		for i, l := range out.Lines {
 			result.Lines[i] = worthLine{Code: l.Code, Quantity: l.Quantity.String(), Price: optionalString(l.Price), Value: optionalString(l.Value)}
 			if l.PriceOn != nil {

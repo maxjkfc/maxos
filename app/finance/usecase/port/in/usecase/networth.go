@@ -31,11 +31,13 @@ type GetNetWorth interface {
 // MaxNetWorthMonths, and 12 when it is zero. Composition asks for what today's is made of,
 // and for how long the money at hand would last, which take two more reads.
 //
-// Goal asks for how far the net worth is from the goal of the owner, which takes one more.
+// Goal asks for how far the net worth is from the goal of the owner, which takes one more,
+// and Mix for the mix that the owner wants beside what it is made of, which takes one more.
 type GetNetWorthInput struct {
 	Months      int
 	Composition bool
 	Goal        bool
+	Mix         bool
 }
 
 // NetWorthLine is what I have of an instrument.
@@ -195,6 +197,58 @@ type GetNetWorthOutput struct {
 	ReserveWithout []string
 	// Goal is nil when it is not asked for, and when the owner has set none.
 	Goal *NetWorthGoal
+	// Mix is nil when it is not asked for, and when the owner has set none.
+	Mix *NetWorthMix
+}
+
+// NetWorthMix is what the owner wants the net worth to be made of, beside what it is made of
+// today. The sorts of thing are those of NetWorthClass, so what the cards owe and what
+// parties owe count with their currency, and what has no price counts nowhere.
+//
+// Shares are the sorts that something is wanted of or that there is something of, in the
+// order base, foreign, crypto, stock, fund. Compared is false when the net worth is not above
+// nothing: then only what is wanted and what there is are said. Band is how many hundredths
+// of the net worth a sort is away from what is wanted before NetWorthMixShare.Off tells it.
+type NetWorthMix struct {
+	Shares   []NetWorthMixShare
+	Compared bool
+	Band     decimal.Decimal
+}
+
+// NetWorthMixShare is a sort of thing. Target is how many hundredths of the net worth are
+// wanted of it, and Value what there is. Percent is how many hundredths Value is, to one
+// place; TargetValue what Target comes to, those of all sorts adding up to the net worth; and
+// Move what is to be added to Value to make it that, below nothing for what is to be taken
+// away, so that the moves of all sorts come to nothing. The three are nil when the mix is not
+// Compared.
+type NetWorthMixShare struct {
+	Class                      NetWorthClass
+	Target, Value              decimal.Decimal
+	Percent, TargetValue, Move *decimal.Decimal
+	Off                        bool
+}
+
+// SetTargetMix sets how many hundredths of the net worth the owner wants each sort of thing
+// to be, in place of the mix there is, or takes it away, and returns it beside what the net
+// worth is made of today. A sort that is not one of NetWorthClass is model.ErrMixClassUnknown,
+// a share below nothing or with more than one decimal place model.ErrMixShareOutOfRange, and
+// shares that do not add up to a hundred model.ErrMixNotWhole. Taking away when none is set
+// changes nothing and is no error.
+type SetTargetMix interface {
+	SetTargetMix(ctx context.Context, in SetTargetMixInput) (SetTargetMixOutput, error)
+}
+
+// SetTargetMixInput is the mix. Nil Shares take away the one that is set.
+type SetTargetMixInput struct {
+	Shares map[NetWorthClass]decimal.Decimal
+}
+
+// SetTargetMixOutput is the net worth of today, the codes of what has no price and is not in
+// it, and the mix as it is now: nil when it was taken away.
+type SetTargetMixOutput struct {
+	Total   decimal.Decimal
+	Without []string
+	Mix     *NetWorthMix
 }
 
 // NetWorthGoal is the goal of the owner, and how far the net worth of today is from it.

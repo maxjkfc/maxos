@@ -1328,6 +1328,47 @@ func TestTheReviewOfAMonth(t *testing.T) {
 	}
 }
 
+func TestTheTargetMixOfTheNetWorth(t *testing.T) {
+	f := newFake()
+	s := f.site(t)
+	month := date(2026, time.October, 1)
+	f.worth = usecase.GetNetWorthOutput{Total: dec("115699"), Months: []usecase.NetWorthMonth{{Month: month, Total: dec("115699")}}}
+	wantNotIn(t, s.page("/app/networth"), "<h2>目標配置</h2>")
+
+	f.worth.Mix = &usecase.NetWorthMix{Compared: true, Band: dec("5"), Shares: []usecase.NetWorthMixShare{
+		{Class: usecase.NetWorthClassBase, Target: dec("50"), Value: dec("84999"), Percent: new(dec("73.5")), TargetValue: new(dec("57849.5")), Move: new(dec("-27149.5")), Off: true},
+		{Class: usecase.NetWorthClassForeign, Target: dec("30"), Value: dec("30000"), Percent: new(dec("25.9")), TargetValue: new(dec("34709.7")), Move: new(dec("4709.7"))},
+		{Class: usecase.NetWorthClassStock, Target: dec("20.5"), Value: dec("700"), Percent: new(dec("0.6")), TargetValue: new(dec("23139.8")), Move: new(dec("22439.8")), Off: true},
+	}}
+	text := between(s.page("/app/networth"), "<h2>目標配置</h2>", "<h2>每個月的變化</h2>")
+	rows := strings.Split(text, `<tr role="row"`)
+	wantIn(t, rows[2], `class="current"`, "本位幣", "離目標 5 個百分點以上", amount("84,999.00", "TWD"), "73.5%", "50.0%", amount("57,849.50", "TWD"), amount("−27,149.50", "TWD"))
+	wantIn(t, rows[3], "外幣", "25.9%", "30.0%", amount("+4,709.70", "TWD"))
+	wantNotIn(t, rows[3], `class="current"`, "離目標")
+	wantIn(t, rows[4], "股票", "20.5%", amount("+22,439.80", "TWD"))
+	wantIn(t, text, "有種類離目標 5 個百分點以上", "這只是算術，不是建議")
+	wantNotIn(t, text, "查不到")
+	// What has no price is in none of it, and that is said here, where the figures are.
+	f.worth.Lines = []usecase.NetWorthLine{{InstrumentID: btc, Held: dec("0.5"), Quantity: dec("0.5")}}
+	wantIn(t, between(s.page("/app/networth"), "<h2>目標配置</h2>", "<h2>每個月的變化</h2>"), "查不到 BTC 的價格：下面的數字都不含它。")
+	f.worth.Lines = nil
+	// Near enough, nothing is pointed out.
+	for i := range f.worth.Mix.Shares {
+		f.worth.Mix.Shares[i].Off = false
+	}
+	text = between(s.page("/app/networth"), "<h2>目標配置</h2>", "<h2>每個月的變化</h2>")
+	wantIn(t, text, "每一種離目標都不到 5 個百分點。")
+	wantNotIn(t, text, `class="current"`)
+
+	// A ledger with nothing confirmed has what is wanted, and nothing to compare it with.
+	f.worth = usecase.GetNetWorthOutput{Mix: &usecase.NetWorthMix{Band: dec("5"), Shares: []usecase.NetWorthMixShare{
+		{Class: usecase.NetWorthClassBase, Target: dec("40")}, {Class: usecase.NetWorthClassFund, Target: dec("60")},
+	}}}
+	text = between(s.page("/app/networth"), "<h2>目標配置</h2>", "</main>")
+	wantIn(t, text, "本位幣", "40.0%", "基金", "60.0%", "淨資產不大於零，比例沒有意義")
+	wantNotIn(t, text, "要增加或減少</th>", "這只是算術")
+}
+
 func TestTheCashFlow(t *testing.T) {
 	f := newFake()
 	s := f.site(t)

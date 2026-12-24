@@ -143,7 +143,7 @@ func wantSameSchema(t *testing.T, name string, got, want []string) {
 // latestVersion is the version of the newest migration, which the test database is
 // at. The tests of an older migration begin at its version, by rolling the newer
 // ones back, which an empty database lets them do.
-const latestVersion = 15
+const latestVersion = 16
 
 // atVersion returns a database that has the migrations up to the version applied:
 // the template has them all, so the newer ones are rolled back.
@@ -1134,4 +1134,32 @@ func TestMigration0015GoesDownUnlessAGoalIsSet(t *testing.T) {
 		t.Fatalf("up to 0015 again: %v", err)
 	}
 	wantSameSchema(t, "the schema after up again", schema(t, pool), atFifteen)
+}
+
+func TestMigration0016GoesDownUnlessAMixIsSet(t *testing.T) {
+	ctx := context.Background()
+	pool, provider := atVersion(t, 16)
+	atSixteen := schema(t, pool)
+	if _, err := pool.Exec(ctx, `INSERT INTO fin_target_mix (base_pct, stock_pct) VALUES (40, 60)`); err != nil {
+		t.Fatalf("set a mix: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO fin_target_mix (single, base_pct) VALUES (false, 100)`); err == nil || pgError(t, err).ConstraintName != "fin_target_mix_single_check" {
+		t.Errorf("a second mix: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE fin_target_mix SET stock_pct = 50`); err == nil || pgError(t, err).ConstraintName != "fin_target_mix_whole_check" {
+		t.Errorf("a mix of ninety: %v", err)
+	}
+	if _, err := provider.Down(ctx); err == nil {
+		t.Fatal("Down succeeded and dropped the mix that the owner set")
+	}
+	if _, err := pool.Exec(ctx, `DELETE FROM fin_target_mix`); err != nil {
+		t.Fatalf("clear it, which the refusal has to have left: %v", err)
+	}
+	if _, err := provider.Down(ctx); err != nil {
+		t.Fatalf("Down with none: %v", err)
+	}
+	if _, err := provider.UpTo(ctx, 16); err != nil {
+		t.Fatalf("up to 0016 again: %v", err)
+	}
+	wantSameSchema(t, "the schema after up again", schema(t, pool), atSixteen)
 }

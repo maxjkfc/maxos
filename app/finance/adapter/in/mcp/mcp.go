@@ -60,6 +60,7 @@ type Ports struct {
 
 	Cost     usecase.SetNamedCost
 	Goal     usecase.SetGoal
+	Mix      usecase.SetTargetMix
 	CashFlow usecase.GetCashFlow
 
 	// Now is the time in the timezone of the owner.
@@ -93,6 +94,7 @@ func NewRegistrar(p Ports) mcpserver.Registrar {
 		addInstrumentTool(s, p.Instrument)
 		addNetWorthTool(s, p.NetWorth)
 		addCashFlowTool(s, p.CashFlow)
+		addSetMixTool(s, p.Mix)
 		addInvestmentsTool(s, p.Investments)
 		addReviewTool(s, p.Review, p.Now)
 		addCompareStatementTool(s, p.Compare)
@@ -234,6 +236,7 @@ var refusals = []error{
 	model.ErrEveryMonthsOutOfRange, usecase.ErrFirstDueTooOld, usecase.ErrChargeNotDue, usecase.ErrNotTheExpense, usecase.ErrUnknownCharge,
 	usecase.ErrCostNegative, usecase.ErrDayToCome, usecase.ErrNoCostBasis,
 	model.ErrGoalNotPositive, usecase.ErrGoalDayPast,
+	model.ErrMixClassUnknown, model.ErrMixShareOutOfRange, model.ErrMixNotWhole,
 }
 
 const (

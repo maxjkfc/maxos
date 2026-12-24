@@ -71,7 +71,7 @@ func period(day time.Time, principal, interest string) model.Transaction {
 
 func (b *book) cashFlow(t *testing.T, prices priceList) usecase.CashFlow {
 	t.Helper()
-	out, err := networth.New(&b.ledger, b.accounts, b.instruments, nil, b.goal, b.charges, prices, clockAt(today)).GetCashFlow(context.Background())
+	out, err := networth.New(&b.ledger, b.accounts, b.instruments, nil, b.goal, b.mix, b.charges, prices, clockAt(today)).GetCashFlow(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
