@@ -118,7 +118,10 @@ func addAccountTool(s *sdk.Server, uc usecase.AddAccount) {
 		})
 		// No tool lists the institutions, so the advice of the other names does not fit.
 		var name *usecase.UnknownNameError
-		if errors.As(err, &name) && name.What == "institution" && !name.Ambiguous {
+		if errors.As(err, &name) && name.What == "institution" && !name.Ambiguous && len(name.Candidates) == 0 {
+			return nil, accountOutput{}, fmt.Errorf("%w: there is no institution yet. %s. Once the owner said that it is one to add, call again with new_institution", err, noChange)
+		}
+		if name != nil && name.What == "institution" && !name.Ambiguous {
 			return nil, accountOutput{}, fmt.Errorf("%w. %s. Use one of these names exactly, or, once the owner said that it is a new institution and not another spelling of one of these, call again with new_institution", err, noChange)
 		}
 		if err != nil {

@@ -594,6 +594,7 @@ func TestAnAccountIsAddedOnceAndHoldsNothing(t *testing.T) {
 		}
 		return fmt.Sprint(a.Name, " ", a.Kind, " of ", a.Institution, " ", day(a.Closing), "/", day(a.Due), " added ", a.Added, " ", a.NewInstitution)
 	}
+	b.refused("add_account", map[string]any{"name": "國泰證券交割戶", "kind": "bank", "institution": "國泰"}, "there is no institution yet", "new_institution")
 	var got account
 	b.ok("add_account", map[string]any{"name": " 國泰證券交割戶 ", "kind": "bank", "institution": "國泰", "new_institution": true}, &got)
 	if s := said(got); s != "國泰證券交割戶 bank of 國泰 -/- added true true" {
