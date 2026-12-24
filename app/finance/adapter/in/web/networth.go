@@ -23,6 +23,9 @@ type netWorthView struct {
 	Lines   []netWorthLine
 	// Groups are the ways the total is divided; a way that has no shares is left out.
 	Groups []netWorthGroup
+	// Unsettled tells that the ways by account are left out, because the ledger changed while
+	// the page was being made.
+	Unsettled bool
 	Chart  template.HTML
 	Months []netWorthMonth
 }
@@ -87,7 +90,7 @@ func (h *handlers) netWorth(r *http.Request) (webserver.Page, error) {
 }
 
 func buildNetWorth(r *refs, in usecase.GetNetWorthOutput) netWorthView {
-	v := netWorthView{Day: webserver.FormatDate(in.Day), Total: r.base(in.Total)}
+	v := netWorthView{Day: webserver.FormatDate(in.Day), Total: r.base(in.Total), Unsettled: in.Unsettled}
 	for _, l := range in.Lines {
 		i, _ := r.instrument(l.InstrumentID)
 		line := netWorthLine{Code: i.Code, Name: i.Name, Quantity: r.money(l.InstrumentID, l.Quantity)}

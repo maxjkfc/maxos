@@ -138,6 +138,9 @@ type GetNetWorthOutput struct {
 	Classes      []NetWorthClassShare
 	AccountKinds []NetWorthHolderShare
 	Institutions []NetWorthHolderShare
+	// Unsettled tells that AccountKinds and Institutions are left out for that reason: asking
+	// again gives them.
+	Unsettled bool
 	// Months are oldest first, from the first month that has a transaction.
 	Months []NetWorthMonth
 }
