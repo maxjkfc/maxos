@@ -1113,6 +1113,38 @@ func TestWhatTheNetWorthIsMadeOf(t *testing.T) {
 	wantNotIn(t, page, `<h3>依帳戶的種類</h3>`, `<h3>依機構</h3>`)
 }
 
+func TestTheSavingRateAndTheReserve(t *testing.T) {
+	f := newFake()
+	s := f.site(t)
+	month := date(2026, time.October, 1)
+	f.worth = usecase.GetNetWorthOutput{Total: dec("1000"), Months: []usecase.NetWorthMonth{{Month: month, Total: dec("1000")}}}
+	wantNotIn(t, s.page("/app/networth"), "儲蓄率", "預備金")
+
+	f.worth.Savings = &usecase.NetWorthSavings{
+		Months: 4, From: date(2026, time.June, 1), To: month,
+		Income: dec("150000"), Rewards: dec("1000"), Expense: dec("125000"), Saved: dec("26000"), Rate: new(dec("17.2")),
+	}
+	f.worth.Reserve = &usecase.NetWorthReserve{AtHand: dec("105000"), MonthlyExpense: dec("31250"), OverMonths: 4, Months: dec("3.4")}
+	stats := between(s.page("/app/networth"), "<h2>儲蓄率與預備金</h2>", "<h2>每個月的變化</h2>")
+	wantIn(t, stats, "<dd>17.2%</dd>", "&#43;26,000.00", "<dd>3.4 個月</dd>", amount("105,000.00", "TWD"), amount("31,250.00", "TWD"),
+		"2026-06 到 2026-10，4 個過完而且有收支的月份，收入與回饋 151,000.00，支出 125,000.00", "最近 4 個過完而且有收支的月份")
+
+	// More was spent than earned, in the one month there is; nothing earned has no rate.
+	f.worth.Savings = &usecase.NetWorthSavings{Months: 1, From: month, To: month, Expense: dec("500"), Saved: dec("-500"), Rate: new(dec("-25"))}
+	f.worth.Reserve = nil
+	stats = between(s.page("/app/networth"), "<h2>儲蓄率與預備金</h2>", "<h2>每個月的變化</h2>")
+	wantIn(t, stats, "<dd>−25.0%</dd>", `amt neg">−500.00`, "多少：2026-10，1 個")
+	wantNotIn(t, stats, "預備金撐得住", " 到 ")
+	f.worth.Savings.Rate = nil
+	wantIn(t, s.page("/app/networth"), "<dt>儲蓄率</dt><dd>—</dd>")
+
+	// The review of a month says its own.
+	f.reviewed = usecase.MonthlyReview{Income: dec("100"), Expense: dec("60"), Saved: dec("40"), SavingRate: new(dec("40"))}
+	wantIn(t, s.page("/app/review"), "儲蓄率 40.0%")
+	f.reviewed.SavingRate = nil
+	wantNotIn(t, s.page("/app/review"), "儲蓄率 ")
+}
+
 func TestThePricesOfTheNetWorthHaveFiguresAndItsHistoryOutlivesWhatIsHeld(t *testing.T) {
 	f := newFake()
 	s := f.site(t)

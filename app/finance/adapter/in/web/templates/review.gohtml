@@ -7,8 +7,8 @@
 <section class="card hero" aria-labelledby="hero-title">
 <h2 class="card-title" id="hero-title">存下來的錢</h2>
 <p class="hero-figure">{{template "amount" .Saved}}</p>
-<p class="hero-sub muted"><span class="nowrap">收入 {{template "amount" .Income}}</span>　<span class="nowrap">回饋 {{template "amount" .Rewards}}</span>　<span class="nowrap">支出 {{template "amount" .Expense}}</span></p>
-<p class="hero-note muted small">收入加回饋，減去支出。{{.Days}}。</p>
+<p class="hero-sub muted"><span class="nowrap">收入 {{template "amount" .Income}}</span>　<span class="nowrap">回饋 {{template "amount" .Rewards}}</span>　<span class="nowrap">支出 {{template "amount" .Expense}}</span>{{with .SavingRate}}　<span class="nowrap">儲蓄率 {{.}}</span>{{end}}</p>
+<p class="hero-note muted small">收入加回饋，減去支出；儲蓄率是它佔收入加回饋的多少。{{.Days}}。</p>
 </section>
 
 <h2>支出</h2>

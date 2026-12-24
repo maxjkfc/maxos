@@ -135,6 +135,21 @@ type Earnings struct {
 // Saved is what is left of what was earned.
 func (e Earnings) Saved() decimal.Decimal { return e.Income.Add(e.Rewards).Sub(e.Expense) }
 
+// Any is whether anything was earned or spent. A month in which nothing was is one that the
+// ledger does not have, and not one in which the owner lived on nothing.
+func (e Earnings) Any() bool { return !e.Income.IsZero() || !e.Rewards.IsZero() || !e.Expense.IsZero() }
+
+// SavingRate is how many hundredths of what was earned, the rewards with it, are left, to one
+// place: below nothing when more was spent. ok is false when nothing was earned.
+func (e Earnings) SavingRate() (percent decimal.Decimal, ok bool) {
+	return PercentOf(e.Saved(), e.Income.Add(e.Rewards))
+}
+
+// Plus is the two together.
+func (e Earnings) Plus(o Earnings) Earnings {
+	return Earnings{Income: e.Income.Add(o.Income), Rewards: e.Rewards.Add(o.Rewards), Expense: e.Expense.Add(o.Expense)}
+}
+
 // EarningsBetween adds up the flows of the days after from, up to and including to.
 func EarningsBetween(flows []Flow, from, to time.Time) Earnings {
 	var e Earnings

@@ -42,6 +42,17 @@
 {{end}}</div>
 {{if .Unsettled}}<p class="muted small">依帳戶的種類與依機構這次沒有列出：讀取的當下帳本剛好有變動，數字會加不起來。重新整理就會有。</p>
 {{end}}{{end}}
+{{if or .Savings .Reserve}}<h2>儲蓄率與預備金</h2>
+<dl class="stats">
+{{with .Savings}}<div><dt>儲蓄率</dt><dd>{{.Rate}}</dd></div>
+<div><dt>存下來的錢</dt><dd>{{template "amount" .Saved}}</dd></div>
+{{end}}{{with .Reserve}}<div><dt>預備金撐得住</dt><dd>{{.Months}} 個月</dd></div>
+<div><dt>手邊的錢</dt><dd>{{template "amount" .AtHand}}</dd></div>
+<div><dt>平均每個月的支出</dt><dd>{{template "amount" .MonthlyExpense}}</dd></div>
+{{end}}</dl>
+{{with .Savings}}<p class="muted small">儲蓄率是存下來的錢佔收入與回饋的多少：{{.From}}{{if ne .From .To}} 到 {{.To}}{{end}}，{{.Months}} 個過完而且有收支的月份，收入與回饋 {{.Earned.Text}}，支出 {{.Expense.Text}}。這個月還沒過完，不算；一筆收支都沒有的月份是帳本還沒有的，也不算。</p>
+{{end}}{{with .Reserve}}<p class="muted small">手邊的錢是各帳戶裡的幣別以今天的匯率換算成 TWD，減去欠的與未到期分期；不含往來，也不含股票、基金與加密貨幣。它除以最近 {{.OverMonths}} 個過完而且有收支的月份平均每個月的支出，就是不再有收入時撐得住幾個月。</p>
+{{end}}{{end}}
 <h2>每個月的變化</h2>
 <p class="muted small">每個月底的淨資產，和它跟上個月底相差的原因。支出和收入都包含對帳找到的未記錄。投資是持有的標的漲跌和買賣的損益；匯率是外幣漲跌和換匯的匯差。其他是第一次記下的期初餘額，和對帳修正的投資數量，都不是賺來的。</p>
 {{.Chart}}

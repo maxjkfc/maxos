@@ -97,6 +97,9 @@ func (s *Service) GetNetWorth(ctx context.Context, in usecase.GetNetWorthInput) 
 			Month: month, Day: day, Total: now.Total,
 			Income: earned.Income, Rewards: earned.Rewards, Expense: earned.Expense, Saved: earned.Saved(),
 		}
+		if rate, ok := earned.SavingRate(); ok {
+			m.SavingRate = &rate
+		}
 		for _, id := range now.Missing {
 			m.Missing = append(m.Missing, book.codes[id])
 		}
@@ -111,6 +114,7 @@ func (s *Service) GetNetWorth(ctx context.Context, in usecase.GetNetWorthInput) 
 	}
 	out.Total = worth.Total
 	out.Lines = book.lines(model.PositionsOn(flows, today), today)
+	out.Savings, out.Reserve = savings(out.Months, today), book.reserve(out.Months, out.Lines, today)
 	if in.Composition {
 		if err := s.compose(ctx, &out, book, today); err != nil {
 			return usecase.GetNetWorthOutput{}, err
