@@ -442,3 +442,33 @@ type AddInstrumentOutput struct {
 	Code, Name, Kind string
 	Added            bool
 }
+
+// AddAccount adds an account, so that what it holds can be recorded. When there is one of the
+// name already, letter case and spaces aside, it is returned as it is, and nothing is added
+// or changed. It holds nothing until something is recorded for it: what it holds already is
+// put in with a reconciliation.
+type AddAccount interface {
+	AddAccount(ctx context.Context, in AddAccountInput) (AddAccountOutput, error)
+}
+
+// ErrInstitutionUnnamed is returned for an account whose institution is said to be new, and
+// not named.
+var ErrInstitutionUnnamed = errors.New("new_institution needs the name of the institution")
+
+// AddAccountInput is the account. Kind is "cash", "bank", "card", "exchange", "brokerage",
+// "wallet" or "loan". Institution is the name of one that there is, and empty for an account
+// that none keeps; one that there is not is an UnknownNameError that has all that there are,
+// unless NewInstitution says to add it, and one that is archived is model.ErrArchived either
+// way. The days are those of a card, as CreateAccountInput has them.
+type AddAccountInput struct {
+	Name, Kind, Institution   string
+	NewInstitution            bool
+	ClosingDay, PaymentDueDay *int
+}
+
+// AddAccountOutput is the account, whether it was added now, and whether its institution was.
+type AddAccountOutput struct {
+	Name, Kind, Institution   string
+	ClosingDay, PaymentDueDay *int
+	Added, InstitutionAdded   bool
+}

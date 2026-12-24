@@ -45,6 +45,7 @@ type Ports struct {
 	Trade       usecase.NoteTrade
 	Shares      usecase.NoteShareChange
 	Instrument  usecase.AddInstrument
+	Account     usecase.AddAccount
 	NetWorth    usecase.GetNetWorth
 	Investments usecase.GetInvestments
 	Review      usecase.GetMonthlyReview
@@ -92,6 +93,7 @@ func NewRegistrar(p Ports) mcpserver.Registrar {
 		addRecordTradeTool(s, caller, p.Trade)
 		addRecordShareChangeTool(s, caller, p.Shares)
 		addInstrumentTool(s, p.Instrument)
+		addAccountTool(s, p.Account)
 		addNetWorthTool(s, p.NetWorth)
 		addCashFlowTool(s, p.CashFlow)
 		addSetMixTool(s, p.Mix)
@@ -237,6 +239,7 @@ var refusals = []error{
 	usecase.ErrCostNegative, usecase.ErrDayToCome, usecase.ErrNoCostBasis,
 	model.ErrGoalNotPositive, usecase.ErrGoalDayPast,
 	model.ErrMixClassUnknown, model.ErrMixShareOutOfRange, model.ErrMixNotWhole,
+	model.ErrInvalidAccountKind, model.ErrNotACard, model.ErrDayOutOfRange, model.ErrDueDayWithoutClosingDay, usecase.ErrInstitutionUnnamed,
 }
 
 const (
