@@ -1350,7 +1350,7 @@ func TestTheTargetMixOfTheNetWorth(t *testing.T) {
 	wantNotIn(t, text, "查不到")
 	// What has no price is in none of it, and that is said here, where the figures are.
 	f.worth.Lines = []usecase.NetWorthLine{{InstrumentID: btc, Held: dec("0.5"), Quantity: dec("0.5")}}
-	wantIn(t, between(s.page("/app/networth"), "<h2>目標配置</h2>", "<h2>每個月的變化</h2>"), "查不到 BTC 的價格：下面的比例與要增加或減少的金額都不含它")
+	wantIn(t, between(s.page("/app/networth"), "<h2>目標配置</h2>", "<h2>每個月的變化</h2>"), "查不到 BTC 的價格：下面的數字都不含它。")
 	f.worth.Lines = nil
 	// Near enough, nothing is pointed out.
 	for i := range f.worth.Mix.Shares {

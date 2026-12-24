@@ -87,7 +87,7 @@
 
 {{/* The mix that the owner wants beside what the net worth is made of; the data is a mixView. */}}
 {{define "networth-mix"}}<h2>目標配置</h2>
-{{with .Missing}}<p class="muted small">查不到 {{template "missing" .}} 的價格：下面的比例與要增加或減少的金額都不含它，等有價格再看。</p>
+{{with .Missing}}<p class="muted small">查不到 {{template "missing" .}} 的價格：下面的數字都不含它。</p>
 {{end}}<div class="table-wrap">
 <table class="stack" role="table">
 <caption class="sr-only">各種標的現在佔淨資產的比例與想要的比例</caption>

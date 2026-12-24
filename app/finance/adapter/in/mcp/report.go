@@ -100,7 +100,7 @@ type worthOutput struct {
 // mixItem is the mix that is wanted beside the one there is.
 type mixItem struct {
 	Compared bool       `json:"compared" jsonschema:"False when the net worth is not above zero: then no share of it says anything, and only target_percent and value_twd are given."`
-	Band     string     `json:"band_percent" jsonschema:"How far percent is from target_percent before off_target is true."`
+	Band     string     `json:"band_percent" jsonschema:"How many hundredths of the net worth a class is from its target before off_target is true. It is measured before percent is rounded, so go by off_target, and not by percent less target_percent."`
 	Shares   []mixShare `json:"shares"`
 }
 
