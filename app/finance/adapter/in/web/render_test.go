@@ -1063,6 +1063,54 @@ func TestTheNetWorth(t *testing.T) {
 	}
 }
 
+func TestWhatTheNetWorthIsMadeOf(t *testing.T) {
+	f := newFake()
+	s := f.site(t)
+	on := date(2026, time.November, 20)
+	share := func(value, percent string) usecase.NetWorthShare {
+		return usecase.NetWorthShare{Value: dec(value), Percent: new(dec(percent))}
+	}
+	f.worth = usecase.GetNetWorthOutput{
+		Day: on, Total: dec("1000"),
+		Lines: []usecase.NetWorthLine{
+			{InstrumentID: twd, Held: dec("600"), Quantity: dec("600"), Price: new(dec("1")), PriceOn: &on, Value: new(dec("600")), Percent: new(dec("60"))},
+			{InstrumentID: btc, Held: dec("0.5"), Quantity: dec("0.5")},
+		},
+		Classes: []usecase.NetWorthClassShare{
+			{Class: usecase.NetWorthClassBase, NetWorthShare: share("600", "60")}, {Class: usecase.NetWorthClassForeign, NetWorthShare: share("250", "25")},
+			{Class: usecase.NetWorthClassStock, NetWorthShare: share("100", "10")}, {Class: usecase.NetWorthClassFund, NetWorthShare: share("30", "3")},
+			{Class: usecase.NetWorthClassCrypto, NetWorthShare: share("20", "2")},
+		},
+		AccountKinds: []usecase.NetWorthHolderShare{
+			{AccountKind: "bank", NetWorthShare: share("1500", "150")}, {Dealings: true, NetWorthShare: share("200", "20")},
+			{AccountKind: "card", NetWorthShare: share("-700", "-70")},
+		},
+		Institutions: []usecase.NetWorthHolderShare{
+			{InstitutionID: &bank, NetWorthShare: share("800.5", "80.1")}, {Dealings: true, NetWorthShare: share("200", "20")},
+			{NetWorthShare: usecase.NetWorthShare{Value: dec("-0.5")}},
+		},
+		Months: []usecase.NetWorthMonth{{Month: date(2026, time.November, 1), Total: dec("1000")}},
+	}
+	page := s.page("/app/networth")
+	lines := between(page, "各標的的數量、價格與價值", "</table>")
+	wantIn(t, lines, `data-label="佔淨資產" class="num">60.0%<`, `data-label="佔淨資產" class="num">—<`)
+	classes := between(page, "淨資產依標的的種類的價值與比例", "</table>")
+	wantIn(t, classes, "本位幣", "外幣", "股票", "基金", "加密貨幣", "25.0%", amount("600.00", "TWD"))
+	kinds := between(page, "淨資產依帳戶的種類的價值與比例", "</table>")
+	wantIn(t, kinds, "銀行戶頭", "150.0%", "往來", "20.0%", "信用卡", amount("−700.00", "TWD"), "−70.0%")
+	institutions := between(page, "淨資產依機構的價值與比例", "</table>")
+	wantIn(t, institutions, "好銀行", "80.1%", "往來", "沒有機構", amount("−0.50", "TWD"), ">—<")
+	if strings.Index(kinds, "銀行戶頭") > strings.Index(kinds, "信用卡") {
+		t.Error("the shares are not in the order of the use case")
+	}
+
+	// A way that has no shares is not a table.
+	f.worth.AccountKinds, f.worth.Institutions = nil, nil
+	page = s.page("/app/networth")
+	wantIn(t, page, "依標的的種類")
+	wantNotIn(t, page, "依帳戶的種類", "依機構")
+}
+
 func TestThePricesOfTheNetWorthHaveFiguresAndItsHistoryOutlivesWhatIsHeld(t *testing.T) {
 	f := newFake()
 	s := f.site(t)

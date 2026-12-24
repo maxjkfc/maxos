@@ -17,6 +17,11 @@ const MaxNetWorthMonths = 120
 //
 // An instrument is worth its price of the day, or of the last day before it that has one,
 // but no more than two weeks before. One that has none is left out of the totals and named.
+//
+// What today's is made of is given three ways, each of which adds up to it: by what sort of
+// thing is held, by the kind of account that holds it, and by the institution that keeps the
+// account. What is still to be charged of instalments counts with its account, and what
+// parties owe is a share of its own, for no account holds it.
 type GetNetWorth interface {
 	GetNetWorth(ctx context.Context, in GetNetWorthInput) (GetNetWorthOutput, error)
 }
@@ -40,6 +45,47 @@ type NetWorthLine struct {
 	Price   *decimal.Decimal
 	PriceOn *time.Time
 	Value   *decimal.Decimal
+	// Percent is how much of the net worth Value is, to one place. It is nil when there is no
+	// price, and when the net worth is not above nothing.
+	Percent *decimal.Decimal
+}
+
+// NetWorthClass is a sort of thing that is held.
+type NetWorthClass string
+
+// The sorts of thing that are held: the base currency, the other currencies (USDT among
+// them), and what is not a currency by its kind.
+const (
+	NetWorthClassBase    NetWorthClass = "base"
+	NetWorthClassForeign NetWorthClass = "foreign"
+	NetWorthClassCrypto  NetWorthClass = "crypto"
+	NetWorthClassStock   NetWorthClass = "stock"
+	NetWorthClassFund    NetWorthClass = "fund"
+)
+
+// NetWorthShare is a part of the net worth of today: what it is worth, which is negative
+// for what is owed, and how much of the net worth that is, to one place. Percent is nil when
+// the net worth is not above nothing.
+type NetWorthShare struct {
+	Value   decimal.Decimal
+	Percent *decimal.Decimal
+}
+
+// NetWorthClassShare is what is held of one sort of thing.
+type NetWorthClassShare struct {
+	Class NetWorthClass
+	NetWorthShare
+}
+
+// NetWorthHolderShare is what one kind of account, or the accounts of one institution, hold.
+// Dealings is true for the share that no account holds: what parties owe me less what I owe
+// them. Otherwise AccountKind is set in the shares by kind of account, and InstitutionID in
+// those by institution, where nil is the accounts that have none.
+type NetWorthHolderShare struct {
+	Dealings      bool
+	AccountKind   string
+	InstitutionID *uuid.UUID
+	NetWorthShare
 }
 
 // NetWorthChange is why the net worth changed. All but Expense, which is positive and takes
@@ -82,6 +128,11 @@ type GetNetWorthOutput struct {
 	// Lines are the instruments that there is something of, by the size of their value, the
 	// largest first, and those without a price last.
 	Lines []NetWorthLine
+	// Classes, AccountKinds and Institutions are what Total is made of, each the largest
+	// first, without the shares that are worth nothing and without what has no price.
+	Classes      []NetWorthClassShare
+	AccountKinds []NetWorthHolderShare
+	Institutions []NetWorthHolderShare
 	// Months are oldest first, from the first month that has a transaction.
 	Months []NetWorthMonth
 }

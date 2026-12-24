@@ -10,17 +10,36 @@
 <div class="table-wrap">
 <table class="stack" role="table">
 <caption class="sr-only">各標的的數量、價格與價值</caption>
-<thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">標的</th><th scope="col" role="columnheader" class="num">數量</th><th scope="col" role="columnheader" class="num">價格（TWD）</th><th scope="col" role="columnheader" class="num">價值</th></tr></thead>
+<thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">標的</th><th scope="col" role="columnheader" class="num">數量</th><th scope="col" role="columnheader" class="num">價格（TWD）</th><th scope="col" role="columnheader" class="num">價值</th><th scope="col" role="columnheader" class="num">佔淨資產</th></tr></thead>
 <tbody role="rowgroup">
 {{range .Lines}}<tr role="row">
 <th scope="row" role="rowheader">{{.Code}}<span class="line muted small">{{.Name}}</span></th>
 <td role="cell" data-label="數量" class="num"><span>{{template "amount" .Quantity}}{{range .Parts}}<span class="line muted small">{{.Label}}　{{.Amount.Text}}</span>{{end}}</span></td>
 <td role="cell" data-label="價格（TWD）" class="num">{{if .Price}}<span>{{.Price}}<span class="line muted small">{{.PriceOn}}</span></span>{{else if .Value}}—{{else}}查不到{{end}}</td>
 <td role="cell" data-label="價值" class="num">{{with .Value}}{{template "amount" .}}{{else}}未計入{{end}}</td>
+<td role="cell" data-label="佔淨資產" class="num">{{.Percent}}</td>
 </tr>
 {{end}}</tbody>
 </table>
 </div>
+{{end}}
+{{if .Groups}}<p class="muted small">同一個淨資產的三種分法，每一種加起來都是它。欠的錢是負的，所以有的比例會超過 100%；未到期分期算在它的帳戶，往來不在任何帳戶裡，自成一列。</p>
+<div class="panels">
+{{range .Groups}}<section class="panel">
+<h3>{{.Title}}</h3>
+<table class="stack" role="table">
+<caption class="sr-only">淨資產{{.Title}}的價值與比例</caption>
+<thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">{{.Column}}</th><th scope="col" role="columnheader" class="num">價值</th><th scope="col" role="columnheader" class="num">佔淨資產</th></tr></thead>
+<tbody role="rowgroup">
+{{range .Shares}}<tr role="row">
+<th scope="row" role="rowheader">{{.Label}}</th>
+<td role="cell" data-label="價值" class="num">{{template "amount" .Value}}</td>
+<td role="cell" data-label="佔淨資產" class="num">{{.Percent}}</td>
+</tr>
+{{end}}</tbody>
+</table>
+</section>
+{{end}}</div>
 {{end}}
 <h2>每個月的變化</h2>
 <p class="muted small">每個月底的淨資產，和它跟上個月底相差的原因。支出和收入都包含對帳找到的未記錄。投資是持有的標的漲跌和買賣的損益；匯率是外幣漲跌和換匯的匯差。其他是第一次記下的期初餘額，和對帳修正的投資數量，都不是賺來的。</p>

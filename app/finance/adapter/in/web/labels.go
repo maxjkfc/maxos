@@ -1,6 +1,9 @@
 package web
 
-import "github.com/maxjkfc/maxos/app/finance/domain/model"
+import (
+	"github.com/maxjkfc/maxos/app/finance/domain/model"
+	"github.com/maxjkfc/maxos/app/finance/usecase/port/in/usecase"
+)
 
 // What the pages call things: the words of CONTEXT.md, never the ones it says to
 // avoid. A value that is not known is shown as it is, which is a reminder to add
@@ -67,6 +70,24 @@ func accountKindLabel(kind string) string {
 		return "貸款"
 	default:
 		return kind
+	}
+}
+
+// netWorthClassLabel is what a sort of thing that is held is called.
+func netWorthClassLabel(class usecase.NetWorthClass) string {
+	switch class {
+	case usecase.NetWorthClassBase:
+		return "本位幣"
+	case usecase.NetWorthClassForeign:
+		return "外幣"
+	case usecase.NetWorthClassCrypto:
+		return "加密貨幣"
+	case usecase.NetWorthClassStock:
+		return "股票"
+	case usecase.NetWorthClassFund:
+		return "基金"
+	default:
+		return string(class)
 	}
 }
 
