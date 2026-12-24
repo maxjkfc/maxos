@@ -19,15 +19,21 @@ const CashFlowMonths = 6
 // What is paid is what the cards owe, what instalment plans are still to charge, and the
 // recurring charges that fall due after today. A card is paid on the day that the statement
 // is due which a charge is on; a card without a closing day or a payment due day has no such
-// day, and what it owes is one payment without a day. Anything else is paid on its own day,
-// by the account it charges. What a loan is charged is not a payment: nothing leaves an
-// account for it then. A recurring charge that fell due and is not recorded is not in it:
-// GetRecurringCharges has those.
+// day: what it owes is one payment without a day, and what it is charged after today is a
+// payment of the day it is charged, before which it cannot be paid. Anything else is paid on
+// its own day, by the account it charges. What a card holds pays what it is charged first.
+// What a loan is charged is not a payment: nothing leaves an account for it then, and what a
+// loan is paid back is not known.
 //
-// It is not a guess of what will be spent: what is not charged yet and is no plan and no
-// recurring charge is not in it, and no income is counted. Average says what a month brought
-// and cost lately, and CashMonth.AtHand what would be at hand if the months to come were
-// like those.
+// It is not a guess of what will be spent, and not all that is known either. Not in it are:
+// what is not charged yet and is no plan and no recurring charge; any income; a transaction
+// that is confirmed for a day after today; and a recurring charge that fell due and is not
+// recorded, which GetRecurringCharges has. One that was recorded a few days before its day is
+// in it twice until that day: in what the account holds or the card owes, and as the charge
+// to come.
+//
+// Average says what a month brought and cost lately, and CashMonth.AtHand what would be at
+// hand if the months to come were like those.
 type GetCashFlow interface {
 	GetCashFlow(ctx context.Context) (CashFlow, error)
 }
@@ -62,15 +68,17 @@ type CashPayment struct {
 	Card bool
 	// Charge is the name of the recurring charge, of a payment of one that no card is charged.
 	Charge string
-	// DueOn is nil for a card that has no day to be paid by.
+	// DueOn is nil for what a card owes that has no day to be paid by. What such a card is
+	// charged after today has the day that it is charged.
 	DueOn *time.Time
-	// Late tells that DueOn is before today, and the ledger has no payment of it.
+	// Late tells that DueOn is before today, and by the ledger it is not paid in full.
 	Late bool
 	// Billed is what statements that have closed are still owed, or all that a card without a
 	// day owes. Open is what the statement that is open has charged so far, which grows until
 	// it closes. Instalments is the periods of plans that fall due after today, with their
-	// interest, and Charges the recurring charges that do. Amount is the four together.
-	Billed, Open, Instalments, Charges, Amount decimal.Decimal
+	// interest, and Charges the recurring charges that do. Credit is what the card holds and
+	// pays of it. Amount is the four together less Credit: what leaves the accounts.
+	Billed, Open, Instalments, Charges, Credit, Amount decimal.Decimal
 	// Unknown are the names of the recurring charges that are in it and not in Amount,
 	// because what they come to differs every time.
 	Unknown []string
@@ -97,7 +105,9 @@ type CashMonth struct {
 // are over and have something earned or spent, as NetWorthReserve counts them. Earned is
 // income and rewards, and Saved is Earned less Expense. AtHand is NetWorthReserve.AtHand: the
 // money of today with what the cards owe and what is still to be charged of instalments taken
-// off already, so that paying a card does not change it.
+// off already, so that paying a card does not change it. Money that leaves without being an
+// expense is not taken off what CashMonth.AtHand says: what is put into stocks, funds and
+// crypto, what a loan is paid back, and what is paid for others.
 type CashAverage struct {
 	Months                         int
 	Earned, Expense, Saved, AtHand decimal.Decimal

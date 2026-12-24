@@ -19,7 +19,8 @@ import (
 
 // cashKey is one payment: of a card on the day that a statement is due, or of another account
 // on a day, for the recurring charge of the name or, without a name, for the periods of
-// plans. The day is zero for a card that has none to be paid by.
+// plans. A card that has no day to be paid by has one payment without a day for what it owes,
+// and one on each day that it is charged after today.
 type cashKey struct {
 	account uuid.UUID
 	day     time.Time
@@ -60,7 +61,8 @@ func (p *cashPlan) at(k cashKey) *usecase.CashPayment {
 
 // paying is the payment that a charge of the account on the day is in, and nil when it is in
 // none: a loan is charged without anything being paid, and what is paid after the last day
-// is not looked at. A card is paid when the statement that the day is on is due.
+// is not looked at. A card is paid when the statement that the day is on is due, and one
+// that has no such day not before it is charged.
 func (p *cashPlan) paying(account uuid.UUID, day time.Time, charge string) *usecase.CashPayment {
 	a := p.accounts[account]
 	k := cashKey{account: account}
@@ -71,8 +73,8 @@ func (p *cashPlan) paying(account uuid.UUID, day time.Time, charge string) *usec
 		k.day, k.charge = day, charge
 	case a.ClosingDay != nil && a.PaymentDueDay != nil:
 		k.day = model.StatementContaining(*a.ClosingDay, day).DueDate(*a.PaymentDueDay)
-	case day.After(p.until):
-		return nil
+	default:
+		k.day = day
 	}
 	if k.day.After(p.until) {
 		return nil
@@ -80,18 +82,30 @@ func (p *cashPlan) paying(account uuid.UUID, day time.Time, charge string) *usec
 	return p.at(k)
 }
 
-// GetCashFlow reads what the net worth reads, the balances and the accounts, and then the
-// statement that is open of each card that owes, the plans that are not finished, and the
-// recurring charges.
+// GetCashFlow reads the recurring charges, what the net worth reads, with the rates of the
+// currencies that the charges are in, the balances and the accounts, and then the statement
+// that is open of each card that owes, and the plans that are not finished.
 func (s *Service) GetCashFlow(ctx context.Context) (usecase.CashFlow, error) {
-	r, err := s.read(ctx, usecase.GetNetWorthInput{})
+	charges, err := s.charges.List(ctx)
+	if err != nil {
+		return usecase.CashFlow{}, fmt.Errorf("list the recurring charges: %w", err)
+	}
+	charged := make([]uuid.UUID, len(charges))
+	for i, c := range charges {
+		charged[i] = c.InstrumentID
+	}
+	r, err := s.read(ctx, usecase.GetNetWorthInput{}, charged...)
 	if err != nil {
 		return usecase.CashFlow{}, err
 	}
 	today, book := r.out.Day, r.book
 	if book == nil {
 		// Nothing is confirmed, and what is to come may be set all the same.
-		if book, err = s.priceBook(ctx, nil, today, today); err != nil {
+		moved := make(movedInstruments, len(charged))
+		for _, id := range charged {
+			moved[id] = true
+		}
+		if book, err = s.priceBook(ctx, moved, today, today); err != nil {
 			return usecase.CashFlow{}, err
 		}
 	}
@@ -114,7 +128,8 @@ func (s *Service) GetCashFlow(ctx context.Context) (usecase.CashFlow, error) {
 
 	out := usecase.CashFlow{Day: today}
 	// billed are the cards that owe and have statements, which say how much of it is due when.
-	billed := make(map[uuid.UUID]bool)
+	// credit is what a card holds, which pays what it is charged before an account does.
+	billed, credit := make(map[uuid.UUID]bool), make(map[uuid.UUID]decimal.Decimal)
 	for _, b := range balances {
 		a := p.accounts[b.AccountID]
 		switch {
@@ -122,6 +137,7 @@ func (s *Service) GetCashFlow(ctx context.Context) (usecase.CashFlow, error) {
 		case a.Kind != model.AccountKindCard:
 			out.Cash = out.Cash.Add(p.worth(b.InstrumentID, b.Quantity))
 		case !b.Quantity.IsNegative():
+			credit[a.ID] = credit[a.ID].Add(p.worth(b.InstrumentID, b.Quantity))
 		case a.ClosingDay == nil || a.PaymentDueDay == nil:
 			pay := p.at(cashKey{account: a.ID})
 			pay.Billed = pay.Billed.Add(p.worth(b.InstrumentID, b.Quantity.Neg()))
@@ -183,10 +199,6 @@ func (s *Service) GetCashFlow(ctx context.Context) (usecase.CashFlow, error) {
 		}
 	}
 
-	charges, err := s.charges.List(ctx)
-	if err != nil {
-		return usecase.CashFlow{}, fmt.Errorf("list the recurring charges: %w", err)
-	}
 	for _, c := range charges {
 		for _, day := range c.DueUpTo(p.until) {
 			if !day.After(today) {
@@ -195,7 +207,9 @@ func (s *Service) GetCashFlow(ctx context.Context) (usecase.CashFlow, error) {
 			switch pay := p.paying(c.AccountID, day, c.Name); {
 			case pay == nil:
 			case c.Amount == nil:
-				pay.Unknown = append(pay.Unknown, c.Name)
+				if !slices.Contains(pay.Unknown, c.Name) {
+					pay.Unknown = append(pay.Unknown, c.Name)
+				}
 			default:
 				pay.Charges = pay.Charges.Add(p.worth(c.InstrumentID, *c.Amount))
 			}
@@ -225,6 +239,10 @@ func (s *Service) GetCashFlow(ctx context.Context) (usecase.CashFlow, error) {
 	out.Left = out.Cash
 	for i := range out.Payments {
 		pay := &out.Payments[i]
+		if held := credit[pay.AccountID]; pay.Card && held.IsPositive() {
+			pay.Credit = decimal.Min(held, pay.Amount)
+			pay.Amount, credit[pay.AccountID] = pay.Amount.Sub(pay.Credit), held.Sub(pay.Credit)
+		}
 		out.Due, out.Left = out.Due.Add(pay.Amount), out.Left.Sub(pay.Amount)
 		pay.Left = out.Left
 		// What is late or has no day is to be paid now.

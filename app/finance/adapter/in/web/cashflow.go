@@ -94,7 +94,7 @@ func buildCashFlow(r *refs, in usecase.CashFlow) cashFlowView {
 		for _, part := range []struct {
 			label  string
 			amount decimal.Decimal
-		}{{billed, p.Billed}, {"還沒結帳，到今天為止", p.Open}, {"分期", p.Instalments}, {"固定扣款", p.Charges}} {
+		}{{billed, p.Billed}, {"還沒結帳，到今天為止", p.Open}, {"分期", p.Instalments}, {"固定扣款", p.Charges}, {"卡裡多的錢先抵掉", p.Credit.Neg()}} {
 			// A charge of an account that is no card is nothing but itself.
 			if !part.amount.IsZero() && (p.Card || p.Charge == "") {
 				row.Parts = append(row.Parts, netWorthPart{part.label, r.base(part.amount)})

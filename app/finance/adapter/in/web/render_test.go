@@ -1345,7 +1345,7 @@ func TestTheCashFlow(t *testing.T) {
 			{Account: "國泰銀行", Charge: "房租", DueOn: &rent, Charges: dec("15000"), Amount: dec("15000"), Left: dec("2000")},
 			{Account: "國泰銀行", Charge: "電費", DueOn: &due, Unknown: []string{"電費"}, Left: dec("2000")},
 			{
-				Account: "國泰Cube 信用卡", Card: true, DueOn: &due, Open: dec("3000"), Instalments: dec("2250"), Charges: dec("390"), Amount: dec("5640"),
+				Account: "國泰Cube 信用卡", Card: true, DueOn: &due, Open: dec("3000"), Instalments: dec("2500"), Charges: dec("390"), Credit: dec("250"), Amount: dec("5640"),
 				Unknown: []string{"水費"}, Left: dec("-3640"),
 			},
 		},
@@ -1369,7 +1369,7 @@ func TestTheCashFlow(t *testing.T) {
 	wantIn(t, paid[4], "2026-12-01", "房租", "從 國泰銀行 扣", "15,000.00")
 	wantNotIn(t, paid[4], "固定扣款　")
 	wantIn(t, paid[5], "電費", "金額每次不同、沒有算進來的：電費", amount("0.00", "TWD"))
-	wantIn(t, paid[6], "國泰Cube 信用卡", "還沒結帳，到今天為止　3,000.00", "分期　2,250.00", "固定扣款　390.00", "沒有算進來的：水費", amount("−3,640.00", "TWD"))
+	wantIn(t, paid[6], "國泰Cube 信用卡", "還沒結帳，到今天為止　3,000.00", "分期　2,500.00", "固定扣款　390.00", "卡裡多的錢先抵掉　−250.00", "沒有算進來的：水費", amount("−3,640.00", "TWD"))
 	wantNotIn(t, paid[6], "從 ")
 }
 

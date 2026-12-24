@@ -95,7 +95,11 @@ func paid(payments []usecase.CashPayment) string {
 		if p.Charge != "" {
 			who += " " + p.Charge
 		}
-		lines = append(lines, fmt.Sprintf("%s %s: %s+%s+%s+%s=%s%v left %s", day, who, p.Billed, p.Open, p.Instalments, p.Charges, p.Amount, p.Unknown, p.Left))
+		credit := ""
+		if !p.Credit.IsZero() {
+			credit = "-" + p.Credit.String()
+		}
+		lines = append(lines, fmt.Sprintf("%s %s: %s+%s+%s+%s%s=%s%v left %s", day, who, p.Billed, p.Open, p.Instalments, p.Charges, credit, p.Amount, p.Unknown, p.Left))
 	}
 	return strings.Join(lines, "\n")
 }
@@ -207,11 +211,100 @@ func TestAStatementThatIsPastItsDayIsToBePaidNow(t *testing.T) {
 func TestWhatComesBackIsToBePaidBeforeAnythingIsConfirmed(t *testing.T) {
 	b := newBook()
 	b.comes("rent", bankA, model.BaseCurrencyID, "15000", 3, on(time.December, 1), nil)
+	b.comes("cloud", bankA, dollar, "10", 6, on(time.December, 2), nil) // in a currency that the ledger has nothing of
 	out := b.cashFlow(t, marketPrices)
-	if got, want := paid(out.Payments), "12-01 11 rent: 0+0+0+15000=15000[] left -15000\n03-01 11 rent: 0+0+0+15000=15000[] left -30000"; got != want {
+	if got, want := paid(out.Payments), "12-01 11 rent: 0+0+0+15000=15000[] left -15000\n12-02 11 cloud: 0+0+0+300=300[] left -15300\n03-01 11 rent: 0+0+0+15000=15000[] left -30300"; got != want {
 		t.Errorf("the payments are\n%s\nwant\n%s", got, want)
 	}
-	if len(out.Months) != usecase.CashFlowMonths || !out.Cash.IsZero() || out.Average != nil {
-		t.Errorf("%d months, %s in the accounts, the average %+v", len(out.Months), out.Cash, out.Average)
+	if len(out.Months) != usecase.CashFlowMonths || !out.Cash.IsZero() || out.Average != nil || len(out.Without) != 0 {
+		t.Errorf("%d months, %s in the accounts, the average %+v, without %v", len(out.Months), out.Cash, out.Average, out.Without)
+	}
+}
+
+func TestACardWithoutDaysIsPaidWhatItIsChargedOnTheDayOfTheCharge(t *testing.T) {
+	b := newBook() // whose card has no days
+	b.has(bankA, model.BaseCurrencyID, "1000", "0")
+	b.has(card, model.BaseCurrencyID, "-100", "0")
+	b.comes("gym", card, model.BaseCurrencyID, "390", 2, on(time.December, 10), nil)
+	b.comes("power", card, model.BaseCurrencyID, "", 1, on(time.December, 10), nil)
+	out := b.cashFlow(t, marketPrices)
+	if got, want := paid(out.Payments), strings.Join([]string{
+		"no day 14 card: 100+0+0+0=100[] left 900",
+		"12-10 14 card: 0+0+0+390=390[power] left 510",
+		"01-10 14 card: 0+0+0+0=0[power] left 510",
+		"02-10 14 card: 0+0+0+390=390[power] left 120",
+		"03-10 14 card: 0+0+0+0=0[power] left 120",
+		"04-10 14 card: 0+0+0+390=390[power] left -270",
+	}, "\n"); got != want {
+		t.Errorf("the payments are\n%s\nwant\n%s", got, want)
+	}
+	// Only what it owes now is of the month of today.
+	if got, want := fmt.Sprintln(out.Months[0].Cards, out.Months[1].Cards, out.Months[5].Left), "100 390 -270\n"; got != want {
+		t.Errorf("the months have %swant %s", got, want)
+	}
+}
+
+func TestWhatACardHoldsPaysWhatItIsChargedFirst(t *testing.T) {
+	// The card was paid 500 more than it owed. Tomorrow's charge is on the statement that is
+	// due on the 20th of December.
+	b := newBook()
+	b.billedOn(5, 20)
+	b.has(bankA, model.BaseCurrencyID, "3000", "0")
+	b.has(card, model.BaseCurrencyID, "500", "0")
+	b.comes("gym", card, model.BaseCurrencyID, "390", 1, on(time.November, 15), nil)
+	out := b.cashFlow(t, marketPrices)
+	if got, want := paid(out.Payments), strings.Join([]string{
+		"12-20 14 card: 0+0+0+390-390=0[] left 3000",
+		"01-20 14 card: 0+0+0+390-110=280[] left 2720",
+		"02-20 14 card: 0+0+0+390=390[] left 2330",
+		"03-20 14 card: 0+0+0+390=390[] left 1940",
+		"04-20 14 card: 0+0+0+390=390[] left 1550",
+	}, "\n"); got != want || !out.Due.Equal(decimal.NewFromInt(1450)) || len(b.ledger.statements) != 0 {
+		t.Errorf("the payments are\n%s\nwant\n%s\n%s to pay, %d statements read", got, want, out.Due, len(b.ledger.statements))
+	}
+}
+
+func TestTheStatementsOfACardThatOwesInTwoCurrenciesAndClosesToday(t *testing.T) {
+	// Today, the 14th, is the day it closes, and is on the statement that is open: that one is
+	// due on the 28th, and the one before it was due on the 28th of October.
+	b := newBook()
+	b.billedOn(14, 28)
+	b.has(bankA, model.BaseCurrencyID, "1000", "0")
+	b.has(bankA, euro, "100", "0") // which has no rate
+	b.has(card, model.BaseCurrencyID, "-200", "0")
+	b.has(card, dollar, "-10", "0")
+	b.spent(on(time.October, 3), "50")
+	b.ledger.figures = map[uuid.UUID][]model.StatementFigures{card: {
+		model.NewStatementFigures(model.BaseCurrencyID, decimal.NewFromInt(-200), decimal.Zero, decimal.Zero),
+		model.NewStatementFigures(dollar, decimal.Zero, decimal.NewFromInt(10), decimal.Zero),
+	}}
+	b.comes("gym", card, model.BaseCurrencyID, "390", 12, on(time.November, 15), nil) // tomorrow, on the next statement
+	// A plan of a bank is paid by it on the day of the period, and one of a loan is not read.
+	b.accounts.accounts = append(b.accounts.accounts, model.Account{ID: loan, Kind: model.AccountKindLoan})
+	b.ledger.summaries = []model.InstalmentPlanSummary{
+		{PlanID: id(31), AccountID: bankA, InstrumentID: model.BaseCurrencyID, Principal: decimal.NewFromInt(600)},
+		{PlanID: id(33), AccountID: loan, InstrumentID: model.BaseCurrencyID, Principal: decimal.NewFromInt(600)},
+	}
+	due := period(on(time.December, 1), "600", "6")
+	for i := range due.Postings {
+		due.Postings[i].AccountID = &bankA
+	}
+	b.ledger.plans = map[uuid.UUID]model.InstalmentPlan{id(31): {Periods: []model.Transaction{due}}}
+
+	out := b.cashFlow(t, marketPrices)
+	if got, want := paid(out.Payments), strings.Join([]string{
+		"10-28 late 14 card: 200+0+0+0=200[] left 800",
+		"11-28 14 card: 0+300+0+0=300[] left 500",
+		"12-01 11: 0+0+606+0=606[] left -106",
+		"12-28 14 card: 0+0+0+390=390[] left -496",
+	}, "\n"); got != want {
+		t.Errorf("the payments are\n%s\nwant\n%s", got, want)
+	}
+	if s := b.ledger.statements; len(s) != 1 || s[0].From.Format("01-02") != "10-15" || s[0].ClosingOn.Format("01-02") != "11-14" {
+		t.Errorf("asked for %v", s)
+	}
+	// October cost 50, but the euros that are held have no rate: nothing is said of the average.
+	if out.Average != nil || fmt.Sprint(out.Without) != "[EUR]" {
+		t.Errorf("the average is %+v, without %v", out.Average, out.Without)
 	}
 }

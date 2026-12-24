@@ -69,7 +69,9 @@ type reading struct {
 	lived []usecase.NetWorthMonth
 }
 
-func (s *Service) read(ctx context.Context, in usecase.GetNetWorthInput) (reading, error) {
+// read reads the flows once, and the prices of the instruments that they move and of those
+// that are named.
+func (s *Service) read(ctx context.Context, in usecase.GetNetWorthInput, priced ...uuid.UUID) (reading, error) {
 	back := cmp.Or(in.Months, defaultMonths)
 	if back < 1 || back > usecase.MaxNetWorthMonths {
 		return reading{}, fmt.Errorf("%w: %d months, and 1 to %d are read", model.ErrNetWorthMonths, back, usecase.MaxNetWorthMonths)
@@ -97,6 +99,9 @@ func (s *Service) read(ctx context.Context, in usecase.GetNetWorthInput) (readin
 
 	first := today
 	moved := make(movedInstruments)
+	for _, id := range priced {
+		moved[id] = true
+	}
 	for _, f := range flows {
 		moved[f.InstrumentID] = true
 		if f.Day.Before(first) {

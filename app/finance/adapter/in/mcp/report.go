@@ -218,13 +218,14 @@ type cashPaymentItem struct {
 	Account     string   `json:"account" jsonschema:"The card that is paid, or the account that is charged."`
 	Card        bool     `json:"card"`
 	Charge      string   `json:"recurring_charge,omitempty" jsonschema:"The name of the recurring charge, of a payment of one that no card is charged."`
-	DueOn       string   `json:"due_on,omitempty" jsonschema:"Left out for a card that has no closing day or no payment due day: what it owes is to be paid on no known day."`
-	Late        bool     `json:"past_due,omitempty" jsonschema:"True when due_on is before today and the ledger has no payment of it. It may be paid and not recorded: ask."`
-	Amount      string   `json:"amount_twd"`
+	DueOn       string   `json:"due_on,omitempty" jsonschema:"Left out for what a card owes now that has no closing day or no payment due day: it is to be paid on no known day. What such a card is charged after today has the day it is charged, before which it cannot be paid."`
+	Late        bool     `json:"past_due,omitempty" jsonschema:"True when due_on is before today and by the ledger it is not paid in full. It may be paid and not recorded: ask."`
+	Amount      string   `json:"amount_twd" jsonschema:"What leaves the accounts: the parts together, less card_credit_twd."`
 	Billed      string   `json:"billed_twd,omitempty" jsonschema:"Of a card: what statements that have closed are still owed, or all that a card without a day owes."`
 	Open        string   `json:"open_statement_twd,omitempty" jsonschema:"Of a card: what the statement that is open has charged so far. It grows until the statement closes."`
 	Instalments string   `json:"instalments_twd,omitempty" jsonschema:"The periods of instalment plans that fall due after today, with their interest."`
 	Charges     string   `json:"recurring_charges_twd,omitempty" jsonschema:"The recurring charges that fall due after today."`
+	Credit      string   `json:"card_credit_twd,omitempty" jsonschema:"What the card holds, after it was paid more than it owed or was refunded, and pays of this."`
 	Unknown     []string `json:"amount_unknown_of,omitempty" jsonschema:"Recurring charges that are in it and not in amount_twd, because what they come to differs every time."`
 	Left        string   `json:"left_twd" jsonschema:"in_accounts_twd less this payment and all before it."`
 }
@@ -235,7 +236,7 @@ type cashMonthItem struct {
 	Other  string `json:"other_twd" jsonschema:"What the other accounts are charged."`
 	Due    string `json:"to_pay_twd"`
 	Left   string `json:"left_twd" jsonschema:"in_accounts_twd less what is paid by the end of the month."`
-	AtHand string `json:"at_hand_by_average_twd,omitempty" jsonschema:"What would be at hand at the end of the month if each month after this one saved what average says: another way of looking, not left_twd with income added. Left out for the month of today."`
+	AtHand string `json:"at_hand_by_average_twd,omitempty" jsonschema:"What would be at hand at the end of the month if each month after this one saved what average says: another way of looking, not left_twd with income added. Money that leaves without being an expense is not taken off it: what is put into stocks, funds and crypto, what a loan is paid back, what is paid for others. Say so. Left out for the month of today."`
 }
 
 type cashAverageItem struct {
@@ -260,7 +261,8 @@ func addCashFlowTool(s *sdk.Server, uc usecase.GetCashFlow) {
 		Description: "Get what is known to be paid in this month and the five after it, in TWD, and whether the money in the accounts pays for it: what the cards owe, by the day each statement is due, " +
 			"the instalments still to be charged, and the recurring charges that fall due after today. Only confirmed transactions count. " +
 			"It is not a guess of what will be spent: purchases that are not made yet are not in it, and no income is counted, so say that when you give left_twd. " +
-			"Recurring charges that fell due and are not recorded are not in it: get_recurring_charges has those.",
+			"Not in it either: transactions dated after today, what a loan is to be paid back, and recurring charges that fell due and are not recorded, which get_recurring_charges has. " +
+			"A recurring charge that was recorded a few days before its day is in it twice until that day.",
 		Annotations: &sdk.ToolAnnotations{Title: "Cash flow", ReadOnlyHint: true, OpenWorldHint: new(true)},
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, _ noInput) (*sdk.CallToolResult, cashFlowOutput, error) {
 		out, err := uc.GetCashFlow(ctx)
@@ -274,7 +276,7 @@ func addCashFlowTool(s *sdk.Server, uc usecase.GetCashFlow) {
 		for i, p := range out.Payments {
 			result.Payments[i] = cashPaymentItem{
 				Account: p.Account, Card: p.Card, Charge: p.Charge, DueOn: optionalDay(p.DueOn), Late: p.Late, Amount: p.Amount.String(),
-				Billed: nonZero(p.Billed), Open: nonZero(p.Open), Instalments: nonZero(p.Instalments), Charges: nonZero(p.Charges),
+				Billed: nonZero(p.Billed), Open: nonZero(p.Open), Instalments: nonZero(p.Instalments), Charges: nonZero(p.Charges), Credit: nonZero(p.Credit),
 				Unknown: p.Unknown, Left: p.Left.String(),
 			}
 		}
