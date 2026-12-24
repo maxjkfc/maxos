@@ -69,7 +69,7 @@ func (s *Service) GetInvestments(ctx context.Context) (usecase.GetInvestmentsOut
 	known := false
 	// payments and worth are of all whose return can be told, and returns is whether that is
 	// every one that is held or was paid for. held is whether anything is left of them.
-	var payments []model.Payment
+	var payments [][]model.Payment
 	var worth decimal.Decimal
 	returns, held := true, false
 	for _, h := range holdings {
@@ -113,7 +113,7 @@ func (s *Service) GetInvestments(ctx context.Context) (usecase.GetInvestmentsOut
 		switch {
 		case told:
 			i.Return = &usecase.InvestmentReturn{Percent: r.Percent, Annualised: r.Annualised, Since: r.Since}
-			payments, worth, held = append(payments, paidFor...), worth.Add(*i.Value), held || !h.Quantity.IsZero()
+			payments, worth, held = append(payments, paidFor), worth.Add(*i.Value), held || !h.Quantity.IsZero()
 		case h.PaymentsUnknown || len(h.Payments) > 0 || !h.Quantity.IsZero():
 			returns = false
 		}
@@ -123,7 +123,7 @@ func (s *Service) GetInvestments(ctx context.Context) (usecase.GetInvestmentsOut
 		out.Cost, out.Value, out.Unrealised = &cost, &value, new(value.Sub(cost))
 	}
 	if returns {
-		if r, ok := model.ReturnOf(payments, worth, today, !held); ok {
+		if r, ok := model.ReturnOfAll(payments, worth, today, !held); ok {
 			out.Return = &usecase.InvestmentReturn{Percent: r.Percent, Annualised: r.Annualised, Since: r.Since}
 		}
 	}

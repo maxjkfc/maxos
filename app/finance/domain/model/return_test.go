@@ -33,6 +33,10 @@ func TestTheReturnWeighsMoneyByHowLongItWasIn(t *testing.T) {
 		{"money that came later weighs less", []pay{{0, "100"}, {365, "100"}}, "230", 730, false, "9.7 true 0"},
 		{"they need not come in order", []pay{{365, "100"}, {0, "100"}}, "230", 730, false, "9.7 true 0"},
 		{"bought and worth more on the same day", []pay{{0, "100"}}, "103", 0, false, "3 false 0"},
+		// What is bought and sold on one day was in, whichever is told first.
+		{"bought and sold on one day at a loss", []pay{{0, "1000"}, {0, "-900"}}, "0", 50, true, "-10 false 0"},
+		{"at a small loss", []pay{{0, "-999"}, {0, "1000"}}, "0", 50, true, "-0.1 false 0"},
+		{"at a gain", []pay{{0, "1000"}, {0, "-1100"}}, "0", 50, true, "10 false 0"},
 		{"sold, which ends it on that day whatever today is", []pay{{0, "100"}, {365, "-120"}}, "0", 900, true, "20 true 0"},
 		{"sold within the year", []pay{{0, "100"}, {73, "-110"}}, "0", 900, true, "10 false 0"},
 		{"part of it was sold for what all of it cost", []pay{{0, "100"}, {365, "-100"}}, "100", 730, false, "61.8 true 0"},
@@ -67,6 +71,39 @@ func TestTheReturnWeighsMoneyByHowLongItWasIn(t *testing.T) {
 			payments[i] = model.Payment{Day: start.AddDate(0, 0, p.after), Amount: decimal.RequireFromString(p.amount)}
 		}
 		r, ok := model.ReturnOf(payments, decimal.RequireFromString(tt.value), start.AddDate(0, 0, tt.after), tt.closed)
+		got := ""
+		if ok {
+			got = fmt.Sprint(r.Percent, " ", r.Annualised, " ", int(r.Since.Sub(start).Hours()/24))
+		}
+		if got != tt.want {
+			t.Errorf("%s: %q, want %q", tt.name, got, tt.want)
+		}
+	}
+}
+
+func TestTheReturnOfSeveralTogetherCountsMoneyThatMovedBetweenThemOnce(t *testing.T) {
+	start := time.Date(2025, time.January, 1, 0, 0, 0, 0, time.UTC)
+	pay := func(after int, amount string) model.Payment {
+		return model.Payment{Day: start.AddDate(0, 0, after), Amount: decimal.RequireFromString(amount)}
+	}
+	for _, tt := range []struct {
+		name   string
+		each   [][]model.Payment
+		value  string
+		after  int
+		closed bool
+		want   string
+	}{
+		// 1,000 became 1,100, which bought another that is worth 1,210: 210 on the 1,100 that the
+		// second had in, and not on 2,100.
+		{"one is sold for what another is bought with", [][]model.Payment{{pay(0, "1000"), pay(100, "-1100")}, {pay(100, "1100")}}, "1210", 200, false, "19.1 false 0"},
+		{"two that are held together are both in", [][]model.Payment{{pay(0, "1000")}, {pay(10, "1000")}}, "2200", 200, false, "10 false 0"},
+		// 800 are in, and another 400 for a day, which come back as 440.
+		{"one of them was bought and sold on one day", [][]model.Payment{{pay(0, "800")}, {pay(50, "400"), pay(50, "-440")}}, "800", 100, false, "5 false 0"},
+		{"and that one alone", [][]model.Payment{{pay(50, "400"), pay(50, "-440")}}, "0", 100, true, "10 false 50"},
+		{"none", nil, "0", 10, true, ""},
+	} {
+		r, ok := model.ReturnOfAll(tt.each, decimal.RequireFromString(tt.value), start.AddDate(0, 0, tt.after), tt.closed)
 		got := ""
 		if ok {
 			got = fmt.Sprint(r.Percent, " ", r.Annualised, " ", int(r.Since.Sub(start).Hours()/24))

@@ -151,7 +151,7 @@ type investmentItem struct {
 	Realised    string      `json:"realised_gain_twd,omitempty"`
 	RealisedEst bool        `json:"realised_gain_estimated,omitempty" jsonschema:"True when something was sold while its cost was estimated."`
 	Dividends   string      `json:"dividends_twd,omitempty" jsonschema:"The cash dividends it has paid, before fees. They are income, and in neither of the gains."`
-	Return      *returnItem `json:"return,omitempty" jsonschema:"Left out when it cannot be told: a price or a rate is missing, nothing was paid for it, its cost was set to zero, or more was sold than was recorded before it was bought. With cost_estimated it rests on an estimate too: say so."`
+	Return      *returnItem `json:"return,omitempty" jsonschema:"Left out when it cannot be told: a price or a rate is missing, nothing was paid for it, its cost was set to zero, or more of it is sold than was recorded, so that its quantity is negative. With cost_estimated it rests on an estimate too: say so."`
 }
 
 // returnItem is what the money that was put in has earned.

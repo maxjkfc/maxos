@@ -1,6 +1,7 @@
 package model
 
 import (
+	"cmp"
 	"math"
 	"slices"
 	"time"
@@ -49,35 +50,69 @@ const (
 //
 // What is in at a time is what went in less what came out, and never less than nothing: what
 // a sale gives beyond what was in is a gain that was taken out, and what was sold before it
-// was recorded is paid for when it is bought back.
+// was recorded is paid for when it is bought back. Of one day, what went in counts before what
+// came out: what is bought and sold on a day was in.
 //
 // ok is false when there is none to tell: nothing was ever in, or what is left is below
 // nothing.
 func ReturnOf(payments []Payment, value decimal.Decimal, day time.Time, closed bool) (r Return, ok bool) {
+	return returnOver(payments, value, day, closed, false, decimal.Zero)
+}
+
+// ReturnOfAll is the return of several investments together, each with its payments, which
+// are worth value in all on the day; closed tells that nothing is left of any. What came out
+// of one on a day and went into another was in once, not twice: the payments of a day are
+// taken together. But no less was in than the most that was in any one of them.
+func ReturnOfAll(each [][]Payment, value decimal.Decimal, day time.Time, closed bool) (r Return, ok bool) {
+	var most decimal.Decimal
+	for _, payments := range each {
+		in, _, _ := walk(sortedByDay(payments), false)
+		most = decimal.Max(most, in)
+	}
+	return returnOver(slices.Concat(each...), value, day, closed, true, most)
+}
+
+// sortedByDay returns the payments by their days, and of one day those that went in first.
+func sortedByDay(payments []Payment) []Payment {
+	payments = slices.Clone(payments)
+	slices.SortStableFunc(payments, func(a, b Payment) int { return cmp.Or(a.Day.Compare(b.Day), b.Amount.Cmp(a.Amount)) })
+	return payments
+}
+
+// walk goes through the sorted payments: the most that was in at one time, each amount times
+// the days it was in up to the last payment, and what is in after that. byDay takes the
+// payments of a day together.
+func walk(payments []Payment, byDay bool) (most, inDays, in decimal.Decimal) {
+	for i, p := range payments {
+		if i > 0 {
+			inDays = inDays.Add(in.Mul(daysBetween(payments[i-1].Day, p.Day)))
+		}
+		in = in.Add(p.Amount)
+		if !byDay || i == len(payments)-1 || !payments[i+1].Day.Equal(p.Day) {
+			in = decimal.Max(in, decimal.Zero)
+			most = decimal.Max(most, in)
+		}
+	}
+	return most, inDays, in
+}
+
+// returnOver is the return of the payments, of which no less than least was in at one time.
+func returnOver(payments []Payment, value decimal.Decimal, day time.Time, closed, byDay bool, least decimal.Decimal) (r Return, ok bool) {
 	if len(payments) == 0 || value.IsNegative() {
 		return Return{}, false
 	}
-	payments = slices.Clone(payments)
-	slices.SortStableFunc(payments, func(a, b Payment) int { return a.Day.Compare(b.Day) })
+	payments = sortedByDay(payments)
 	first, end := payments[0].Day, day
 	if closed || end.Before(payments[len(payments)-1].Day) {
 		end = payments[len(payments)-1].Day
 	}
-
-	// in is what is in after each day, most the most of it, and inDays each amount times the
-	// days it was in.
-	var in, most, inDays, paid decimal.Decimal
-	since := first
-	for i := 0; i < len(payments); {
-		on := payments[i].Day
-		inDays = inDays.Add(in.Mul(daysBetween(since, on)))
-		for ; i < len(payments) && payments[i].Day.Equal(on); i++ {
-			in, paid = in.Add(payments[i].Amount), paid.Add(payments[i].Amount)
-		}
-		in, since = decimal.Max(in, decimal.Zero), on
-		most = decimal.Max(most, in)
+	var paid decimal.Decimal
+	for _, p := range payments {
+		paid = paid.Add(p.Amount)
 	}
-	inDays = inDays.Add(in.Mul(daysBetween(since, end)))
+	most, inDays, in := walk(payments, byDay)
+	most = decimal.Max(most, least)
+	inDays = inDays.Add(in.Mul(daysBetween(payments[len(payments)-1].Day, end)))
 	if !most.IsPositive() {
 		return Return{}, false
 	}

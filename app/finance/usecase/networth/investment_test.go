@@ -212,6 +212,15 @@ func TestTheReturnOfAllIsOnlyToldWhenThatOfEachIs(t *testing.T) {
 		t.Errorf("sold before it was bought: %s, and all together %s", got, returned(out.Return))
 	}
 
+	// One that was bought and sold on one day, at a gain, has a return and takes none away.
+	p = stockAlone()
+	p.trade("2026-03-01", coin, "1", "400")
+	p.trade("2026-03-01", coin, "-1", "440")
+	out = p.read(t)
+	if got := returned(of(out, coin)); got != "10 false 2026-03-01" || out.Return == nil {
+		t.Errorf("bought and sold on one day: %s, and all together %s", got, returned(out.Return))
+	}
+
 	// One that only paid a dividend was never paid for: it is not in it, and takes nothing away.
 	p = stockAlone()
 	p.dividend("2026-05-01", coin, "25")
