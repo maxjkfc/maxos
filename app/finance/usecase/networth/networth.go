@@ -53,9 +53,9 @@ func Module() fx.Option {
 // GetNetWorth reads the flows once, which every day is worked out of, and the prices of the
 // instruments that they move.
 func (s *Service) GetNetWorth(ctx context.Context, in usecase.GetNetWorthInput) (usecase.GetNetWorthOutput, error) {
-	months := cmp.Or(in.Months, defaultMonths)
-	if months < 1 || months > usecase.MaxNetWorthMonths {
-		return usecase.GetNetWorthOutput{}, fmt.Errorf("%w: %d months, and 1 to %d are read", model.ErrNetWorthMonths, months, usecase.MaxNetWorthMonths)
+	back := cmp.Or(in.Months, defaultMonths)
+	if back < 1 || back > usecase.MaxNetWorthMonths {
+		return usecase.GetNetWorthOutput{}, fmt.Errorf("%w: %d months, and 1 to %d are read", model.ErrNetWorthMonths, back, usecase.MaxNetWorthMonths)
 	}
 	today := model.DateOf(s.clock.Now())
 	flows, err := s.transactions.Flows(ctx, today)
@@ -75,7 +75,7 @@ func (s *Service) GetNetWorth(ctx context.Context, in usecase.GetNetWorthInput) 
 			first = f.Day
 		}
 	}
-	start := model.MonthOf(today).AddDate(0, 1-months, 0)
+	start := model.MonthOf(today).AddDate(0, 1-back, 0)
 	if m := model.MonthOf(first); m.After(start) {
 		start = m
 	}
@@ -114,9 +114,10 @@ func (s *Service) GetNetWorth(ctx context.Context, in usecase.GetNetWorthInput) 
 	}
 	out.Total = worth.Total
 	out.Lines = book.lines(model.PositionsOn(flows, today), today)
-	out.Savings, out.Reserve = savings(out.Months, today), book.reserve(out.Months, out.Lines, today)
+	months := lived(out.Months, today, first)
+	out.Savings = savings(months)
 	if in.Composition {
-		if err := s.compose(ctx, &out, book, today); err != nil {
+		if err := s.compose(ctx, &out, book, today, months); err != nil {
 			return usecase.GetNetWorthOutput{}, err
 		}
 	}

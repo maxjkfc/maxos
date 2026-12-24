@@ -31,7 +31,10 @@ type holder struct {
 // The balances are read after the flows that the lines come from. When a transaction was
 // confirmed or made void in between, they are not of the same ledger, and what is divided
 // among the accounts would not add up: then only the sorts of thing are given.
-func (s *Service) compose(ctx context.Context, out *usecase.GetNetWorthOutput, book *priceBook, day time.Time) error {
+//
+// With the balances by account it also says how long the money at hand would last, of which
+// lived are the months that tell what a month costs.
+func (s *Service) compose(ctx context.Context, out *usecase.GetNetWorthOutput, book *priceBook, day time.Time, lived []usecase.NetWorthMonth) error {
 	balances, err := s.transactions.Balances(ctx, repo.BalanceFilter{Day: day})
 	if err != nil {
 		return fmt.Errorf("get the balances: %w", err)
@@ -131,6 +134,7 @@ func (s *Service) compose(ctx context.Context, out *usecase.GetNetWorthOutput, b
 	})
 	if same {
 		out.AccountKinds, out.Institutions = holderShares(kinds, out.Total), holderShares(institutions, out.Total)
+		out.Reserve, out.ReserveWithout = book.reserve(lived, balances, byID, day)
 	}
 	out.Unsettled = !same
 	return nil

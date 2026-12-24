@@ -1122,7 +1122,7 @@ func TestTheSavingRateAndTheReserve(t *testing.T) {
 
 	f.worth.Savings = &usecase.NetWorthSavings{
 		Months: 4, From: date(2026, time.June, 1), To: month,
-		Income: dec("150000"), Rewards: dec("1000"), Expense: dec("125000"), Saved: dec("26000"), Rate: new(dec("17.2")),
+		Income: dec("150000"), Rewards: dec("1000"), Earned: dec("151000"), Expense: dec("125000"), Saved: dec("26000"), Rate: new(dec("17.2")),
 	}
 	f.worth.Reserve = &usecase.NetWorthReserve{AtHand: dec("105000"), MonthlyExpense: dec("31250"), OverMonths: 4, Months: dec("3.4")}
 	stats := between(s.page("/app/networth"), "<h2>儲蓄率與預備金</h2>", "<h2>每個月的變化</h2>")
@@ -1134,7 +1134,11 @@ func TestTheSavingRateAndTheReserve(t *testing.T) {
 	f.worth.Reserve = nil
 	stats = between(s.page("/app/networth"), "<h2>儲蓄率與預備金</h2>", "<h2>每個月的變化</h2>")
 	wantIn(t, stats, "<dd>−25.0%</dd>", `amt neg">−500.00`, "多少：2026-10，1 個")
-	wantNotIn(t, stats, "預備金撐得住", " 到 ")
+	wantNotIn(t, stats, "預備金撐得住", " 到 ", "算不出預備金")
+	// A currency without a rate: the page says why there is no reserve.
+	f.worth.ReserveWithout = []string{"JPY", "USD"}
+	wantIn(t, s.page("/app/networth"), "查不到 JPY、USD 的匯率，算不出預備金。")
+	f.worth.ReserveWithout = nil
 	f.worth.Savings.Rate = nil
 	wantIn(t, s.page("/app/networth"), "<dt>儲蓄率</dt><dd>—</dd>")
 
