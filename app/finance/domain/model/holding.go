@@ -111,6 +111,34 @@ func (h *Holding) costOf(quantity decimal.Decimal) decimal.Decimal {
 	return h.Cost.Mul(quantity).Div(h.Quantity)
 }
 
+// changeShares changes how many shares there are and not what they cost. Those that it cannot
+// tell of are of an account whose shares are not recorded, or were taken away by a reconciliation
+// of another: then the change is of what was lost, at its cost, and is no sale. It reports false
+// for new shares of nothing at all, whose cost is not known.
+func (h *Holding) changeShares(change decimal.Decimal) bool {
+	if change.IsNegative() {
+		taken := decimal.Min(change.Neg(), decimal.Max(h.Quantity, decimal.Zero))
+		h.Quantity = h.Quantity.Sub(taken)
+		rest := change.Neg().Sub(taken)
+		h.missing = h.missing.Sub(rest)
+		if rest.LessThan(h.lost) {
+			h.lost = h.lost.Sub(rest)
+		}
+		return true
+	}
+	if h.Quantity.IsPositive() {
+		h.Quantity = h.Quantity.Add(change)
+		return true
+	}
+	if h.Quantity.IsNegative() || h.lost.IsZero() {
+		return false
+	}
+	cost := h.lostCost.Mul(change).Div(h.lost.Add(change))
+	h.lostCost = h.lostCost.Sub(cost)
+	h.Quantity, h.Cost = change, h.Cost.Add(cost)
+	return true
+}
+
 // changesShares is 1 for a change of shares and 0 for anything else.
 func changesShares(p InvestmentPosting) int {
 	if p.Kind == KindShareChange {
@@ -199,12 +227,15 @@ func HoldingsOf(postings []InvestmentPosting, bases []CostBasis, v Valuer) []Hol
 			byID[m.InstrumentID] = h
 			order = append(order, m.InstrumentID)
 		}
-		if m.Kind == KindShareChange {
-			h.Quantity = h.Quantity.Add(m.Quantity)
+		size := m.Quantity.Abs()
+		if m.Kind == KindShareChange && h.changeShares(m.Quantity) {
 			continue
 		}
-		size := m.Quantity.Abs()
 		switch {
+		case m.Kind == KindShareChange:
+			// New shares of what is not there: something was not recorded, as when a
+			// reconciliation finds it.
+			m.paid, m.known = v.Value(m.InstrumentID, size, m.Day)
 		case m.Book != BookAdjustment:
 		case m.Quantity.IsNegative():
 			taken := decimal.Min(size, decimal.Max(h.Quantity, decimal.Zero))
@@ -237,7 +268,7 @@ func HoldingsOf(postings []InvestmentPosting, bases []CostBasis, v Valuer) []Hol
 			m.paid, m.known = v.Value(m.InstrumentID, size, m.Day)
 		}
 		if m.Quantity.IsPositive() {
-			estimated := m.Book == BookOpening || m.Book == BookAdjustment
+			estimated := m.Book == BookOpening || m.Book == BookAdjustment || m.Kind == KindShareChange
 			if h.Quantity.IsNegative() {
 				// It is the cost of what was sold before it was there.
 				h.RealisedUnknown = h.RealisedUnknown || !m.known

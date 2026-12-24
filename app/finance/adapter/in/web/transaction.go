@@ -231,7 +231,7 @@ func roleOf(kind string, p usecase.Posting) string {
 		return unbilledLabel
 	case model.BookConversion:
 		if model.Kind(kind) == model.KindShareChange {
-			return "股數增減"
+			return "中介（配股與分割）"
 		}
 		return "中介（換匯、買賣）"
 	case model.BookOpening:

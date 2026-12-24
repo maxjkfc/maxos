@@ -349,10 +349,10 @@ WHERE t.status = 'confirmed' AND t.occurred_on <= @day AND p.book NOT IN ('accou
 ORDER BY t.occurred_on, t.id, p.id;
 
 -- name: ListDividends :many
--- What each instrument paid in cash dividends up to and including the day: the incomes that are
+-- What each instrument paid in cash dividends up to and including the day, and since when: the incomes that are
 -- said to be its dividends, of the confirmed transactions, in the base currency, with their
 -- sign turned.
-SELECT t.dividend_of::uuid AS instrument_id, sum(-p.base_amount)::numeric AS amount
+SELECT t.dividend_of::uuid AS instrument_id, sum(-p.base_amount)::numeric AS amount, min(t.occurred_on)::date AS first
 FROM fin_transaction t
 JOIN fin_posting p ON p.transaction_id = t.id AND p.book = 'income'
 WHERE t.status = 'confirmed' AND t.dividend_of IS NOT NULL AND t.occurred_on <= @day

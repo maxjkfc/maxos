@@ -22,8 +22,8 @@ import (
 // of the market are shorter.
 const maxRateAge = 14 * 24 * time.Hour
 
-// maxPriceDays is how old a price of the market may be, which has one every day: it lacks the
-// last days only when it cannot be reached.
+// maxPriceDays is how old a price of the crypto market may be, which has one every day: it lacks
+// the last days only when it cannot be reached. An exchange closes as the market of rates does.
 const maxPriceDays = 2
 
 // recorder records a transaction with the ledger.
@@ -252,7 +252,11 @@ func (c *converter) price(ctx context.Context, code string) (decimal.Decimal, er
 	if i < 0 {
 		return decimal.Zero, &usecase.RateUnavailableError{Currency: code, Day: day, Err: rate.ErrNoSource}
 	}
-	prices, err := c.s.d.Prices.Prices(ctx, rate.Instrument{Code: code, Kind: c.dir.instrumentList[i].Kind}, day.AddDate(0, 0, -maxPriceDays), day)
+	kind, oldest := c.dir.instrumentList[i].Kind, day.AddDate(0, 0, -maxPriceDays)
+	if kind != string(model.InstrumentKindCrypto) {
+		oldest = day.Add(-maxRateAge)
+	}
+	prices, err := c.s.d.Prices.Prices(ctx, rate.Instrument{Code: code, Kind: kind}, oldest, day)
 	if err == nil && len(prices) == 0 {
 		err = rate.ErrNotFound
 	}

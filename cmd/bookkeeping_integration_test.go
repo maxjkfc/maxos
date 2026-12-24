@@ -44,15 +44,16 @@ func (f *fakeRates) Rate(_ context.Context, currency string, day time.Time) (fin
 // books is the bookkeeping tools as a model reaches them, on a real PostgreSQL. Only
 // the exchange rates and the clock, which says noon of day (2026-11-14), are stand-ins.
 type books struct {
-	t       *testing.T
-	pool    *pgxpool.Pool
-	session *mcp.ClientSession
-	rates   *fakeRates
-	prices  fakeHistory
-	ledger  ledgerApp
-	cash    usecase.Account
-	lunch   usecase.Category
-	trip    catalogusecase.Project
+	t        *testing.T
+	pool     *pgxpool.Pool
+	session  *mcp.ClientSession
+	rates    *fakeRates
+	prices   fakeHistory
+	ledger   ledgerApp
+	invested usecase.GetInvestments
+	cash     usecase.Account
+	lunch    usecase.Category
+	trip     catalogusecase.Project
 }
 
 func newBooks(t *testing.T) *books {
@@ -69,7 +70,7 @@ func newBooks(t *testing.T) *books {
 			func() financerate.History { return b.prices },
 		),
 		cmd.InboxModule(), cmd.CatalogModule(), cmd.FinanceModule(), cmd.BookkeepingModule(), cmd.MCPModule(),
-		fx.Populate(&registry, &b.ledger),
+		fx.Populate(&registry, &b.ledger, &b.invested),
 	)
 	if err := app.Err(); err != nil {
 		t.Fatalf("assemble the modules: %v", err)

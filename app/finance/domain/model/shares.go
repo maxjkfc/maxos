@@ -3,6 +3,7 @@ package model
 import (
 	"fmt"
 	"regexp"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
@@ -18,6 +19,8 @@ func IsTaiwanCode(code string) bool { return taiwanCode.MatchString(code) }
 type Dividends struct {
 	InstrumentID uuid.UUID
 	Amount       decimal.Decimal
+	// First is the day of the first of them.
+	First time.Time
 }
 
 // ShareChangeParams is the input of NewShareChange.

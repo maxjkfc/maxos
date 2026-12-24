@@ -104,3 +104,53 @@ func TestAStockFromItsPurchaseToItsDividends(t *testing.T) {
 		t.Errorf("the review says %+v, want 270 of income and 450 and 4,050 of investments", review)
 	}
 }
+
+// TestTheDividendsOfWhatIsNotHeld: what paid a dividend is listed, whether the ledger has shares of
+// it or not, since the first of them; one that is taken back counts no more.
+func TestTheDividendsOfWhatIsNotHeld(t *testing.T) {
+	b := newBooksOfAllKinds(t)
+	ctx := context.Background()
+	b.prices["00679B"] = map[string]string{"2026-11-13": "27"}
+	b.ok("add_instrument", map[string]any{"code": "00679b", "name": "元大美債20年", "kind": "stock"}, &struct{}{})
+	list := made(b.ledger.ListInstruments.ListInstruments(ctx, usecase.ListInstrumentsInput{}))
+	for _, i := range list.Instruments {
+		if i.Code == "00679B" && i.Decimals != 0 {
+			t.Errorf("a code of Taiwan in small letters has %d places", i.Decimals)
+		}
+	}
+	dividend := func(day, amount string) string {
+		t.Helper()
+		var got recorded
+		b.ok("record_income", asked(map[string]any{
+			"date": day, "account": "國泰銀行", "currency": "TWD", "lines": []map[string]any{{"category": "薪水", "amount": amount}}, "dividend_of": "00679B",
+		}), &got)
+		b.confirm(got.Draft.ID)
+		return got.Draft.ID
+	}
+	first := dividend("2026-08-03", "100")
+	dividend("2026-11-03", "20")
+	dividend("2026-11-15", "7") // has not come
+	read := func() usecase.GetInvestmentsOutput { return made(b.invested.GetInvestments(ctx)) }
+	got := read()
+	if len(got.Investments) != 1 || got.Dividends.String() != "120" || got.Incomplete {
+		t.Fatalf("investments %+v", got)
+	}
+	if i := got.Investments[0]; !i.Quantity.IsZero() || i.Dividends.String() != "120" || i.Since != dateOn(2026, 8, 3) {
+		t.Errorf("listed %+v", i)
+	}
+	b.ok("void_transaction", map[string]any{"id": first}, &struct{}{})
+	if got = read(); got.Dividends.String() != "20" || got.Investments[0].Since != dateOn(2026, 11, 3) {
+		t.Errorf("without the first %+v", got)
+	}
+
+	var bought recorded
+	for _, on := range []string{"2026-10-05", "2026-10-12"} {
+		b.ok("record_trade", asked(map[string]any{
+			"date": on, "direction": "buy", "instrument": "00679B", "quantity": "10", "account": "海妖", "cash_account": "國泰銀行", "currency": "TWD", "amount": "270",
+		}), &bought)
+		b.confirm(bought.Draft.ID)
+	}
+	if got = read(); len(got.Investments) != 1 || got.Investments[0].Since != dateOn(2026, 10, 5) || got.Investments[0].Quantity.String() != "20" {
+		t.Errorf("once there are shares %+v", got.Investments)
+	}
+}

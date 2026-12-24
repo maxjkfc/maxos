@@ -81,7 +81,7 @@ func (s *Service) AddInstrument(ctx context.Context, in usecase.AddInstrumentInp
 	default:
 		return usecase.AddInstrumentOutput{}, fmt.Errorf("%w %q: want crypto, stock or fund", usecase.ErrNotAnInvestment, in.Kind)
 	}
-	if in.Kind != "crypto" && model.IsTaiwanCode(strings.TrimSpace(in.Code)) {
+	if in.Kind != "crypto" && model.IsTaiwanCode(strings.ToUpper(strings.TrimSpace(in.Code))) {
 		places = 0
 	}
 	if strings.ContainsRune(in.Code+in.Name, 0) {

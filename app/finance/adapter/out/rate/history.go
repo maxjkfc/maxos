@@ -30,7 +30,7 @@ const (
 // USDT those of the dollar, and another crypto the daily close on Binance in USDT, at the rate
 // of the dollar. A stock or a fund has its close on Yahoo, at the rate of its currency.
 type Market struct {
-	bank       *Frankfurter
+	bank       rate.History // of the currencies
 	stocks     *Yahoo
 	binanceURL string
 	client     *http.Client
@@ -38,9 +38,10 @@ type Market struct {
 
 var _ rate.History = (*Market)(nil)
 
-// NewMarket returns a history that asks the bank for currencies, the API at binanceURL for
+// NewMarket returns a history that asks the bank for currencies, which is asked again for each
+// instrument that is priced in one, so that it should remember what it answered, the API at binanceURL for
 // crypto, and the other for stocks and funds.
-func NewMarket(bank *Frankfurter, binanceURL string, stocks *Yahoo) *Market {
+func NewMarket(bank rate.History, binanceURL string, stocks *Yahoo) *Market {
 	return &Market{bank: bank, stocks: stocks, binanceURL: binanceURL, client: &http.Client{Timeout: fetchTimeout}}
 }
 
@@ -48,9 +49,9 @@ func NewMarket(bank *Frankfurter, binanceURL string, stocks *Yahoo) *Market {
 func (m *Market) Prices(ctx context.Context, i rate.Instrument, from, to time.Time) ([]rate.Rate, error) {
 	switch {
 	case i.Kind == "crypto" && i.Code == "USDT":
-		return m.bank.rates(ctx, "USD", from, to)
+		return m.bank.Prices(ctx, currencyOf("USD"), from, to)
 	case i.Kind == "crypto":
-		dollars, err := m.bank.rates(ctx, "USD", from.Add(-rateGap), to)
+		dollars, err := m.bank.Prices(ctx, currencyOf("USD"), from.Add(-rateGap), to)
 		if err != nil {
 			return nil, err
 		}
@@ -64,13 +65,13 @@ func (m *Market) Prices(ctx context.Context, i rate.Instrument, from, to time.Ti
 		if err != nil || currency == "TWD" {
 			return closes, err
 		}
-		rates, err := m.bank.rates(ctx, currency, from.Add(-rateGap), to)
+		rates, err := m.bank.Prices(ctx, currencyOf(currency), from.Add(-rateGap), to)
 		if err != nil {
 			return nil, err
 		}
 		return inBase(closes, rates), nil
 	case i.Kind == "fiat":
-		return m.bank.rates(ctx, i.Code, from, to)
+		return m.bank.Prices(ctx, currencyOf(i.Code), from, to)
 	default:
 		return nil, fmt.Errorf("%s: %w", i.Code, rate.ErrNoSource)
 	}
@@ -90,6 +91,15 @@ func inBase(closes, rates []rate.Rate) []rate.Rate {
 		}
 	}
 	return out
+}
+
+func currencyOf(code string) rate.Instrument {
+	return rate.Instrument{Code: code, Kind: "fiat", IsCurrency: true}
+}
+
+// Prices are the rates of a currency.
+func (f *Frankfurter) Prices(ctx context.Context, i rate.Instrument, from, to time.Time) ([]rate.Rate, error) {
+	return f.rates(ctx, i.Code, from, to)
 }
 
 // rates asks for the rates of the days. The API leaves out the days that have none.

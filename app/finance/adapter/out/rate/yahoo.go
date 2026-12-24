@@ -9,9 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
-	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/shopspring/decimal"
@@ -77,12 +75,16 @@ type split struct {
 var classShare = regexp.MustCompile(`^([A-Z]+)\.([A-Z])$`)
 
 // symbolsOf are what the code may be called there, the likeliest first: a code of Taiwan is of
-// the stock exchange or of the OTC market, which the code does not tell, and BRK.B is BRK-B.
+// the stock exchange or of the OTC market, which the code does not tell. A letter after a point is
+// an exchange, as in VOD.L, or a class of shares, which is written BRK-B there.
 func symbolsOf(code string) []string {
 	if model.IsTaiwanCode(code) {
 		return []string{code + ".TW", code + ".TWO"}
 	}
-	return []string{classShare.ReplaceAllString(code, "$1-$2")}
+	if class := classShare.ReplaceAllString(code, "$1-$2"); class != code {
+		return []string{code, class}
+	}
+	return []string{code}
 }
 
 // closes returns what the instrument closed at on the days from the first to the last, as it was
@@ -164,5 +166,30 @@ func (y *Yahoo) closesOf(ctx context.Context, symbol string, from, to time.Time)
 		}
 		out = append(out, next)
 	}
-	return strings.ToUpper(r.Meta.Currency), slices.Clip(out), nil
+	currency, err := inWhole(r.Meta.Currency, out)
+	if err != nil {
+		return "", nil, fmt.Errorf("read the prices of %s: %w", symbol, err)
+	}
+	return currency, out, nil
+}
+
+// hundredths are the units that some exchanges have their prices in, with the currency that
+// each is a hundredth of.
+var hundredths = map[string]string{"GBp": "GBP", "GBX": "GBP", "ZAc": "ZAR", "ILA": "ILS"}
+
+var isoCode = regexp.MustCompile(`^[A-Z]{3}$`)
+
+// inWhole turns prices in the hundredths of a currency into the currency, in place, and returns
+// which it is. A unit that it does not know is an error: a price in it could be off by a hundred.
+func inWhole(unit string, prices []rate.Rate) (string, error) {
+	if whole, ok := hundredths[unit]; ok {
+		for i := range prices {
+			prices[i].Value = prices[i].Value.Shift(-2)
+		}
+		return whole, nil
+	}
+	if !isoCode.MatchString(unit) {
+		return "", fmt.Errorf("the prices are in %q", unit)
+	}
+	return unit, nil
 }

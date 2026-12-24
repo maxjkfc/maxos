@@ -4,10 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	adapter "github.com/maxjkfc/maxos/app/finance/adapter/out/rate"
 	"github.com/maxjkfc/maxos/app/finance/usecase/port/out/rate"
@@ -42,10 +47,22 @@ func TestThePriceOfAStockIsWhatItWasTradedAtInTheBaseCurrency(t *testing.T) {
 		// It opens at half past nine there, on the day that it is there.
 		"AAPL":  quotes("USD", newYork, 9*3600+1800, [][2]string{{"2025-06-02", "200"}, {"2025-06-03", "201.5"}}, ""),
 		"BRK-B": quotes("USD", newYork, 9*3600+1800, [][2]string{{"2025-06-02", "500"}}, ""),
-		"LATE":  quotes("USD", newYork, 23*3600, [][2]string{{"2025-06-02", "10"}}, ""),
+		// In pence, and at a point that is an exchange.
+		"VOD.L": quotes("GBp", 0, 8*3600, [][2]string{{"2025-06-02", "75.5"}}, ""),
+		"ODD":   quotes("USd", newYork, 9*3600, [][2]string{{"2025-06-02", "75"}}, ""),
+		"SHORT": strings.Replace(quotes("USD", newYork, 9*3600, [][2]string{{"2025-06-02", "75"}, {"2025-06-03", "76"}}, ""), "[75,76]", "[75]", 1),
+		"ZERO":  quotes("USD", newYork, 9*3600, [][2]string{{"2025-06-02", "75"}}, splitOn("2025-06-03", newYork, 9*3600, "2", "0")),
+		// Both markets have one of this code.
+		"1101.TW":  quotes("TWD", taipei, 9*3600, [][2]string{{"2025-06-02", "30"}}, ""),
+		"1101.TWO": quotes("TWD", taipei, 9*3600, [][2]string{{"2025-06-02", "99"}}, ""),
+		"LATE":     quotes("USD", newYork, 23*3600, [][2]string{{"2025-06-02", "10"}}, ""),
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v2/rates" {
+			if r.URL.Query().Get("base") == "GBP" {
+				_, _ = fmt.Fprint(w, `[{"date":"2025-05-30","base":"GBP","quote":"TWD","rate":40}]`)
+				return
+			}
 			_, _ = fmt.Fprint(w, `[{"date":"2025-05-30","base":"USD","quote":"TWD","rate":30},{"date":"2025-06-03","base":"USD","quote":"TWD","rate":32}]`)
 			return
 		}
@@ -57,6 +74,14 @@ func TestThePriceOfAStockIsWhatItWasTradedAtInTheBaseCurrency(t *testing.T) {
 		if symbol == "DOWN" {
 			w.WriteHeader(http.StatusBadGateway)
 			return
+		}
+		// Splits come only when they are asked for, up to the last day that is.
+		q := r.URL.Query()
+		if q.Get("interval") != "1d" || q.Get("period1") == "0" {
+			t.Errorf("asked %s", r.URL.RawQuery)
+		}
+		if until, _ := strconv.ParseInt(q.Get("period2"), 10, 64); q.Get("events") != "split" || until < dayOf("2027-01-01").Unix() {
+			t.Errorf("asked %s, which leaves later splits out", r.URL.RawQuery)
 		}
 		answer, ok := answers[symbol]
 		if !ok {
@@ -75,6 +100,8 @@ func TestThePriceOfAStockIsWhatItWasTradedAtInTheBaseCurrency(t *testing.T) {
 		{"6488", "2025-06-01", "2025-06-30", "06-02=500"},
 		{"AAPL", "2025-06-01", "2025-06-30", "06-02=6000 06-03=6448"},
 		{"BRK.B", "2025-06-01", "2025-06-30", "06-02=15000"},
+		{"VOD.L", "2025-06-01", "2025-06-30", "06-02=30.2"},
+		{"1101", "2025-06-01", "2025-06-30", "06-02=30"},
 		{"LATE", "2025-06-01", "2025-06-30", "06-02=300"},
 	} {
 		got, err := m.Prices(context.Background(), rate.Instrument{Code: tt.code, Kind: "stock"}, dayOf(tt.from), dayOf(tt.to))
@@ -82,10 +109,39 @@ func TestThePriceOfAStockIsWhatItWasTradedAtInTheBaseCurrency(t *testing.T) {
 			t.Errorf("%s to %s: %s, %v, want %s", tt.code, tt.to, lines(got), err, tt.want)
 		}
 	}
-	for code, none := range map[string]bool{"9999": true, "NOPE": true, "DOWN": false} {
+	for code, none := range map[string]bool{"9999": true, "NOPE": true, "DOWN": false, "ODD": false, "SHORT": false, "ZERO": false} {
 		_, err := m.Prices(context.Background(), rate.Instrument{Code: code, Kind: "fund"}, dayOf("2025-06-01"), dayOf("2025-06-30"))
 		if err == nil || errors.Is(err, rate.ErrNoSource) != none {
 			t.Errorf("%s: %v, and that it is not there is %v", code, err, none)
 		}
+	}
+}
+
+// TestTheRatesOfACurrencyAreAskedForOnce: whatever is priced in it.
+func TestTheRatesOfACurrencyAreAskedForOnce(t *testing.T) {
+	var rates atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v2/rates" {
+			rates.Add(1)
+			_, _ = fmt.Fprint(w, `[{"date":"2025-06-02","base":"USD","quote":"TWD","rate":30}]`)
+			return
+		}
+		_, _ = fmt.Fprint(w, quotes("USD", 0, 9*3600, [][2]string{{"2025-06-02", "2"}}, ""))
+	}))
+	defer srv.Close()
+	bank := adapter.NewCached(adapter.NewFrankfurter(srv.URL), func() time.Time { return dayOf("2025-06-30") }, slog.New(slog.DiscardHandler))
+	m := adapter.NewMarket(bank, srv.URL, adapter.NewYahoo(srv.URL))
+	var asking sync.WaitGroup
+	for _, code := range []string{"AAPL", "MSFT", "NVDA", "TSLA"} {
+		asking.Go(func() {
+			got, err := m.Prices(context.Background(), rate.Instrument{Code: code, Kind: "stock"}, dayOf("2025-06-01"), dayOf("2025-06-30"))
+			if err != nil || lines(got) != "06-02=60" {
+				t.Errorf("%s: %s, %v", code, lines(got), err)
+			}
+		})
+	}
+	asking.Wait()
+	if n := rates.Load(); n != 1 {
+		t.Errorf("the rates were asked for %d times", n)
 	}
 }

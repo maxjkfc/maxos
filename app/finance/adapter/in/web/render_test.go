@@ -1128,9 +1128,12 @@ func TestTheDividendsAndTheTransactionsOfAnInvestment(t *testing.T) {
 		t.Errorf("asked %+v", in)
 	}
 	wantIn(t, page, `<option value="`+stock.String()+`" selected>0050 元大台灣50</option>`, `instrument=`+stock.String()+`&amp;month=2026-10" rel="prev"`)
+	wantIn(t, between(page, `<form class="range"`, "</form>"), `name="instrument" value="`+stock.String()+`"`)
 	wantCell(t, rowOf(page, dividend), "tx-sub", "0050 元大台灣50 的股利")
 	wantCell(t, rowOf(page, split), "tx-cat", "配股與分割")
 	wantIn(t, textOf(s.page("/app/transactions/"+dividend.ID.String())), "股利來自 0050 元大台灣50")
+	f.byID[split.ID] = split
+	wantIn(t, textOf(s.page("/app/transactions/"+split.ID.String())), "中介（配股與分割）")
 }
 
 func TestTheReviewOfAMonth(t *testing.T) {
