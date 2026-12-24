@@ -90,6 +90,23 @@ func TestTheViewCommandListensOnThisMachineAndCannotWrite(t *testing.T) {
 	if cfg.HTTPAddr != addr {
 		t.Errorf("listens on %q, want %q: nothing but this machine", cfg.HTTPAddr, addr)
 	}
+	// The socket itself: the other addresses of this machine, by which others reach it,
+	// have nothing on the port. A machine with no network has none to try.
+	others, err := net.InterfaceAddrs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, other := range others {
+		ip, ok := other.(*net.IPNet)
+		if !ok || ip.IP.IsLoopback() || ip.IP.To4() == nil {
+			continue
+		}
+		conn, err := net.DialTimeout("tcp", net.JoinHostPort(ip.IP.String(), strconv.Itoa(int(port))), time.Second)
+		if err == nil {
+			_ = conn.Close()
+			t.Errorf("%s answers on the port of view, want only 127.0.0.1 to", ip.IP)
+		}
+	}
 	url := "http://" + addr + "/app/"
 	if !strings.Contains(out.String(), url) {
 		t.Errorf("said %q, want the address %s", out.String(), url)
