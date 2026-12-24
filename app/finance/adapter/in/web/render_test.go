@@ -1112,7 +1112,7 @@ func TestTheDividendsAndTheTransactionsOfAnInvestment(t *testing.T) {
 	}}
 	s := f.site(t)
 	page := s.page("/app/investments")
-	wantIn(t, textOf(page), "領過的股利 270.00 TWD", "0050 元大台灣50 股票 450 0050")
+	wantIn(t, textOf(page), "領過的股利 270.00 TWD", "0050 元大台灣50 股票 450 股（0050）")
 	href := "/app/transactions?from=2025-03-04&amp;instrument=" + stock.String() + "&amp;to=2026-11-21&amp;view=range"
 	wantIn(t, page, `<a href="`+href+`">0050</a>`)
 

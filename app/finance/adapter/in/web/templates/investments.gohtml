@@ -16,7 +16,7 @@
 <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">標的</th><th scope="col" role="columnheader" class="num">數量</th><th scope="col" role="columnheader" class="num">平均成本</th><th scope="col" role="columnheader" class="num">價格</th><th scope="col" role="columnheader" class="num">成本</th><th scope="col" role="columnheader" class="num">現值</th><th scope="col" role="columnheader" class="num">未實現損益</th><th scope="col" role="columnheader" class="num">已實現損益</th><th scope="col" role="columnheader" class="num">股利</th></tr></thead>
 <tbody role="rowgroup">
 {{range .Rows}}<tr role="row">
-<th scope="row" role="rowheader"><a href="{{.Href}}">{{.Code}}</a><span class="line muted small">{{if ne .Name .Code}}{{.Name}}　{{end}}{{.Kind}}</span></th>
+<th scope="row" role="rowheader"><a href="{{.Href}}">{{.Code}}</a><span class="line muted small">{{if ne .Name .Code}}{{.Name}}　{{end}}<span class="nowrap">{{.Kind}}</span></span></th>
 <td role="cell" data-label="數量" class="num">{{template "amount" .Quantity}}</td>
 <td role="cell" data-label="平均成本" class="num"><span>{{with .AverageCost}}{{.}}{{else}}—{{end}}{{if .Estimated}}<span class="line muted small">含估計</span>{{end}}{{with .CostSetOn}}<span class="line muted small">{{.}} 訂正</span>{{end}}</span></td>
 <td role="cell" data-label="價格" class="num">{{if .Price}}<span>{{.Price}}<span class="line muted small">{{.PriceOn}}</span></span>{{else}}查不到{{end}}</td>
