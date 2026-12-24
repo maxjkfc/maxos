@@ -167,6 +167,11 @@ func TestAnExpenseIsNotedFromThePhoneAndConfirmedThere(t *testing.T) {
 	if got := b.balances(); !slices.Equal(got, []string{"國泰Cube 信用卡 -1250.5 TWD"}) {
 		t.Errorf("after it is confirmed the accounts hold %v", got)
 	}
+	// The form of before, sent once more, notes nothing and does not speak of a draft.
+	filled.Set("token", again)
+	if rec := served(pages, sentForm("/app/expenses", filled)); rec.Code != http.StatusSeeOther || !strings.Contains(rec.Header().Get("Location"), "done=counted") {
+		t.Errorf("the form sent again after its expense was confirmed: %d to %q, want done=counted", rec.Code, rec.Header().Get("Location"))
+	}
 	// What is confirmed is no draft to discard, and another draft is discarded.
 	if rec := served(pages, sentForm("/app/expenses/"+id[1]+"/discard", url.Values{"token": {again}})); rec.Code != http.StatusBadRequest {
 		t.Errorf("discarding what is confirmed: %d, want 400", rec.Code)

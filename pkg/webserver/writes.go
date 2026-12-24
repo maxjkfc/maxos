@@ -67,6 +67,9 @@ func (s *Site) Post(pattern string, a Action) {
 // token that page was given for the user. It reads the form, which an action then
 // finds in r.PostForm.
 func (s *Site) form(w http.ResponseWriter, r *http.Request) error {
+	if len(r.Header.Values("Sec-Fetch-Site")) == 0 {
+		return &Error{Status: http.StatusForbidden, Message: "這個瀏覽器沒有說表單是從哪裡送出的，所以不收。請用較新的瀏覽器（Safari 16.4、Chrome 76、Firefox 90 以上）。"}
+	}
 	if !fromThisSite(r) {
 		return &Error{Status: http.StatusForbidden, Message: "這個表單不是從這裡的頁面送出的。"}
 	}

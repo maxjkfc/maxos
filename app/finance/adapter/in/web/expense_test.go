@@ -25,14 +25,20 @@ import (
 type notes struct {
 	noted     []usecase.NoteExpenseInput
 	duplicate bool
-	noteErr   error
-	draftErr  error
-	drafts    []usecase.NamedTransaction
+	// status is that of the transaction that a note answers with; a draft when empty.
+	status   string
+	noteErr  error
+	draftErr error
+	drafts   []usecase.NamedTransaction
 }
 
 func (n *notes) NoteExpense(_ context.Context, in usecase.NoteExpenseInput) (usecase.NoteOutput, error) {
 	n.noted = append(n.noted, in)
-	return usecase.NoteOutput{Duplicate: n.duplicate}, n.noteErr
+	status := n.status
+	if status == "" {
+		status = string(model.StatusDraft)
+	}
+	return usecase.NoteOutput{Duplicate: n.duplicate, Transaction: usecase.NamedTransaction{Status: status}}, n.noteErr
 }
 
 func (n *notes) ListNotedDrafts(context.Context, usecase.ListNotedDraftsInput) (usecase.ListNotedDraftsOutput, error) {
@@ -101,6 +107,7 @@ func TestThePageThatNotesAnExpense(t *testing.T) {
 			{Book: string(model.BookAccount), Name: "錢包", Currency: "TWD", Quantity: decimal.NewFromInt(-900)},
 			{Book: string(model.BookExpense), Name: "飲食", Currency: "TWD", Quantity: decimal.NewFromInt(600)},
 			{Book: string(model.BookDealing), Name: "Joyce", Currency: "TWD", Quantity: decimal.NewFromInt(300)},
+			{Book: string(model.BookInstalment), Name: "富邦卡", Currency: "TWD", Quantity: decimal.NewFromInt(-12000)},
 		},
 	}
 	n := &notes{drafts: []usecase.NamedTransaction{draft}}
@@ -109,9 +116,9 @@ func TestThePageThatNotesAnExpense(t *testing.T) {
 	// The page, in the words of the glossary: the form, and a draft with its category and
 	// what a party owes of it.
 	page := s.page(expenseHref)
-	wantIn(t, page, `action="/app/expenses"`, `name="amount"`, "晚餐", "類別：飲食", "往來：Joyce", "&#43;300.00", "−900.00",
+	wantIn(t, page, `action="/app/expenses"`, `name="amount"`, "晚餐", "類別：飲食", "往來：Joyce", "富邦卡・未到期分期", "&#43;300.00", "−900.00",
 		`action="/app/expenses/`+seqID(5).String()+`/confirm"`, `action="/app/expenses/`+seqID(5).String()+`/discard"`)
-	for _, done := range []string{"noted", "already", "confirmed", "discarded"} {
+	for _, done := range []string{"noted", "already", "counted", "confirmed", "discarded"} {
 		if said := s.page(expenseHref + "?done=" + done); !strings.Contains(said, `role="status"`) {
 			t.Errorf("done=%s says nothing", done)
 		}
@@ -135,11 +142,22 @@ func TestThePageThatNotesAnExpense(t *testing.T) {
 	if res := s.send("/app/expenses", anExpense(fieldAmount, "999")); res.Code != http.StatusSeeOther || !strings.Contains(res.Header.Get("Location"), "done=already") {
 		t.Errorf("a form sent again with another amount: %d to %q, want it to say that nothing was noted", res.Code, res.Header.Get("Location"))
 	}
-	n.duplicate = false
+	// What it noted may be confirmed since: there is no draft to speak of then.
+	n.status = string(model.StatusConfirmed)
+	if res := s.send("/app/expenses", anExpense()); !strings.Contains(res.Header.Get("Location"), "done=counted") {
+		t.Errorf("a form sent again after its expense was confirmed goes to %q, want done=counted", res.Header.Get("Location"))
+	}
+	n.duplicate, n.status = false, ""
 
+	for amount, want := range map[string]string{"1,000,000.50": "1000000.5", "0.5": "0.5", "007": "7"} {
+		s.send("/app/expenses", anExpense(fieldAmount, amount))
+		if last := n.noted[len(n.noted)-1].Lines[0].Amount; !last.Equal(dec(want)) {
+			t.Errorf("amount %q was noted as %s, want %s", amount, last, want)
+		}
+	}
 	// An amount is digits, commas between thousands and a point; nothing else reaches the ledger.
 	before := len(n.noted)
-	for _, amount := range []string{"", "0", "-5", "+5", "1e3", "1E3", "85,5", "1,5", "1,2345", ",100", "1.", ".5", "abc", "0x10", "１２０", strings.Repeat("9", 41)} {
+	for _, amount := range []string{"", "0", "-5", "+5", "1e3", "1E3", "85,5", "1,5", "1,2345", ",100", "0,500", "000,123", "1.", ".5", "abc", "0x10", "１２０", strings.Repeat("9", 41)} {
 		res := s.send("/app/expenses", anExpense(fieldAmount, amount))
 		if res.Code != http.StatusBadRequest {
 			t.Errorf("amount %q: %d, want 400", amount, res.Code)

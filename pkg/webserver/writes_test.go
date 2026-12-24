@@ -104,6 +104,10 @@ func TestAFormIsDoneOnlyForAPageOfThisSiteWithItsToken(t *testing.T) {
 		if rec.Code != http.StatusForbidden {
 			t.Errorf("a form %s: %d, want 403", tt.name, rec.Code)
 		}
+		// A browser too old to say where a form is from is told that, not that the form is from elsewhere.
+		if _, says := tt.headers["Sec-Fetch-Site"]; says == strings.Contains(body(rec), "較新的瀏覽器") {
+			t.Errorf("a form %s that says Sec-Fetch-Site (%v) is answered: %s", tt.name, says, body(rec))
+		}
 		wantSecure(t, "the refusal of a form "+tt.name, rec)
 	}
 	// The token in the address is not the token of the form.

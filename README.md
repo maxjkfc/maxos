@@ -93,7 +93,7 @@ tailscale serve --https=443 off
 
 With `--record` the limits below are no longer about reading only: every device of your Tailscale account, and any program on this machine that connects to the port, can note, confirm and discard drafts too.
 
-A form is taken only from a page of the site itself (the browser has to say `Sec-Fetch-Site: same-origin`, as every current one does) and with the token the page was given, which is good for twelve hours and for one run of the program: after a restart, load the page again. `view`, `view tailnet` without the flag and `serve` have no such page and answer a form with `405`.
+A form is taken only from a page of the site itself (the browser has to say `Sec-Fetch-Site: same-origin`: Safari and every browser of iOS from 16.4, Chrome from 76, Firefox from 90; an older one gets a `403` that says so) and with the token the page was given, which is good for twelve hours and for one run of the program: after a restart, load the page again. `view`, `view tailnet` without the flag and `serve` have no such page and answer a form with `405`.
 
 What it does not do: income, transfers and the other kinds, an expense in several lines or paid by someone else, changing a draft (discard it and note it again), voiding what is confirmed. Those are for the AI.
 

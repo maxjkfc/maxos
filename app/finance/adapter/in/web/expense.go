@@ -46,6 +46,7 @@ const (
 var doneMessages = map[string]string{
 	"noted":     "已記成草稿。確認之後才算進餘額與支出。",
 	"already":   "這張表單先前已經送過，這次沒有再記一筆，也沒有改掉原本那筆。要改的話，丟掉下面那筆草稿再記一次。",
+	"counted":   "這張表單先前已經送過，記下的那筆也已經處理過了（已確認或已作廢），這次沒有再記一筆。要改的話請 AI 處理。",
 	"confirmed": "已確認。",
 	"discarded": "已丟掉那筆草稿。",
 }
@@ -202,10 +203,13 @@ func notedDraft(r *refs, t usecase.NamedTransaction) notedDraftRow {
 	}
 	for _, p := range t.Postings {
 		switch model.Book(p.Book) {
-		case model.BookAccount, model.BookInstalment:
+		case model.BookAccount:
 			row.Lines = append(row.Lines, notedDraftLine{Account: p.Name, Amount: r.signed(byCode[p.Currency], p.Quantity)})
+		case model.BookInstalment:
+			// Not charged to the account yet, as the list of transactions says it.
+			row.Lines = append(row.Lines, notedDraftLine{Account: p.Name + "・" + unbilledLabel, Amount: r.signed(byCode[p.Currency], p.Quantity)})
 		case model.BookDealing:
-			row.Lines = append(row.Lines, notedDraftLine{Account: "往來：" + p.Name, Amount: r.signed(byCode[p.Currency], p.Quantity)})
+			row.Lines = append(row.Lines, notedDraftLine{Account: dealingLabel + "：" + p.Name, Amount: r.signed(byCode[p.Currency], p.Quantity)})
 		case model.BookExpense, model.BookIncome:
 			if !slices.Contains(row.Categories, p.Name) {
 				row.Categories = append(row.Categories, p.Name)
@@ -230,7 +234,7 @@ func (h *handlers) noteExpense(r *http.Request) (string, error) {
 	}
 	amount, ok := amountOf(f.Get(fieldAmount))
 	if !ok {
-		return "", webserver.BadRequest("金額要是大於 0 的數字，例如 120、1,250 或 85.5。小數點用句點。")
+		return "", webserver.BadRequest("金額要是大於 0 的數字，例如 120、1,250 或 85.5。請用半形數字，小數點用句點。")
 	}
 	day := h.today()
 	if value := f.Get(fieldDate); value != "" {
@@ -262,10 +266,13 @@ func (h *handlers) noteExpense(r *http.Request) (string, error) {
 		return "", noteRefused(err)
 	}
 	// A key that noted an expense before notes nothing now, whatever the form says this
-	// time: the page must not say that it did.
+	// time: the page must not say that it did. What it noted may be a draft no more.
 	done := "noted"
-	if noted.Duplicate {
+	switch {
+	case noted.Duplicate && noted.Transaction.Status == string(model.StatusDraft):
 		done = "already"
+	case noted.Duplicate:
+		done = "counted"
 	}
 	return link(expenseHref, url.Values{
 		fieldAccount: {account}, fieldCategory: {category}, fieldCurrency: {currency}, "done": {done},
@@ -274,8 +281,9 @@ func (h *handlers) noteExpense(r *http.Request) (string, error) {
 
 // amountPattern is an amount as a form may write it: digits, with commas between the
 // thousands or none at all, and a point before the decimals. No sign and no exponent,
-// and a comma is never a decimal point: 85,5 is refused, not read as 855.
-var amountPattern = regexp.MustCompile(`^(\d{1,3}(,\d{3})+|\d+)(\.\d+)?$`)
+// and a comma is never a decimal point: 85,5 is refused, not read as 855, and so is
+// 0,500, which no one writes for five hundred.
+var amountPattern = regexp.MustCompile(`^([1-9]\d{0,2}(,\d{3})+|\d+)(\.\d+)?$`)
 
 // maxAmountLength is the longest an amount may be written, as the tools take it.
 const maxAmountLength = 40
