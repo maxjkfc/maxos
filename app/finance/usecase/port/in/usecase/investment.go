@@ -156,7 +156,8 @@ const (
 	// moved on.
 	BenchmarkNoPrices BenchmarkGap = "no_prices"
 	// BenchmarkShort: on some day more came out than the market would have been worth by
-	// then, so that the same money could not have been taken out of it.
+	// then, so that the same money could not have been taken out of it. It says nothing of
+	// who is ahead today, and a purchase that is not recorded does it too.
 	BenchmarkShort BenchmarkGap = "short"
 	// BenchmarkNothingComparable: nothing that is held was paid for at the value of its day:
 	// see InvestmentBenchmark.Without.
@@ -170,12 +171,13 @@ const (
 //
 // It is of the investments whose payments are all such. One whose cost the owner set, or
 // that a reconciliation or a change of shares put right, counts at a cost that is not what
-// it was worth that day, and the market cannot be given the same: those are left out, and
-// Without has their codes.
+// it was worth that day, and the market cannot be given the same: those are left out,
+// whether they are still held or sold, and Without has their codes.
 //
 // Held is what the investments that are in it are worth and Own their return; Value is what
-// the market would be worth, as of PriceOn, and Market the return of the same payments on
-// it, worked out as Own is. Lead is Held less Value: below nothing when the market did
+// the market would be worth at its last price, which is of PriceOn: today, or the last day
+// before it that it was traded on, or that the source answered for. Market is the return of
+// the same payments on it, worked out as Own is. Lead is Held less Value: below nothing when the market did
 // better.
 type InvestmentBenchmark struct {
 	Code              string

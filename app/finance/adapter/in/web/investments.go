@@ -60,7 +60,7 @@ type benchmarkView struct {
 	Own, Market returnView
 	// PriceOn is the day that the price of the market is of, when that is not today.
 	PriceOn string
-	// Without are the codes of what is held and not in it.
+	// Without are the codes of what is not in it.
 	Without []string
 }
 

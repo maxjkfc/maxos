@@ -215,6 +215,21 @@ func TestMoneyIsMirroredAtThePricesOfItsDays(t *testing.T) {
 	if value, err := model.Mirrored(paid("800", "-1000"), price, at(6, 1)); err != nil || !value.IsZero() {
 		t.Errorf("sold out: %s, %v", value, err)
 	}
+	// What comes to nothing leaves nothing, though the divisions do not come out even: 100 at 30
+	// buys a third more than three, which two sales of 50 take away, and more is bought after.
+	uneven := []model.Payment{
+		{Day: at(1, 5), Amount: decimal.NewFromInt(100)}, {Day: at(1, 5), Amount: decimal.NewFromInt(-50)}, {Day: at(1, 5), Amount: decimal.NewFromInt(-50)},
+		{Day: at(2, 5), Amount: decimal.NewFromInt(500)},
+	}
+	thirds := func(day time.Time) (decimal.Decimal, bool) {
+		if day.Equal(at(1, 5)) {
+			return decimal.NewFromInt(30), true
+		}
+		return price(day)
+	}
+	if value, err := model.Mirrored(uneven, thirds, at(6, 1)); err != nil || !value.Equal(decimal.NewFromInt(800)) {
+		t.Errorf("what cancels out: %s, %v", value, err)
+	}
 	// Of one day, what went in counts before what came out.
 	if _, err := model.Mirrored([]model.Payment{{Day: at(1, 5), Amount: decimal.NewFromInt(-40)}, {Day: at(1, 5), Amount: decimal.NewFromInt(40)}}, price, at(6, 1)); err != nil {
 		t.Errorf("bought and sold on a day: %v", err)

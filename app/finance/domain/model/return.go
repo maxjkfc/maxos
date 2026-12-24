@@ -88,6 +88,10 @@ var (
 	ErrMirrorShort = errors.New("more would have been sold than was bought")
 )
 
+// mirrorSlack is how far below nothing the units of a mirror may be by the rounding of its
+// divisions alone, which keep sixteen places.
+var mirrorSlack = decimal.New(1, -9)
+
 // Mirrored is what the payments would be worth on the day had each bought, at the price of its
 // day, as much of something else as it paid, and each that came out sold as much of it as it
 // gave. price is what a unit of that was worth on a day, and tells when it is not known. The
@@ -103,8 +107,13 @@ func Mirrored(payments []Payment, price func(time.Time) (decimal.Decimal, bool),
 		if !known || !at.IsPositive() {
 			return decimal.Zero, ErrMirrorNoPrice
 		}
-		if units = units.Add(p.Amount.Div(at)); units.IsNegative() {
+		units = units.Add(p.Amount.Div(at))
+		switch {
+		case units.LessThan(mirrorSlack.Neg()):
 			return decimal.Zero, ErrMirrorShort
+		case units.IsNegative():
+			// What a division left over, of payments that come to nothing.
+			units = decimal.Zero
 		}
 	}
 	now, known := price(day)

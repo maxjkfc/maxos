@@ -385,6 +385,14 @@ func TestWhatCountsAtACostThatIsNotItsValueIsNotSetBesideTheMarket(t *testing.T)
 	if got := benchmarked(p.read(t)); got != coinOnly {
 		t.Errorf("with shares that were found: %s, want %s", got, coinOnly)
 	}
+	// Sold since, they are left out all the same, and named: the return of all has them.
+	p = held()
+	p.cost("2026-11-01", stock, "90")
+	p.trade("2026-11-02", stock, "-10", "4000")
+	out = p.read(t)
+	if got := benchmarked(out); got != coinOnly || returned(out.Return) == returned(&out.Benchmark.Own) {
+		t.Errorf("with a cost that was set, and sold: %s, want %s; of all %s", got, coinOnly, returned(out.Return))
+	}
 	// When that is so of all that is held, there is nothing to compare.
 	p = held()
 	p.cost("2026-11-01", stock, "90")

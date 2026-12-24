@@ -94,7 +94,7 @@ func (s *Service) investments(ctx context.Context, withMarket bool) (usecase.Get
 	var worth decimal.Decimal
 	returns, held := true, false
 	// compared are those of them that the market can be given the same payments as, and
-	// apart the codes of those that are held and cannot.
+	// apart the codes of those that it cannot, held or sold.
 	var compared struct {
 		payments [][]model.Payment
 		worth    decimal.Decimal
@@ -143,10 +143,9 @@ func (s *Service) investments(ctx context.Context, withMarket bool) (usecase.Get
 		case told:
 			i.Return = &usecase.InvestmentReturn{Percent: r.Percent, Annualised: r.Annualised, Since: r.Since}
 			payments, worth, held = append(payments, paidFor), worth.Add(*i.Value), held || !h.Quantity.IsZero()
-			switch {
-			case h.PaidAtValue():
+			if h.PaidAtValue() {
 				compared.payments, compared.worth, compared.held = append(compared.payments, paidFor), compared.worth.Add(*i.Value), compared.held || !h.Quantity.IsZero()
-			case !h.Quantity.IsZero():
+			} else {
 				compared.apart = append(compared.apart, i.Code)
 			}
 		case h.PaymentsUnknown || len(h.Payments) > 0 || !h.Quantity.IsZero():
