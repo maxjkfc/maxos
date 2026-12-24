@@ -4,7 +4,7 @@
 
 ## 1. 範圍
 
-- 只讀。之後頁面要能做操作（確認、記帳……），所以結構上留好位置（第 5 節），但現在沒有任何寫入的路徑。
+- 只讀，一個例外：`view tailnet --record` 多一頁「記支出」，把支出記成草稿並確認或丟掉記下來的草稿（第 5 節）。其他指令沒有任何寫入的路徑。
 - `serve` 的網頁與 `/mcp` 同一個 Cloudflare Access，沒有關掉驗證的開關。不經 Cloudflare 的入口只有另外兩個指令：`view` 不用登入、只給這台機器自己看，`view tailnet` 只給本人的 Tailscale 帳號（第 3 節）。
 - 聊天式的查詢（MCP 的查詢工具）留給 M3，網頁與它無關。
 - 介面是繁體中文，詞彙照 `CONTEXT.md`（帳戶、餘額、交易、種類、草稿、類別、領域、專案、預算、分配、往來、對象、帳單、結帳日、繳款日、入帳日、未到期分期、未記錄……），不用它的 `_Avoid_` 欄列的詞：`glossary_test.go` 從 `CONTEXT.md` 讀出每個 `_Avoid_` 的詞（名字是別的詞條、或是種類的名字的除外），每個測試取得的每一頁都對照它，連 404 與 400 的頁面也是。
@@ -72,7 +72,7 @@ internal/webtest                  測試用的 Access 替身（自簽金鑰）
   - 要用有自己網路介面的 Tailscale（macOS App）：`tailscale status --json | jq .TUN` 要是 `true`。`tailscaled --tun=userspace-networking` 會自己把 tailnet 打到本機的連線轉到 `127.0.0.1`（[`netstack.go`](https://github.com/tailscale/tailscale/blob/v1.106.7/wgengine/netstack/netstack.go#L1816-L1818)），不經 serve，標頭由送的人寫。
   - 同一個主機名稱與埠不要掛別的服務（`--set-path`）：那是同一個 origin，它的 script 在本人的瀏覽器裡讀得到帳務頁。
 - **標頭**（`webserver.Secure`，每個回應，包括 401）：`Content-Security-Policy: default-src 'self'; script-src 'none'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`、`X-Content-Type-Options: nosniff`、`Referrer-Policy: no-referrer`、`Cache-Control: no-store`（`/mcp` 是 `no-store, no-transform`）、`X-Frame-Options: DENY`。沒有 inline script 也沒有 inline style（進度條與圖表是 SVG 元素，以 class 上色），沒有 JavaScript、CDN、字型或圖片的外部請求。
-- **方法**：只有 GET 與 HEAD，其他一律 `405` 並帶 `Allow: GET, HEAD`。
+- **方法**：只有 GET 與 HEAD，其他一律 `405` 並帶 `Allow: GET, HEAD`。`view tailnet --record` 另外收登記過的 POST（第 5 節）。
 - **圖表**是伺服器產生的 inline SVG（`pkg/svgchart`：橫條圖、直條圖、進度條），所有文字都經過跳脫，連結只收站內路徑，幾何用 decimal 算，沒有浮點數。直條圖上高亮欄的數字畫在它蓋到的欄裡最高的那一根的上方，不壓在比它高的鄰欄上（數字的寬度由字數估計，估得寬一點；超出左右邊界時靠該欄的邊）。每張圖旁邊都有一張同樣數字的表，表是依據，圖是它的樣子；SVG 的 `<title>`/`<desc>` 也寫了同樣的數字給讀屏軟體。**總覽的兩張圖是例外**（版面小，卡片裡放不下兩張表）：十二個月的數字在柱狀圖下面折起來的表裡（`<details>`），類別的數字畫在橫條上，兩張也都寫在 `<desc>` 裡（第 4 節）。
 - **可及性與版面**：真的 `<table>`、`<th scope>`、`<caption>`，數字靠右並用等寬數字，負數以負號（U+2212）標示，顏色只是第二個線索；超支同時有文字與顏色；亮色與暗色跟著系統（`prefers-color-scheme`），桌面寬度圖與表並排。手機寬度（40rem 以下）每一列排成一張小卡片，每格前面寫欄名（`data-label`；欄標題留給讀屏軟體，標記上的 `role` 讓它仍是一張表）；欄位多的表在手機與桌面之間保持寬度，在框內橫向捲動。交易頁的列表是例外，它有自己的排法，也是之後各頁要統一成的樣子（第 8 節）。
 - **金額**依標的的小數位數、千分位；**日期**是帳本裡的日曆日（不轉時區），**時刻**（建立、確認、作廢、發生時間）以 `MAXOS_TIMEZONE` 顯示。
@@ -106,14 +106,23 @@ internal/webtest                  測試用的 Access 替身（自簽金鑰）
 - **預算的時間進度**：本月的領域上方寫這個月過了幾天；已花的比例超過時間的比例時寫「花得比時間快」（`Ahead`），超支時不寫。月初的固定扣款也會讓它出現，所以只是一句話，沒有顏色。
 - **上次對帳**（總覽的帳戶清單）：每個帳戶名稱下面寫上次對帳的日期，持有多種標的時各寫各的；沒有就寫「還沒對過帳」。數字來自 `GetLastReconciled`：有差額的看已確認的對帳交易，沒有差額的看保存下來的紀錄。
 
-## 5. 之後要加寫入的動作
+## 5. 寫入的動作
 
-網頁已經是這樣放的：handler 回傳 `(Page, error)`，`webserver` 負責驗證、標頭、方法與錯誤頁，`webserver.UserFrom(ctx)` 給出動作的人。要加一個動作（例如確認草稿），不必動現有頁面：
+**現在有的：手機記支出**（使用者決定，2026-12-25：用 Tailscale 就好）。只有 `maxos view tailnet --record`（`make record-tailnet`）有，`view`、不帶旗標的 `view tailnet` 與 `serve` 都沒有這一頁，送表單得到 405。
 
-1. 在 `webserver.Site` 加 `Post(pattern, handler)`，並讓 `Site.methods`（現在只放行 GET 與 HEAD 的那一個地方）對有 POST 路由的路徑放行 POST；handler 要能回 303 轉址（POST 之後 GET）。
-2. 在同一個地方加一個 middleware，對所有 POST 檢查請求來自本站（`Sec-Fetch-Site: same-origin`，沒有就比對 `Origin` 與 `Host`）與表單帶的 token（綁使用者與時間的 HMAC）；一處檢查，不是每個 handler 各做各的。CSP 的 `form-action 'self'` 已經允許本站的表單，不需要 JavaScript：要二次確認就多一頁確認頁。
-3. 動作呼叫既有的 use case（`ConfirmTransactions`、`DiscardDraft`、`VoidTransaction`……），經 `Ports` 注入；依架構慣例第 8 節帶冪等鍵（表單渲染時產生，放在隱藏欄位），來源記為網頁、身分用 `UserFrom`。
-4. 測試：`TestOnlyGETIsServed` 要改成「只有登記了 POST 的路由接受 POST，其他仍是 405」，並加 CSRF 的拒絕案例；`cmd/` 的測試走一遍真的動作。
+- **範圍**：一頁 `/app/expenses/new`（導覽的第一項「記支出」）。表單是金額、幣別、類別、帳戶、日期、說明，送出後記成**草稿**（`NoteExpense`，與 AI 的 `record_expense` 同一個 use case，來源 `web`，身分是設定的 Tailscale 帳號）；同一頁列出最近 20 筆記下來的草稿（`ListNotedDrafts`：這裡記的與 AI 記的，不含匯入的），每筆有「確認」（`ConfirmNotedDrafts`）與「丟掉」（`DiscardNotedDraft`）。送出後回到同一頁，保留剛才選的帳戶、類別與幣別，方便連續記。
+- **不做**：收入、轉帳等其他種類；多行、別人代付、分攤；修改草稿（丟掉再記）；作廢已確認的。那些交給 AI。
+- **怎麼開**：`webserver.Registry.PagesThatWrite(userOf, guard, key)` 建出的頁面才收表單；`Site.Writes()` 為真時 registrar 才登記那一頁與 `Site.Post`。`Pages(…)` 建的頁面上 `Site.Post` 是建置錯誤。`TailnetRecordModule` 另外帶進 `InboxModule` 與 `BookkeepingModule`，連線不是唯讀（`localApp` 的 `readOnly` 為假；價格因此也會存進 `fin_price`）。
+- **每個 POST 的檢查在一個地方**（`Site.methods` → `Site.form`，在守門與身分之後、任何 action 之前）：
+  1. 來自本站：`Sec-Fetch-Site` 有的話必須恰好是 `same-origin`；沒有的話 `Origin` 的 host 必須等於 `Host`；兩個都沒有就拒絕。
+  2. 表單不超過 64 KiB。
+  3. 表單欄位 `token`（不看網址上的）：`時間.HMAC-SHA256(key, 時間 ‖ 0 ‖ 使用者)`，12 小時內有效。key 是程式啟動時產生的 32 個隨機位元組，所以重新啟動之後開著的頁面要重新整理。
+  不通過是 403 頁面。action 回傳下一頁的路徑（必須在 `/app/` 底下），回應是 303。
+- **重複送出**：表單渲染時產生冪等鍵（隱藏欄位 `key`），同一張表單送兩次只記一筆。收件匣存的原文固定是「（網頁表單）」：收件匣拒絕同一個鍵配不同的原文，固定的原文讓「被拒絕 → 回上一頁改 → 再送」能成功。
+- **錯誤**：使用者改得了的（金額、日期、選的東西已封存、查不到匯率）是 400 頁面，說明原因，回上一頁改；其餘是 500。沒有 JavaScript，CSP 不變（`form-action 'self'` 本來就允許）。
+- **已知限制**：守門的限制與 `view tailnet` 相同（第 3 節），但後果從「讀得到」變成「寫得進草稿、能確認與丟掉草稿」：這台機器上能連到這個埠的程式都做得到；同一個 Tailscale 帳號的所有裝置都能記。表單沒有記住上次的值以外的預設（沒有 cookie）。400 頁面沒有把填過的值帶回表單，靠瀏覽器的上一頁。
+
+**之後要加別的動作**（例如作廢、記收入）：在 registrar 的 `site.Writes()` 區塊裡多一個 `site.Post`，action 呼叫既有的 use case（經 `Ports` 注入，身分用 `webserver.UserFrom`，要冪等的帶表單渲染時產生的鍵），表單帶 `{{$.Token}}`；來源與 token 的檢查不用再寫。`cmd/` 的測試走一遍真的動作。要在 `serve`（Cloudflare Access）開放時，把它的頁面改用 `PagesThatWrite` 並帶進需要的 use case。
 
 ## 6. 刻意不顯示的
 

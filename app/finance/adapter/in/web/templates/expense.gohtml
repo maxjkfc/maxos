@@ -1,0 +1,41 @@
+{{define "choices"}}{{range .}}<optgroup label="{{.Label}}">
+{{range .Choices}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>
+{{end}}</optgroup>
+{{end}}{{end}}
+
+{{define "content"}}{{with .Data}}
+{{with .Done}}<p class="notice" role="status">{{.}}</p>
+{{end}}<form class="entry" method="post" action="/app/expenses">
+<input type="hidden" name="token" value="{{$.Token}}">
+<input type="hidden" name="key" value="{{.Key}}">
+<div class="entry-amount">
+<label>金額<input type="text" name="amount" inputmode="decimal" autocomplete="off" required autofocus></label>
+<label>幣別<select name="currency">
+{{range .Currencies}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>
+{{end}}</select></label>
+</div>
+<label>類別<select name="category" required>
+{{template "choices" .Categories}}</select></label>
+<label>帳戶<select name="account" required>
+{{template "choices" .Accounts}}</select></label>
+<label>日期<input type="date" name="date" value="{{.Today}}" required></label>
+<label>說明<input type="text" name="description" maxlength="200" autocomplete="off"></label>
+<button class="button-primary" type="submit">記成草稿</button>
+</form>
+
+<h2>等著確認的草稿</h2>
+<p class="muted small">在這裡記的，與 AI 記的。確認之後才算進餘額與支出；匯入的草稿不在這裡。</p>
+{{if .Drafts}}<ul class="noted">
+{{range .Drafts}}<li class="card">
+<div class="noted-head"><a href="{{.Href}}">{{.Title}}</a><span class="muted small">{{.Day}}・{{.Kind}}</span></div>
+{{range .Lines}}<div class="noted-head"><span class="muted small">{{.Account}}</span>{{template "amount" .Amount}}</div>
+{{end}}<div class="noted-actions">
+<form method="post" action="/app/expenses/{{.ID}}/confirm"><input type="hidden" name="token" value="{{$.Token}}"><button class="button-primary" type="submit" aria-label="確認 {{.Title}}">確認</button></form>
+<form method="post" action="/app/expenses/{{.ID}}/discard"><input type="hidden" name="token" value="{{$.Token}}"><button type="submit" aria-label="丟掉 {{.Title}}">丟掉</button></form>
+</div>
+</li>
+{{end}}</ul>
+{{if .MoreDrafts}}<p class="muted small">還有更多，確認或丟掉上面的之後會列出來。</p>
+{{end}}{{else}}<p class="empty">沒有。</p>
+{{end}}
+{{end}}{{end}}

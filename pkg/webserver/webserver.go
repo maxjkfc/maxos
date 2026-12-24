@@ -12,10 +12,10 @@
 //     machine only, a check that the request came from it; for view tailnet, a check
 //     that `tailscale serve` passed it on for the owner.
 //   - Every response carries the security headers (see Secure).
-//   - Only GET (and HEAD) is served; any other method is 405. A write action later
-//     is a Post beside Get: it is where the check of the origin and of a token
-//     (CSRF) goes, in the one place that method is let through (see Site.methods),
-//     and no page needs to change.
+//   - Only GET (and HEAD) is served; any other method is 405. The pages that
+//     PagesThatWrite builds take forms as well (Site.Post): a POST is let through
+//     in one place (Site.methods), and only when a page of this site sent it with
+//     the token that page was given.
 //   - A handler returns the page to show or an error; an *Error becomes its status
 //     with a page that says what is wrong, anything else a 500 page that says
 //     nothing of the cause (it is logged).
@@ -34,6 +34,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Prefix is where the pages are served from. Every route starts with it.
@@ -123,6 +124,21 @@ func NewRegistry(logger *slog.Logger, registrars []Registrar) *Registry {
 // registers something that cannot be served (a template that does not parse, two
 // pages of one name, a route that clashes with another).
 func (r *Registry) Pages(userOf UserFunc, guard Guard) (*Pages, error) {
+	return r.build(userOf, guard, nil)
+}
+
+// PagesThatWrite builds the pages as Pages does, and lets the registrars add forms and
+// what they do (Site.Post). key signs the tokens of the forms: at least 32 random
+// bytes, which nothing else knows. A new key refuses the forms of the pages that are
+// open, which have to be loaded again.
+func (r *Registry) PagesThatWrite(userOf UserFunc, guard Guard, key []byte) (*Pages, error) {
+	if len(key) < minKey {
+		return nil, errShortKey
+	}
+	return r.build(userOf, guard, slices.Clone(key))
+}
+
+func (r *Registry) build(userOf UserFunc, guard Guard, key []byte) (*Pages, error) {
 	if userOf == nil || guard == nil {
 		return nil, errors.New("webserver: the pages need a guard and a user function: they are never served without them")
 	}
@@ -136,6 +152,8 @@ func (r *Registry) Pages(userOf UserFunc, guard Guard) (*Pages, error) {
 		layout: layout,
 		pages:  make(map[string]*template.Template),
 		userOf: userOf,
+		key:    key,
+		now:    time.Now,
 	}
 	site.addErrorPage()
 	for _, register := range r.registrars {
@@ -193,6 +211,9 @@ type Site struct {
 	routes []Route
 	userOf UserFunc
 	errs   []error
+	// key signs the tokens of the forms; nil for pages that only read.
+	key []byte
+	now func() time.Time
 }
 
 // Nav adds an entry to the navigation.
@@ -285,15 +306,19 @@ func (s *Site) identify(next http.Handler) http.Handler {
 
 // methods lets the methods that only read through, and answers any other with 405.
 //
-// It is the one place that decides which methods a request may have, so it is
-// where a write action will be let in: a route registered for POST, and in front of
-// it the check that the request came from this site (the Origin and Sec-Fetch-Site
-// headers) and carries the token of the form, which is one middleware for every
-// write and not a check in each handler.
+// It is the one place that decides which methods a request may have. Pages that take
+// forms let POST through as well, after the one check of every form (Site.form): no
+// action does it for itself. A POST to a path that has no action is the 405 of the mux.
 func (s *Site) methods(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.Method {
-		case http.MethodGet, http.MethodHead:
+		switch {
+		case r.Method == http.MethodGet, r.Method == http.MethodHead:
+			next.ServeHTTP(w, r)
+		case r.Method == http.MethodPost && s.Writes():
+			if err := s.form(w, r); err != nil {
+				s.renderError(w, r, err)
+				return
+			}
 			next.ServeHTTP(w, r)
 		default:
 			w.Header().Set("Allow", "GET, HEAD")
@@ -321,6 +346,9 @@ type layoutData struct {
 	Style  string
 	Nav    []navView
 	User   User
+	// Token is what a form of the page carries in the field TokenField; empty on
+	// pages that only read.
+	Token string
 	// Data is the data of the page.
 	Data any
 }
@@ -340,7 +368,7 @@ func (s *Site) render(w http.ResponseWriter, r *http.Request, status int, page P
 		return
 	}
 	user, _ := UserFrom(r.Context())
-	view := layoutData{Title: page.Title, Prefix: Prefix, Style: StylesheetPath, User: user, Data: data}
+	view := layoutData{Title: page.Title, Prefix: Prefix, Style: StylesheetPath, User: user, Token: s.token(user), Data: data}
 	for _, item := range s.nav {
 		view.Nav = append(view.Nav, navView{NavItem: item, Current: item.Key == page.Nav})
 	}
@@ -418,7 +446,7 @@ func errorHeading(status int) string {
 		return "網址或參數有誤"
 	case http.StatusNotFound:
 		return "找不到"
-	case http.StatusMethodNotAllowed:
+	case http.StatusMethodNotAllowed, http.StatusForbidden:
 		return "不能這樣操作"
 	default:
 		return "發生錯誤"
