@@ -225,14 +225,14 @@ type cashPaymentItem struct {
 	Open        string   `json:"open_statement_twd,omitempty" jsonschema:"Of a card: what the statement that is open has charged so far. It grows until the statement closes."`
 	Instalments string   `json:"instalments_twd,omitempty" jsonschema:"The periods of instalment plans that fall due after today, with their interest."`
 	Charges     string   `json:"recurring_charges_twd,omitempty" jsonschema:"The recurring charges that fall due after today."`
-	Credit      string   `json:"card_credit_twd,omitempty" jsonschema:"What the card holds, after it was paid more than it owed or was refunded, and pays of this."`
+	Credit      string   `json:"card_credit_twd,omitempty" jsonschema:"What the card holds, after it was paid more than it owed or was refunded, and pays of this: only of what it is charged in the same currency."`
 	Unknown     []string `json:"amount_unknown_of,omitempty" jsonschema:"Recurring charges that are in it and not in amount_twd, because what they come to differs every time."`
 	Left        string   `json:"left_twd" jsonschema:"in_accounts_twd less this payment and all before it."`
 }
 
 type cashMonthItem struct {
 	Month  string `json:"month"`
-	Cards  string `json:"cards_twd" jsonschema:"What the cards are paid in the month: by the day a statement is due, not the day of a purchase. What is past due or has no day is in the month of today."`
+	Cards  string `json:"cards_twd" jsonschema:"What the cards are paid in the month: by the day a statement is due, not the day of a purchase; a card without a closing day or a payment due day, by the day it is charged. What is past due or has no day is in the month of today."`
 	Other  string `json:"other_twd" jsonschema:"What the other accounts are charged."`
 	Due    string `json:"to_pay_twd"`
 	Left   string `json:"left_twd" jsonschema:"in_accounts_twd less what is paid by the end of the month."`

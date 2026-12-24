@@ -21,7 +21,8 @@ const CashFlowMonths = 6
 // is due which a charge is on; a card without a closing day or a payment due day has no such
 // day: what it owes is one payment without a day, and what it is charged after today is a
 // payment of the day it is charged, before which it cannot be paid. Anything else is paid on
-// its own day, by the account it charges. What a card holds pays what it is charged first.
+// its own day, by the account it charges. What a card holds of a currency pays what it is
+// charged in that currency first.
 // What a loan is charged is not a payment: nothing leaves an account for it then, and what a
 // loan is paid back is not known.
 //
@@ -76,8 +77,9 @@ type CashPayment struct {
 	// Billed is what statements that have closed are still owed, or all that a card without a
 	// day owes. Open is what the statement that is open has charged so far, which grows until
 	// it closes. Instalments is the periods of plans that fall due after today, with their
-	// interest, and Charges the recurring charges that do. Credit is what the card holds and
-	// pays of it. Amount is the four together less Credit: what leaves the accounts.
+	// interest, and Charges the recurring charges that do. Credit is what the card holds, in
+	// the currencies that it is charged in, and pays of it. Amount is the four together less
+	// Credit: what leaves the accounts.
 	Billed, Open, Instalments, Charges, Credit, Amount decimal.Decimal
 	// Unknown are the names of the recurring charges that are in it and not in Amount,
 	// because what they come to differs every time.

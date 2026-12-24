@@ -264,6 +264,30 @@ func TestWhatACardHoldsPaysWhatItIsChargedFirst(t *testing.T) {
 	}
 }
 
+func TestWhatACardHoldsOfOneCurrencyDoesNotPayWhatItOwesInAnother(t *testing.T) {
+	// The card owes 3,000 of a statement that closed, and holds 100 dollars, at 30.
+	b := newBook()
+	b.billedOn(5, 20)
+	b.has(bankA, model.BaseCurrencyID, "10000", "0")
+	b.has(card, model.BaseCurrencyID, "-3000", "0")
+	b.has(card, dollar, "100", "0")
+	b.ledger.figures = map[uuid.UUID][]model.StatementFigures{card: {
+		model.NewStatementFigures(model.BaseCurrencyID, decimal.NewFromInt(-3000), decimal.Zero, decimal.Zero),
+		model.NewStatementFigures(dollar, decimal.NewFromInt(100), decimal.Zero, decimal.Zero),
+	}}
+	b.comes("cloud", card, dollar, "60", 2, on(time.November, 15), nil)
+	b.comes("gym", card, model.BaseCurrencyID, "390", 12, on(time.November, 15), nil)
+	out := b.cashFlow(t, marketPrices)
+	if got, want := paid(out.Payments), strings.Join([]string{
+		"11-20 14 card: 3000+0+0+0=3000[] left 7000",
+		"12-20 14 card: 0+0+0+2190-1800=390[] left 6610", // the dollars pay the 60 dollars, and not the 390
+		"02-20 14 card: 0+0+0+1800-1200=600[] left 6010", // 40 dollars are left of them
+		"04-20 14 card: 0+0+0+1800=1800[] left 4210",
+	}, "\n"); got != want {
+		t.Errorf("the payments are\n%s\nwant\n%s", got, want)
+	}
+}
+
 func TestTheStatementsOfACardThatOwesInTwoCurrenciesAndClosesToday(t *testing.T) {
 	// Today, the 14th, is the day it closes, and is on the statement that is open: that one is
 	// due on the 28th, and the one before it was due on the 28th of October.

@@ -33,8 +33,26 @@ type cashPlan struct {
 	today, until time.Time
 	accounts     map[uuid.UUID]model.Account
 	payments     map[cashKey]*usecase.CashPayment
+	// owed is what a payment of a card is of each currency, which what the card holds of that
+	// currency pays first.
+	owed map[*usecase.CashPayment]map[uuid.UUID]decimal.Decimal
 	// without are the codes of the currencies that had to be valued and have no rate.
 	without map[string]bool
+}
+
+// cashHolding is a currency in an account.
+type cashHolding struct{ account, instrument uuid.UUID }
+
+// add puts a quantity of a currency into a part of a payment.
+func (p *cashPlan) add(pay *usecase.CashPayment, part *decimal.Decimal, instrument uuid.UUID, quantity decimal.Decimal) {
+	*part = part.Add(p.worth(instrument, quantity))
+	if !pay.Card {
+		return
+	}
+	if p.owed[pay] == nil {
+		p.owed[pay] = make(map[uuid.UUID]decimal.Decimal)
+	}
+	p.owed[pay][instrument] = p.owed[pay][instrument].Add(quantity)
 }
 
 // worth is a quantity of a currency at the rate of today, and nothing when it has none.
@@ -120,7 +138,8 @@ func (s *Service) GetCashFlow(ctx context.Context) (usecase.CashFlow, error) {
 	first := model.MonthOf(today)
 	p := &cashPlan{
 		book: book, today: today, until: model.LastDayOf(first.AddDate(0, usecase.CashFlowMonths-1, 0)),
-		accounts: make(map[uuid.UUID]model.Account, len(accounts)), payments: make(map[cashKey]*usecase.CashPayment), without: make(map[string]bool),
+		accounts: make(map[uuid.UUID]model.Account, len(accounts)), payments: make(map[cashKey]*usecase.CashPayment),
+		owed: make(map[*usecase.CashPayment]map[uuid.UUID]decimal.Decimal), without: make(map[string]bool),
 	}
 	for _, a := range accounts {
 		p.accounts[a.ID] = a
@@ -128,8 +147,9 @@ func (s *Service) GetCashFlow(ctx context.Context) (usecase.CashFlow, error) {
 
 	out := usecase.CashFlow{Day: today}
 	// billed are the cards that owe and have statements, which say how much of it is due when.
-	// credit is what a card holds, which pays what it is charged before an account does.
-	billed, credit := make(map[uuid.UUID]bool), make(map[uuid.UUID]decimal.Decimal)
+	// credit is what a card holds of a currency, which pays what it is charged in that currency
+	// before an account does.
+	billed, credit := make(map[uuid.UUID]bool), make(map[cashHolding]decimal.Decimal)
 	for _, b := range balances {
 		a := p.accounts[b.AccountID]
 		switch {
@@ -137,10 +157,10 @@ func (s *Service) GetCashFlow(ctx context.Context) (usecase.CashFlow, error) {
 		case a.Kind != model.AccountKindCard:
 			out.Cash = out.Cash.Add(p.worth(b.InstrumentID, b.Quantity))
 		case !b.Quantity.IsNegative():
-			credit[a.ID] = credit[a.ID].Add(p.worth(b.InstrumentID, b.Quantity))
+			credit[cashHolding{a.ID, b.InstrumentID}] = b.Quantity
 		case a.ClosingDay == nil || a.PaymentDueDay == nil:
 			pay := p.at(cashKey{account: a.ID})
-			pay.Billed = pay.Billed.Add(p.worth(b.InstrumentID, b.Quantity.Neg()))
+			p.add(pay, &pay.Billed, b.InstrumentID, b.Quantity.Neg())
 		default:
 			billed[a.ID] = true
 		}
@@ -162,10 +182,10 @@ func (s *Service) GetCashFlow(ctx context.Context) (usecase.CashFlow, error) {
 			before, since := f.Unpaid()
 			if before.IsPositive() {
 				pay := p.at(cashKey{account: a.ID, day: closed.DueDate(*a.PaymentDueDay)})
-				pay.Billed = pay.Billed.Add(p.worth(f.InstrumentID, before))
+				p.add(pay, &pay.Billed, f.InstrumentID, before)
 			}
 			if pay := p.paying(a.ID, today, ""); pay != nil && since.IsPositive() {
-				pay.Open = pay.Open.Add(p.worth(f.InstrumentID, since))
+				p.add(pay, &pay.Open, f.InstrumentID, since)
 			}
 		}
 	}
@@ -193,7 +213,7 @@ func (s *Service) GetCashFlow(ctx context.Context) (usecase.CashFlow, error) {
 			}
 			for _, posting := range period.Postings {
 				if posting.Book == model.BookAccount && posting.AccountID != nil && *posting.AccountID == summary.AccountID {
-					pay.Instalments = pay.Instalments.Add(p.worth(posting.InstrumentID, posting.Quantity.Neg()))
+					p.add(pay, &pay.Instalments, posting.InstrumentID, posting.Quantity.Neg())
 				}
 			}
 		}
@@ -211,24 +231,25 @@ func (s *Service) GetCashFlow(ctx context.Context) (usecase.CashFlow, error) {
 					pay.Unknown = append(pay.Unknown, c.Name)
 				}
 			default:
-				pay.Charges = pay.Charges.Add(p.worth(c.InstrumentID, *c.Amount))
+				p.add(pay, &pay.Charges, c.InstrumentID, *c.Amount)
 			}
 		}
 	}
 
+	payments := make([]*usecase.CashPayment, 0, len(p.payments))
 	for _, pay := range p.payments {
 		pay.Amount = pay.Billed.Add(pay.Open).Add(pay.Instalments).Add(pay.Charges)
 		if !pay.Amount.IsZero() || len(pay.Unknown) > 0 {
-			out.Payments = append(out.Payments, *pay)
+			payments = append(payments, pay)
 		}
 	}
-	day := func(pay usecase.CashPayment) time.Time {
+	day := func(pay *usecase.CashPayment) time.Time {
 		if pay.DueOn == nil {
 			return time.Time{}
 		}
 		return *pay.DueOn
 	}
-	slices.SortFunc(out.Payments, func(a, b usecase.CashPayment) int {
+	slices.SortFunc(payments, func(a, b *usecase.CashPayment) int {
 		return cmp.Or(day(a).Compare(day(b)), cmp.Compare(a.Account, b.Account), bytes.Compare(a.AccountID[:], b.AccountID[:]), cmp.Compare(a.Charge, b.Charge))
 	})
 
@@ -236,13 +257,21 @@ func (s *Service) GetCashFlow(ctx context.Context) (usecase.CashFlow, error) {
 	for i := range out.Months {
 		out.Months[i].Month = first.AddDate(0, i, 0)
 	}
+	out.Payments = make([]usecase.CashPayment, len(payments))
 	out.Left = out.Cash
-	for i := range out.Payments {
-		pay := &out.Payments[i]
-		if held := credit[pay.AccountID]; pay.Card && held.IsPositive() {
-			pay.Credit = decimal.Min(held, pay.Amount)
-			pay.Amount, credit[pay.AccountID] = pay.Amount.Sub(pay.Credit), held.Sub(pay.Credit)
+	for i := range payments {
+		for instrument, quantity := range p.owed[payments[i]] {
+			holding := cashHolding{payments[i].AccountID, instrument}
+			if used := decimal.Min(credit[holding], quantity); used.IsPositive() {
+				payments[i].Credit = payments[i].Credit.Add(p.worth(instrument, used))
+				credit[holding] = credit[holding].Sub(used)
+			}
 		}
+		pay := &out.Payments[i]
+		*pay = *payments[i]
+		// Each part was rounded by itself, so what pays all of it may differ by the last place.
+		pay.Credit = decimal.Min(pay.Credit, pay.Amount)
+		pay.Amount = pay.Amount.Sub(pay.Credit)
 		out.Due, out.Left = out.Due.Add(pay.Amount), out.Left.Sub(pay.Amount)
 		pay.Left = out.Left
 		// What is late or has no day is to be paid now.
