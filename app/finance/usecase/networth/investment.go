@@ -13,10 +13,23 @@ import (
 
 	"github.com/maxjkfc/maxos/app/finance/domain/model"
 	"github.com/maxjkfc/maxos/app/finance/usecase/port/in/usecase"
+	"github.com/maxjkfc/maxos/app/finance/usecase/port/out/rate"
 )
 
 // GetInvestments works the holdings out of the whole history, at the prices of its days.
 func (s *Service) GetInvestments(ctx context.Context) (usecase.GetInvestmentsOutput, error) {
+	return s.investments(ctx, true)
+}
+
+// marketPrices are the prices of the benchmark, or why there are none.
+type marketPrices struct {
+	prices []rate.Rate
+	err    error
+}
+
+// investments is GetInvestments, with the market beside it when that is asked for, which takes
+// the prices of one more instrument.
+func (s *Service) investments(ctx context.Context, withMarket bool) (usecase.GetInvestmentsOutput, error) {
 	today := model.DateOf(s.clock.Now())
 	postings, err := s.transactions.InvestmentPostings(ctx, today)
 	if err != nil {
@@ -46,6 +59,14 @@ func (s *Service) GetInvestments(ctx context.Context) (usecase.GetInvestmentsOut
 			since[p.InstrumentID] = p.Day // the oldest come first
 		}
 	}
+	// The market is asked while the others are, and not after them.
+	market := make(chan marketPrices, 1)
+	if withMarket {
+		go func() {
+			prices, err := s.prices.Prices(ctx, rate.Instrument{Code: usecase.BenchmarkCode, Kind: string(model.InstrumentKindStock), Adjusted: true}, first.Add(-maxPriceAge), today)
+			market <- marketPrices{prices, err}
+		}()
+	}
 	book, err := s.priceBook(ctx, moved, first, today)
 	if err != nil {
 		return usecase.GetInvestmentsOutput{}, err
@@ -72,6 +93,14 @@ func (s *Service) GetInvestments(ctx context.Context) (usecase.GetInvestmentsOut
 	var payments [][]model.Payment
 	var worth decimal.Decimal
 	returns, held := true, false
+	// compared are those of them that the market can be given the same payments as, and
+	// apart the codes of those that it cannot, held or sold.
+	var compared struct {
+		payments [][]model.Payment
+		worth    decimal.Decimal
+		held     bool
+		apart    []string
+	}
 	for _, h := range holdings {
 		i := usecase.Investment{InstrumentID: h.InstrumentID, Code: book.codes[h.InstrumentID], Quantity: h.Quantity, Estimated: h.Estimated, RealisedEstimated: h.RealisedEstimated, CostSetOn: h.CostSetOn, Dividends: dividends[h.InstrumentID], Since: since[h.InstrumentID]}
 		if !h.Unknown {
@@ -114,6 +143,11 @@ func (s *Service) GetInvestments(ctx context.Context) (usecase.GetInvestmentsOut
 		case told:
 			i.Return = &usecase.InvestmentReturn{Percent: r.Percent, Annualised: r.Annualised, Since: r.Since}
 			payments, worth, held = append(payments, paidFor), worth.Add(*i.Value), held || !h.Quantity.IsZero()
+			if h.PaidAtValue() {
+				compared.payments, compared.worth, compared.held = append(compared.payments, paidFor), compared.worth.Add(*i.Value), compared.held || !h.Quantity.IsZero()
+			} else {
+				compared.apart = append(compared.apart, i.Code)
+			}
 		case h.PaymentsUnknown || len(h.Payments) > 0 || !h.Quantity.IsZero():
 			returns = false
 		}
@@ -125,6 +159,13 @@ func (s *Service) GetInvestments(ctx context.Context) (usecase.GetInvestmentsOut
 	if returns {
 		if r, ok := model.ReturnOfAll(payments, worth, today, !held); ok {
 			out.Return = &usecase.InvestmentReturn{Percent: r.Percent, Annualised: r.Annualised, Since: r.Since}
+			if held && withMarket {
+				slices.Sort(compared.apart)
+				out.Benchmark, out.NoBenchmark = benchmark(<-market, compared.payments, compared.worth, compared.held, today, book.places)
+				if out.Benchmark != nil {
+					out.Benchmark.Without = compared.apart
+				}
+			}
 		}
 	}
 	slices.SortStableFunc(out.Investments, func(a, b usecase.Investment) int {
@@ -140,6 +181,44 @@ func (s *Service) GetInvestments(ctx context.Context) (usecase.GetInvestmentsOut
 	})
 	return out, nil
 }
+
+// benchmark is what the payments of the investments that can be compared, which are worth so
+// much today, would have come to at the prices of the market, or why that is not told. held
+// is whether anything is left of them.
+func benchmark(market marketPrices, payments [][]model.Payment, worth decimal.Decimal, held bool, today time.Time, places int32) (*usecase.InvestmentBenchmark, usecase.BenchmarkGap) {
+	own, ok := model.ReturnOfAll(payments, worth, today, false)
+	if !held || !ok {
+		return nil, usecase.BenchmarkNothingComparable
+	}
+	if market.err != nil {
+		return nil, usecase.BenchmarkNoPrices
+	}
+	// The last price on or before a day, as the holdings are valued.
+	book := priceBook{prices: map[uuid.UUID][]rate.Rate{benchmarkID: market.prices}}
+	value, err := model.Mirrored(slices.Concat(payments...), func(day time.Time) (decimal.Decimal, bool) {
+		price, ok := book.priceOn(benchmarkID, day)
+		return price.Value, ok
+	}, today)
+	if errors.Is(err, model.ErrMirrorShort) {
+		return nil, usecase.BenchmarkShort
+	}
+	if err != nil {
+		return nil, usecase.BenchmarkNoPrices
+	}
+	value = value.Round(places)
+	r, ok := model.ReturnOfAll(payments, value, today, false)
+	if !ok {
+		return nil, usecase.BenchmarkNoPrices
+	}
+	now, _ := book.priceOn(benchmarkID, today)
+	of := func(r model.Return) usecase.InvestmentReturn {
+		return usecase.InvestmentReturn{Percent: r.Percent, Annualised: r.Annualised, Since: r.Since}
+	}
+	return &usecase.InvestmentBenchmark{Code: usecase.BenchmarkCode, PriceOn: now.On, Held: worth, Value: value, Lead: worth.Sub(value), Own: of(own), Market: of(r)}, ""
+}
+
+// benchmarkID stands for the benchmark among the prices, which is no instrument of the ledger.
+var benchmarkID = uuid.UUID{0: 0xbe}
 
 // SetCostBasis stores the cost, once there is something that has it.
 func (s *Service) SetCostBasis(ctx context.Context, in usecase.SetCostBasisInput) (usecase.Investment, error) {
@@ -178,7 +257,7 @@ func (s *Service) SetCostBasis(ctx context.Context, in usecase.SetCostBasisInput
 			return usecase.Investment{}, fmt.Errorf("set the cost of %s: %w", instrument.Code, err)
 		}
 	}
-	now, err := s.GetInvestments(ctx)
+	now, err := s.investments(ctx, false)
 	if err != nil {
 		return usecase.Investment{}, err
 	}

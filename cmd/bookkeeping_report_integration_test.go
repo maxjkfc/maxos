@@ -525,3 +525,53 @@ func TestTheOwnerSetsTheMixTheyWant(t *testing.T) {
 		t.Errorf("taken away: %+v and %+v", got.Mix, worth.Mix)
 	}
 }
+
+func TestTheInvestmentsAreSetBesideTheMarket(t *testing.T) {
+	b := newBooksOfAllKinds(t) // the 14th of November
+	b.prices["BTC"] = map[string]string{"2026-10-05": "3000000", "2026-11-14": "3600000"}
+	var got recorded
+	b.ok("record_trade", asked(map[string]any{
+		"date": "2026-10-05", "direction": "buy", "instrument": "BTC", "quantity": "0.01", "account": "海妖", "cash_account": "國泰銀行", "currency": "TWD", "amount": "30000",
+	}), &got)
+	b.confirm(got.Draft.ID)
+	type rate struct {
+		Percent    string
+		Annualised bool
+		Since      string
+	}
+	type held struct {
+		Return    *rate
+		Gap       string `json:"no_benchmark"`
+		Benchmark *struct {
+			Code    string
+			Without []string
+			Held    string `json:"held_value_twd"`
+			Value   string `json:"value_twd"`
+			PriceOn string `json:"price_of"`
+			Lead    string `json:"lead_twd"`
+			Own     rate   `json:"own_return"`
+			Market  rate   `json:"market_return"`
+		}
+	}
+	// The market has no prices: the return is told, and why there is nothing to set beside it.
+	var out held
+	b.ok("get_investments", map[string]any{}, &out)
+	if out.Return == nil || out.Return.Percent != "20" || out.Benchmark != nil || out.Gap != "no_prices" {
+		t.Fatalf("without the prices of the market: %+v", out)
+	}
+	// It went from 50 to 55 since: the 30,000 would be 33,000, and the coin is 3,000 ahead.
+	b.prices["0050"] = map[string]string{"2026-10-02": "50", "2026-11-13": "55"}
+	out = held{}
+	b.ok("get_investments", map[string]any{}, &out)
+	if m := out.Benchmark; m == nil || out.Gap != "" || len(m.Without) != 0 ||
+		fmt.Sprintln(m.Code, m.PriceOn, m.Held, m.Value, m.Lead, m.Own, m.Market) != "0050 2026-11-13 36000 33000 3000 {20 false 2026-10-05} {10 false 2026-10-05}\n" {
+		t.Errorf("beside the market: %+v", out.Benchmark)
+	}
+	// The owner says what it had cost: that is not what it was worth, and nothing is left to compare.
+	b.ok("set_average_cost", map[string]any{"instrument": "BTC", "average_cost": "2500000", "currency": "TWD"}, &struct{}{})
+	out = held{}
+	b.ok("get_investments", map[string]any{}, &out)
+	if out.Return == nil || out.Benchmark != nil || out.Gap != "nothing_comparable" {
+		t.Errorf("with a cost that was set: %+v", out)
+	}
+}

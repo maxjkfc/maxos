@@ -135,6 +135,54 @@ type GetInvestmentsOutput struct {
 	// that of any that is held or was paid for cannot be told. One that only paid dividends,
 	// and was never recorded as held, is not in it.
 	Return *InvestmentReturn
+	// Benchmark is what the same money would have come to in the market. It is nil without a
+	// Return, when nothing is held any more, and when it cannot be told: NoBenchmark says why
+	// then, and is empty otherwise.
+	Benchmark   *InvestmentBenchmark
+	NoBenchmark BenchmarkGap
 	// Incomplete tells that something is not known, and is in none of the sums it belongs to.
 	Incomplete bool
+}
+
+// BenchmarkCode is what the investments are compared with: the fund that holds the fifty
+// largest companies of Taiwan, with its dividends put back into it.
+const BenchmarkCode = "0050"
+
+// BenchmarkGap is why there is no benchmark though something is held and its return is told.
+type BenchmarkGap string
+
+const (
+	// BenchmarkNoPrices: the prices of the market are not to be had, or lack a day that money
+	// moved on.
+	BenchmarkNoPrices BenchmarkGap = "no_prices"
+	// BenchmarkShort: on some day more came out than the market would have been worth by
+	// then, so that the same money could not have been taken out of it. It says nothing of
+	// who is ahead today, and a purchase that is not recorded does it too.
+	BenchmarkShort BenchmarkGap = "short"
+	// BenchmarkNothingComparable: nothing that is held was paid for at the value of its day:
+	// see InvestmentBenchmark.Without.
+	BenchmarkNothingComparable BenchmarkGap = "nothing_comparable"
+)
+
+// InvestmentBenchmark is what some of the investments would be worth today had every payment
+// of theirs bought BenchmarkCode on its day instead, and each that came out sold as much of
+// it: purchases, what sales and dividends gave, and what was first recorded at the price of
+// its day. Its prices have the dividends put back in, and no fee and no tax is counted.
+//
+// It is of the investments whose payments are all such. One whose cost the owner set, or
+// that a reconciliation or a change of shares put right, counts at a cost that is not what
+// it was worth that day, and the market cannot be given the same: those are left out,
+// whether they are still held or sold, and Without has their codes.
+//
+// Held is what the investments that are in it are worth and Own their return; Value is what
+// the market would be worth at its last price, which is of PriceOn: today, or the last day
+// before it that it was traded on, or that the source answered for. Market is the return of
+// the same payments on it, worked out as Own is. Lead is Held less Value: below nothing when the market did
+// better.
+type InvestmentBenchmark struct {
+	Code              string
+	PriceOn           time.Time
+	Held, Value, Lead decimal.Decimal
+	Own, Market       InvestmentReturn
+	Without           []string
 }

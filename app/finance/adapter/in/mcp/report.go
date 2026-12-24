@@ -396,6 +396,8 @@ type investmentsOutput struct {
 	Realised    string           `json:"realised_gain_twd"`
 	Dividends   string           `json:"dividends_twd" jsonschema:"All cash dividends so far, which are income and in neither of the gains."`
 	Return      *returnItem      `json:"return,omitempty" jsonschema:"Of all of them together, those that were sold too. Left out when that of any that is held or was paid for cannot be told."`
+	Benchmark   *benchmarkItem   `json:"benchmark,omitempty" jsonschema:"What the same money would have come to in the market. Left out without a return, when nothing is held any more, and when it cannot be told, which no_benchmark gives the reason of."`
+	NoBenchmark string           `json:"no_benchmark,omitempty" jsonschema:"Why there is no benchmark though something is held: no_prices when the prices of the market are not to be had or lack a day that money moved on, which may pass; short when on some day more money came out than the same money in the market would have been worth by then, so that it could not have been taken out of it: that says nothing of who is ahead today, and a purchase that is not recorded does it too; nothing_comparable when all that is held has a cost that the owner set, or quantities that a reconciliation added to or took from what was already held, which count at a cost and not at what they were worth on their day."`
 	Incomplete  bool             `json:"incomplete" jsonschema:"True when something is not known, and is left out of the sums. Say so when you give them."`
 }
 
@@ -423,6 +425,18 @@ type returnItem struct {
 	Since      string `json:"since" jsonschema:"The day of the first payment that is in it, YYYY-MM-DD: the day it was first bought or recorded, or the day that the average cost was last set for with set_average_cost, when what was before is not in it."`
 }
 
+// benchmarkItem is the market that some of the investments are compared with.
+type benchmarkItem struct {
+	Code    string     `json:"code" jsonschema:"What it is compared with: 0050, the fund of the fifty largest companies of Taiwan, with its dividends put back into it. It is one market, and not that of crypto or of stocks elsewhere: say so when what is held is mostly those."`
+	Without []string   `json:"without,omitempty" jsonschema:"What is not in the comparison, held or sold: its cost was set by the owner, or a reconciliation or a change of shares added to or took from what was already held, at what the rest had cost, which is not what it was worth on that day, so the market cannot be given the same money. Name them when you give the comparison: it is of the rest only, and so are all the figures here."`
+	Held    string     `json:"held_value_twd" jsonschema:"What the investments that are in the comparison are worth today."`
+	Own     returnItem `json:"own_return" jsonschema:"The return of the investments that are in the comparison, which is that of all only when without is empty."`
+	Value   string     `json:"value_twd" jsonschema:"What the market would be worth had every payment of those investments bought it on its day instead, at the close of that day, and every payment that came out sold as much of it. No fee and no tax is counted."`
+	PriceOn string     `json:"price_of" jsonschema:"The day that the last price of the market is of, which value_twd is at: today, or the last day before it that it was traded on, or an earlier day when the source did not answer since."`
+	Market  returnItem `json:"market_return" jsonschema:"Of the same payments, worked out as own_return is. Compare the two only when annualised is the same in both; lead_twd holds either way."`
+	Lead    string     `json:"lead_twd" jsonschema:"held_value_twd less value_twd: negative when the market did better."`
+}
+
 func toReturn(r *usecase.InvestmentReturn) *returnItem {
 	if r == nil {
 		return nil
@@ -444,7 +458,13 @@ func addInvestmentsTool(s *sdk.Server, uc usecase.GetInvestments) {
 		result := investmentsOutput{
 			Date: out.Day.Format(time.DateOnly), Investments: make([]investmentItem, len(out.Investments)),
 			Unrealised: optionalString(out.Unrealised), Realised: out.Realised.String(), Dividends: out.Dividends.String(), Incomplete: out.Incomplete,
-			Return: toReturn(out.Return),
+			Return: toReturn(out.Return), NoBenchmark: string(out.NoBenchmark),
+		}
+		if b := out.Benchmark; b != nil {
+			result.Benchmark = &benchmarkItem{
+				Code: b.Code, Without: b.Without, Held: b.Held.String(), Own: *toReturn(&b.Own), Value: b.Value.String(), PriceOn: b.PriceOn.Format(time.DateOnly),
+				Market: *toReturn(&b.Market), Lead: b.Lead.String(),
+			}
 		}
 		for i, v := range out.Investments {
 			result.Investments[i] = toInvestment(v)

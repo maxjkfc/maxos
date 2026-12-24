@@ -1,6 +1,7 @@
 package model_test
 
 import (
+	"errors"
 	"fmt"
 	"testing"
 	"time"
@@ -181,6 +182,71 @@ func TestAHoldingRemembersWhatWasPaidForItAndWhatItGave(t *testing.T) {
 		}
 		if got += fmt.Sprint(h.PaymentsUnknown, " ", from); got != tt.want {
 			t.Errorf("%s: %q, want %q", tt.name, got, tt.want)
+		}
+	}
+}
+
+func TestMoneyIsMirroredAtThePricesOfItsDays(t *testing.T) {
+	at := func(month time.Month, day int) time.Time { return time.Date(2026, month, day, 0, 0, 0, 0, time.UTC) }
+	prices := map[time.Time]string{at(1, 5): "40", at(2, 5): "50", at(3, 5): "60", at(6, 1): "80"}
+	price := func(day time.Time) (decimal.Decimal, bool) {
+		p, ok := prices[day]
+		if !ok {
+			return decimal.Zero, false
+		}
+		return decimal.RequireFromString(p), true
+	}
+	// paid are payments on the 5th of January, of February and of March.
+	paid := func(amounts ...string) []model.Payment {
+		var out []model.Payment
+		for i, a := range amounts {
+			out = append(out, model.Payment{Day: at(time.Month(1+i), 5), Amount: decimal.RequireFromString(a)})
+		}
+		return out
+	}
+	// 20 units and 8 more, less 10, at 80; in whatever order they are given.
+	in := paid("800", "400", "-600")
+	for _, payments := range [][]model.Payment{in, {in[2], in[0], in[1]}} {
+		if value, err := model.Mirrored(payments, price, at(6, 1)); err != nil || !value.Equal(decimal.NewFromInt(1440)) {
+			t.Errorf("mirrored %s, %v", value, err)
+		}
+	}
+	// All that was bought is sold again: nothing is left, which is worth nothing.
+	if value, err := model.Mirrored(paid("800", "-1000"), price, at(6, 1)); err != nil || !value.IsZero() {
+		t.Errorf("sold out: %s, %v", value, err)
+	}
+	// What comes to nothing leaves nothing, though the divisions do not come out even: 100 at 30
+	// buys a third more than three, which two sales of 50 take away, and more is bought after.
+	uneven := []model.Payment{
+		{Day: at(1, 5), Amount: decimal.NewFromInt(100)}, {Day: at(1, 5), Amount: decimal.NewFromInt(-50)}, {Day: at(1, 5), Amount: decimal.NewFromInt(-50)},
+		{Day: at(2, 5), Amount: decimal.NewFromInt(500)},
+	}
+	thirds := func(day time.Time) (decimal.Decimal, bool) {
+		if day.Equal(at(1, 5)) {
+			return decimal.NewFromInt(30), true
+		}
+		return price(day)
+	}
+	if value, err := model.Mirrored(uneven, thirds, at(6, 1)); err != nil || !value.Equal(decimal.NewFromInt(800)) {
+		t.Errorf("what cancels out: %s, %v", value, err)
+	}
+	// Of one day, what went in counts before what came out.
+	if _, err := model.Mirrored([]model.Payment{{Day: at(1, 5), Amount: decimal.NewFromInt(-40)}, {Day: at(1, 5), Amount: decimal.NewFromInt(40)}}, price, at(6, 1)); err != nil {
+		t.Errorf("bought and sold on a day: %v", err)
+	}
+	for name, tt := range map[string]struct {
+		payments []model.Payment
+		day      time.Time
+		want     error
+	}{
+		"more is sold than was bought": {paid("800", "-1001"), at(6, 1), model.ErrMirrorShort},
+		// 20 units, less 30, and 40 more: short for a month, though there are 30 at the end.
+		"more is sold than was there, and bought back": {paid("800", "-1500", "2400"), at(6, 1), model.ErrMirrorShort},
+		"no price of the day":                          {paid("800"), at(6, 2), model.ErrMirrorNoPrice},
+		"no price of a day of payment":                 {[]model.Payment{{Day: at(1, 6), Amount: decimal.NewFromInt(1)}}, at(6, 1), model.ErrMirrorNoPrice},
+	} {
+		if value, err := model.Mirrored(tt.payments, price, tt.day); !errors.Is(err, tt.want) {
+			t.Errorf("%s: mirrored %s, %v, want %v", name, value, err, tt.want)
 		}
 	}
 }

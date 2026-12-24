@@ -2,6 +2,7 @@ package model
 
 import (
 	"cmp"
+	"errors"
 	"math"
 	"slices"
 	"time"
@@ -19,6 +20,9 @@ type Payment struct {
 	// record right, and what it found or missed counts at a cost. One that undoes another, as
 	// when a transfer between two accounts was missed and each is put right, takes it away.
 	corrected bool
+	// atCost tells, of such a payment, that it counts at what the rest had cost or at what was
+	// lost before, and not at the price of its day.
+	atCost bool
 }
 
 // Return is what the money that was put into an investment has earned.
@@ -74,6 +78,49 @@ func ReturnOfAll(each [][]Payment, value decimal.Decimal, day time.Time, closed 
 		most = decimal.Max(most, in)
 	}
 	return returnOver(slices.Concat(each...), value, day, closed, true, most)
+}
+
+var (
+	// ErrMirrorNoPrice is returned for mirroring payments of which one is of a day that has no
+	// price, or onto a day that has none.
+	ErrMirrorNoPrice = errors.New("a price that the payments are mirrored at is missing")
+	// ErrMirrorShort is returned for mirroring payments that take out more than was in.
+	ErrMirrorShort = errors.New("more would have been sold than was bought")
+)
+
+// mirrorSlack is how far below nothing the units of a mirror may be by the rounding of its
+// divisions alone, which keep sixteen places.
+var mirrorSlack = decimal.New(1, -9)
+
+// Mirrored is what the payments would be worth on the day had each bought, at the price of its
+// day, as much of something else as it paid, and each that came out sold as much of it as it
+// gave. price is what a unit of that was worth on a day, and tells when it is not known. The
+// payments are taken by their days, and of a day those that went in first.
+//
+// It is ErrMirrorNoPrice when a price is missing. It is ErrMirrorShort when, on any day, more
+// would have been sold than was there, as when what came out had gained more than the other
+// would have: that is no holding that a return can be told of, though more is bought later.
+func Mirrored(payments []Payment, price func(time.Time) (decimal.Decimal, bool), day time.Time) (decimal.Decimal, error) {
+	var units decimal.Decimal
+	for _, p := range sortedByDay(payments) {
+		at, known := price(p.Day)
+		if !known || !at.IsPositive() {
+			return decimal.Zero, ErrMirrorNoPrice
+		}
+		units = units.Add(p.Amount.Div(at))
+		switch {
+		case units.LessThan(mirrorSlack.Neg()):
+			return decimal.Zero, ErrMirrorShort
+		case units.IsNegative():
+			// What a division left over, of payments that come to nothing.
+			units = decimal.Zero
+		}
+	}
+	now, known := price(day)
+	if !known {
+		return decimal.Zero, ErrMirrorNoPrice
+	}
+	return units.Mul(now), nil
 }
 
 // sortedByDay returns the payments by their days, and of one day those that went in first.

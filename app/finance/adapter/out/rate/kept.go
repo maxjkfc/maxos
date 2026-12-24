@@ -43,6 +43,10 @@ func NewKept(source rate.History, store Store, logger *slog.Logger) *Kept {
 
 // Prices asks the source. With an error it may still return prices: those that were kept.
 func (k *Kept) Prices(ctx context.Context, i rate.Instrument, from, to time.Time) ([]rate.Rate, error) {
+	if i.Adjusted {
+		// They are not what a unit was worth, and change with every dividend: nothing of them is kept.
+		return k.source.Prices(ctx, i, from, to)
+	}
 	prices, err := k.source.Prices(ctx, i, from, to)
 	if ctx.Err() != nil {
 		return nil, err // the caller went away, which says nothing of the source
