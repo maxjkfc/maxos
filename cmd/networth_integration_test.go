@@ -85,7 +85,7 @@ func TestNetWorthIsExplainedByWhereItCameFromThroughTheRealUseCases(t *testing.T
 	recorded(w.RecordReward.RecordReward(ctx, usecase.RecordRewardInput{RecordDetails: at(nov), AccountID: w.card, InstrumentID: twd, Amount: dec("20")}))
 	w.expense(nov, &w.home, nil, w.cash, w.food, "99999") // a draft
 
-	out, err := w.GetNetWorth.GetNetWorth(ctx, usecase.GetNetWorthInput{})
+	out, err := w.GetNetWorth.GetNetWorth(ctx, usecase.GetNetWorthInput{Composition: true})
 	if err != nil {
 		t.Fatal(err)
 	}

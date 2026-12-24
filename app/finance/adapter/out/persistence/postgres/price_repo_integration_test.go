@@ -63,7 +63,8 @@ func TestPricesAreKeptByTheCodeOfTheInstrumentAndTheDay(t *testing.T) {
 		t.Errorf("of what nothing was kept of: %q", got)
 	}
 
-	// A connection that may only read keeps nothing and does not fail, and reads what there is.
+	// A connection that may only read reads what there is, and says that it cannot keep: a
+	// program that is not meant to write does not ask it to.
 	cfg := pool.Config().Copy()
 	cfg.ConnConfig.RuntimeParams["default_transaction_read_only"] = "on"
 	reading, err := pgxpool.NewWithConfig(ctx, cfg)
@@ -72,8 +73,8 @@ func TestPricesAreKeptByTheCodeOfTheInstrumentAndTheDay(t *testing.T) {
 	}
 	defer reading.Close()
 	onlyReads := postgres.NewPriceRepo(reading)
-	if err := onlyReads.Keep(ctx, "2330", []rate.Rate{price(7, "1")}); err != nil {
-		t.Errorf("Keep on a connection that only reads: %v", err)
+	if err := onlyReads.Keep(ctx, "2330", []rate.Rate{price(7, "1")}); err == nil {
+		t.Error("Keep on a connection that only reads says nothing")
 	}
 	if got, err := onlyReads.Kept(ctx, "2330", on(6), on(7)); err != nil || len(got) != 1 || !got[0].Value.Equal(decimal.NewFromInt(1010)) {
 		t.Errorf("on a connection that only reads: %v, %v", got, err)

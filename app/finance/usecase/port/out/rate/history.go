@@ -24,14 +24,3 @@ type History interface {
 	// that of now. The error is ErrNoSource for an instrument that no source has.
 	Prices(ctx context.Context, instrument Instrument, from, to time.Time) ([]Rate, error)
 }
-
-// Store keeps the prices that a History gave, by the code of the instrument, so that they can
-// be had again when it no longer gives them.
-type Store interface {
-	// Keep stores the prices, each in place of that of the same day. An instrument that
-	// there is none of by that code keeps nothing.
-	Keep(ctx context.Context, code string, prices []Rate) error
-	// Kept returns what was stored of the days from the first to the last, both included,
-	// oldest first.
-	Kept(ctx context.Context, code string, from, to time.Time) ([]Rate, error)
-}

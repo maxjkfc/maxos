@@ -59,7 +59,6 @@ JOIN unnest($1::date[]) WITH ORDINALITY AS d (on_day, n) ON true
 JOIN unnest($2::text[]) WITH ORDINALITY AS v (price, n) ON v.n = d.n
 WHERE i.code = $3
 ON CONFLICT (instrument_id, on_day) DO UPDATE SET price = EXCLUDED.price, fetched_at = now()
-WHERE fin_price.price IS DISTINCT FROM EXCLUDED.price
 `
 
 type UpsertPricesParams struct {
@@ -69,8 +68,8 @@ type UpsertPricesParams struct {
 }
 
 // The prices of an instrument, by its code, one for each day: the days and the prices are two
-// lists of the same length, the prices as text. One that is kept as it is told again is left
-// alone. An instrument that there is none of by that code keeps nothing.
+// lists of the same length, the prices as text, and no day twice. An instrument that there is
+// none of by that code keeps nothing.
 func (q *Queries) UpsertPrices(ctx context.Context, arg UpsertPricesParams) error {
 	_, err := q.db.Exec(ctx, upsertPrices, arg.Days, arg.Prices, arg.Code)
 	return err

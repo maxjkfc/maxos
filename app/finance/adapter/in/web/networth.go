@@ -75,7 +75,7 @@ func (h *handlers) netWorth(r *http.Request) (webserver.Page, error) {
 	if _, err := queryOf(r); err != nil {
 		return webserver.Page{}, err
 	}
-	worth, err := h.p.GetNetWorth.GetNetWorth(ctx, usecase.GetNetWorthInput{})
+	worth, err := h.p.GetNetWorth.GetNetWorth(ctx, usecase.GetNetWorthInput{Composition: true})
 	if err != nil {
 		return webserver.Page{}, fail(err)
 	}
