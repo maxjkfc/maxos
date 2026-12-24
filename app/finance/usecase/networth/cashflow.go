@@ -260,17 +260,23 @@ func (s *Service) GetCashFlow(ctx context.Context) (usecase.CashFlow, error) {
 	out.Payments = make([]usecase.CashPayment, len(payments))
 	out.Left = out.Cash
 	for i := range payments {
-		for instrument, quantity := range p.owed[payments[i]] {
+		owed := p.owed[payments[i]]
+		covered := len(owed) > 0
+		for instrument, quantity := range owed {
 			holding := cashHolding{payments[i].AccountID, instrument}
-			if used := decimal.Min(credit[holding], quantity); used.IsPositive() {
+			used := decimal.Min(credit[holding], quantity)
+			if used.IsPositive() {
 				payments[i].Credit = payments[i].Credit.Add(p.worth(instrument, used))
 				credit[holding] = credit[holding].Sub(used)
 			}
+			covered = covered && used.Equal(quantity)
 		}
 		pay := &out.Payments[i]
 		*pay = *payments[i]
 		// Each part was rounded by itself, so what pays all of it may differ by the last place.
-		pay.Credit = decimal.Min(pay.Credit, pay.Amount)
+		if covered || pay.Credit.GreaterThan(pay.Amount) {
+			pay.Credit = pay.Amount
+		}
 		pay.Amount = pay.Amount.Sub(pay.Credit)
 		out.Due, out.Left = out.Due.Add(pay.Amount), out.Left.Sub(pay.Amount)
 		pay.Left = out.Left

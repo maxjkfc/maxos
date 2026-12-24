@@ -264,6 +264,18 @@ func TestWhatACardHoldsPaysWhatItIsChargedFirst(t *testing.T) {
 	}
 }
 
+func TestWhatACardHoldsThatPaysAllOfAPaymentLeavesNothingOfIt(t *testing.T) {
+	// Two charges of a yen, at 0.335, are 0.34 each, and the two yen that the card holds 0.67.
+	b := newBook()
+	b.billedOn(5, 20)
+	b.has(card, yen, "2", "0")
+	b.comes("one", card, yen, "1", 12, on(time.November, 15), nil)
+	b.comes("other", card, yen, "1", 12, on(time.November, 16), nil)
+	if got, want := paid(b.cashFlow(t, marketPrices).Payments), "12-20 14 card: 0+0+0+0.68-0.68=0[] left 0"; got != want {
+		t.Errorf("the payment is %s, want %s", got, want)
+	}
+}
+
 func TestWhatACardHoldsOfOneCurrencyDoesNotPayWhatItOwesInAnother(t *testing.T) {
 	// The card owes 3,000 of a statement that closed, and holds 100 dollars, at 30.
 	b := newBook()
