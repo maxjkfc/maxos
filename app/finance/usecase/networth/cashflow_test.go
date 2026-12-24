@@ -1,0 +1,217 @@
+package networth_test
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
+
+	"github.com/maxjkfc/maxos/app/finance/domain/model"
+	"github.com/maxjkfc/maxos/app/finance/usecase/networth"
+	"github.com/maxjkfc/maxos/app/finance/usecase/port/in/usecase"
+	"github.com/maxjkfc/maxos/app/finance/usecase/port/out/repo"
+)
+
+func (l *ledger) StatementFigures(_ context.Context, account uuid.UUID, periods []model.StatementPeriod, _ time.Time) ([][]model.StatementFigures, error) {
+	l.statements = append(l.statements, periods...)
+	return [][]model.StatementFigures{l.figures[account]}, nil
+}
+
+func (l *ledger) InstalmentPlans(context.Context, *uuid.UUID, time.Time) ([]model.InstalmentPlanSummary, error) {
+	return l.summaries, nil
+}
+
+func (l *ledger) GetPlan(_ context.Context, id uuid.UUID) (model.InstalmentPlan, error) {
+	plan, ok := l.plans[id]
+	if !ok {
+		return model.InstalmentPlan{}, model.ErrNotFound
+	}
+	return plan, nil
+}
+
+type chargeList struct {
+	repo.RecurringRepo
+	charges []model.RecurringCharge
+}
+
+func (c chargeList) List(context.Context) ([]model.RecurringCharge, error) { return c.charges, nil }
+
+var cardB, loan = id(16), id(17)
+
+// billedOn gives the card of the book a closing day and a day to be paid by.
+func (b *book) billedOn(closing, due int) {
+	for i, a := range b.accounts.accounts {
+		if a.ID == card {
+			b.accounts.accounts[i].ClosingDay, b.accounts.accounts[i].PaymentDueDay = &closing, &due
+		}
+	}
+}
+
+// comes adds a charge that comes back, and has no amount when it differs every time.
+func (b *book) comes(name string, account, instrument uuid.UUID, amount string, every int, first time.Time, last *time.Time) {
+	c := model.RecurringCharge{Name: name, AccountID: account, InstrumentID: instrument, EveryMonths: every, StartsOn: first, EndsOn: last}
+	if amount != "" {
+		c.Amount = new(decimal.RequireFromString(amount))
+	}
+	b.charges.charges = append(b.charges.charges, c)
+}
+
+// period is the transaction of a period of a plan of the card, with the interest that it has.
+func period(day time.Time, principal, interest string) model.Transaction {
+	p, i := decimal.RequireFromString(principal), decimal.RequireFromString(interest)
+	return model.Transaction{OccurredOn: day, Status: model.StatusConfirmed, Postings: []model.Posting{
+		{Book: model.BookInstalment, AccountID: &card, InstrumentID: model.BaseCurrencyID, Quantity: p},
+		{Book: model.BookAccount, AccountID: &card, InstrumentID: model.BaseCurrencyID, Quantity: p.Add(i).Neg()},
+	}}
+}
+
+func (b *book) cashFlow(t *testing.T, prices priceList) usecase.CashFlow {
+	t.Helper()
+	out, err := networth.New(&b.ledger, b.accounts, b.instruments, nil, b.goal, b.charges, prices, clockAt(today)).GetCashFlow(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func paid(payments []usecase.CashPayment) string {
+	var lines []string
+	for _, p := range payments {
+		day := "no day"
+		if p.DueOn != nil {
+			day = p.DueOn.Format("01-02")
+		}
+		if p.Late {
+			day += " late"
+		}
+		who := fmt.Sprint(p.AccountID[15])
+		if p.Card {
+			who += " card"
+		}
+		if p.Charge != "" {
+			who += " " + p.Charge
+		}
+		lines = append(lines, fmt.Sprintf("%s %s: %s+%s+%s+%s=%s%v left %s", day, who, p.Billed, p.Open, p.Instalments, p.Charges, p.Amount, p.Unknown, p.Left))
+	}
+	return strings.Join(lines, "\n")
+}
+
+func months(out usecase.CashFlow) string {
+	var lines []string
+	for _, m := range out.Months {
+		at := "-"
+		if m.AtHand != nil {
+			at = m.AtHand.String()
+		}
+		lines = append(lines, fmt.Sprintf("%s: %s+%s=%s left %s at hand %s", m.Month.Format("2006-01"), m.Cards, m.Other, m.Due, m.Left, at))
+	}
+	return strings.Join(lines, "\n")
+}
+
+func TestWhatIsToBePaidIsOfTheDaysThatItLeavesTheAccounts(t *testing.T) {
+	// The ledger of livedBook: 100,000 and 1,000 dollars at 30 in the banks; the card owes 20,000
+	// and has 5,000 still to be charged; four months earned 37,750 and cost 31,250 on average.
+	b := livedBook()
+	b.accounts.accounts = append(b.accounts.accounts, model.Account{ID: cardB, Kind: model.AccountKindCard}, model.Account{ID: loan, Kind: model.AccountKindLoan})
+	b.has(cardB, model.BaseCurrencyID, "-2000", "0") // a card without days: all of it is to be paid, on no day
+	b.has(cardB, dollar, "-10", "0")
+	b.has(loan, model.BaseCurrencyID, "-500000", "0") // which nothing is paid for here
+	// The card closes on the 5th and is paid by the 20th. It owed 18,000 when the statement that
+	// is open began, of which 2,000 were paid since, and 4,000 were charged on it.
+	b.billedOn(5, 20)
+	b.ledger.figures = map[uuid.UUID][]model.StatementFigures{card: {
+		model.NewStatementFigures(model.BaseCurrencyID, decimal.NewFromInt(-18000), decimal.NewFromInt(4000), decimal.NewFromInt(2000)),
+	}}
+	b.ledger.summaries = []model.InstalmentPlanSummary{
+		{PlanID: id(31), AccountID: card, InstrumentID: model.BaseCurrencyID, Principal: decimal.NewFromInt(7500), Charged: decimal.NewFromInt(2500)},
+		{PlanID: id(32), AccountID: card, InstrumentID: model.BaseCurrencyID, Principal: decimal.NewFromInt(900), Charged: decimal.NewFromInt(900)}, // finished, and not read
+	}
+	b.ledger.plans = map[uuid.UUID]model.InstalmentPlan{id(31): {Periods: []model.Transaction{
+		period(on(time.October, 10), "2500", "50"), // charged already
+		period(on(time.December, 1), "2500", "50"), // on the statement that is open
+		period(time.Date(2027, time.January, 10, 0, 0, 0, 0, time.UTC), "2500", "0"),
+	}}}
+	october := on(time.October, 31)
+	b.comes("Netflix", card, model.BaseCurrencyID, "390", 1, on(time.January, 15), nil) // tomorrow is on the statement that is open
+	b.comes("rent", bankA, model.BaseCurrencyID, "15000", 1, on(time.June, 1), nil)
+	b.comes("power", bankA, model.BaseCurrencyID, "", 2, on(time.October, 20), nil)   // which differs every time
+	b.comes("VPN", bankB, euro, "10", 1, on(time.November, 20), nil)                  // in a currency without a rate
+	b.comes("loan", loan, model.BaseCurrencyID, "10000", 1, on(time.January, 1), nil) // which makes the loan larger and pays nothing
+	b.comes("old", bankA, model.BaseCurrencyID, "99", 1, on(time.January, 1), &october)
+
+	out := b.cashFlow(t, marketPrices)
+	if got, want := paid(out.Payments), strings.Join([]string{
+		"no day 16 card: 2300+0+0+0=2300[] left 127700",
+		"11-20 14 card: 16000+0+0+0=16000[] left 111700",
+		"12-01 11 rent: 0+0+0+15000=15000[] left 96700",
+		"12-20 11 power: 0+0+0+0=0[power] left 96700",
+		"12-20 14 card: 0+4000+2550+390=6940[] left 89760",
+		"01-01 11 rent: 0+0+0+15000=15000[] left 74760",
+		"01-20 14 card: 0+0+0+390=390[] left 74370",
+		"02-01 11 rent: 0+0+0+15000=15000[] left 59370",
+		"02-20 11 power: 0+0+0+0=0[power] left 59370",
+		"02-20 14 card: 0+0+2500+390=2890[] left 56480",
+		"03-01 11 rent: 0+0+0+15000=15000[] left 41480",
+		"03-20 14 card: 0+0+0+390=390[] left 41090",
+		"04-01 11 rent: 0+0+0+15000=15000[] left 26090",
+		"04-20 11 power: 0+0+0+0=0[power] left 26090",
+		"04-20 14 card: 0+0+0+390=390[] left 25700",
+	}, "\n"); got != want {
+		t.Errorf("the payments are\n%s\nwant\n%s", got, want)
+	}
+	if got, want := fmt.Sprint(out.Cash, out.Due, out.Left, out.Without), "130000 104300 25700 [EUR]"; got != want {
+		t.Errorf("in all %s, want %s", got, want)
+	}
+	// What has no day is to be paid now; what would be at hand goes on from the 102,700 of today.
+	if got, want := months(out), strings.Join([]string{
+		"2026-11: 18300+0=18300 left 111700 at hand -",
+		"2026-12: 6940+15000=21940 left 89760 at hand 109200",
+		"2027-01: 390+15000=15390 left 74370 at hand 115700",
+		"2027-02: 2890+15000=17890 left 56480 at hand 122200",
+		"2027-03: 390+15000=15390 left 41090 at hand 128700",
+		"2027-04: 390+15000=15390 left 25700 at hand 135200",
+	}, "\n"); got != want {
+		t.Errorf("the months are\n%s\nwant\n%s", got, want)
+	}
+	if a := out.Average; a == nil || fmt.Sprint(a.Months, a.Earned, a.Expense, a.Saved, a.AtHand) != "4 37750 31250 6500 102700" {
+		t.Errorf("the average is %+v", a)
+	}
+	// Only the statement that is open is asked for, of the card that has days.
+	if got, want := fmt.Sprintln(len(b.ledger.statements), b.ledger.statements[0].From.Format("01-02"), b.ledger.statements[0].ClosingOn.Format("01-02")), "1 11-06 12-05\n"; got != want {
+		t.Errorf("asked for %s, want %s", got, want)
+	}
+}
+
+func TestAStatementThatIsPastItsDayIsToBePaidNow(t *testing.T) {
+	// Closed on the 5th and to be paid by the 10th, which was four days ago; nothing since.
+	b := newBook()
+	b.billedOn(5, 10)
+	b.has(bankA, model.BaseCurrencyID, "500", "0")
+	b.has(card, model.BaseCurrencyID, "-700", "0")
+	b.ledger.figures = map[uuid.UUID][]model.StatementFigures{card: {
+		model.NewStatementFigures(model.BaseCurrencyID, decimal.NewFromInt(-700), decimal.Zero, decimal.Zero),
+	}}
+	out := b.cashFlow(t, marketPrices)
+	if got, want := paid(out.Payments), "11-10 late 14 card: 700+0+0+0=700[] left -200"; got != want {
+		t.Errorf("the payments are %s, want %s", got, want)
+	}
+	if m := out.Months[0]; !m.Cards.Equal(decimal.NewFromInt(700)) || !m.Left.Equal(decimal.NewFromInt(-200)) || out.Average != nil {
+		t.Errorf("the month of today is %+v, and the average %+v", m, out.Average)
+	}
+}
+
+func TestWhatComesBackIsToBePaidBeforeAnythingIsConfirmed(t *testing.T) {
+	b := newBook()
+	b.comes("rent", bankA, model.BaseCurrencyID, "15000", 3, on(time.December, 1), nil)
+	out := b.cashFlow(t, marketPrices)
+	if got, want := paid(out.Payments), "12-01 11 rent: 0+0+0+15000=15000[] left -15000\n03-01 11 rent: 0+0+0+15000=15000[] left -30000"; got != want {
+		t.Errorf("the payments are\n%s\nwant\n%s", got, want)
+	}
+	if len(out.Months) != usecase.CashFlowMonths || !out.Cash.IsZero() || out.Average != nil {
+		t.Errorf("%d months, %s in the accounts, the average %+v", len(out.Months), out.Cash, out.Average)
+	}
+}

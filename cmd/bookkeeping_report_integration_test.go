@@ -370,3 +370,75 @@ func TestWhatIsPaidInCryptoIsWorthItsPrice(t *testing.T) {
 	}), "worth less than the ledger can hold", "leave it out")
 	b.refused("record_reward", asked(map[string]any{"date": "2026-10-20", "account": "海妖", "currency": "BTC", "amount": "0.0001"}), "no exchange rate of BTC for 2026-10-20", "amount_twd")
 }
+
+func TestTheCashFlowSaysWhatIsToBePaidAndWhen(t *testing.T) {
+	b := newBooksOfAllKinds(t) // the 14th of November
+	ctx := context.Background()
+	// The card closes on the 5th and is paid by the 20th.
+	made(b.ledger.SetAccountStatementDays.SetAccountStatementDays(ctx, usecase.SetAccountStatementDaysInput{ID: b.cash.ID, ClosingDay: new(5), PaymentDueDay: new(20)}))
+	confirmed := func(tool string, args map[string]any) {
+		t.Helper()
+		var got recorded
+		b.ok(tool, asked(args), &got)
+		b.confirm(got.Draft.ID)
+	}
+	confirmed("record_income", map[string]any{"date": "2026-10-01", "account": "國泰銀行", "currency": "TWD", "lines": []map[string]any{{"category": "薪水", "amount": "50000"}}})
+	b.spend("3000", map[string]any{"date": "2026-10-20"}) // on the statement that closed on the 5th of November
+	// 1,000 of it is paid since, and 1,200 is charged on the statement that is open.
+	confirmed("record_transfer", map[string]any{"date": "2026-11-08", "from_account": "國泰銀行", "to_account": "國泰Cube 信用卡", "currency": "TWD", "amount": "1000"})
+	b.spend("1200", map[string]any{"date": "2026-11-10"})
+	b.ok("record_expense", expense(map[string]any{"date": "2026-11-11"}), &struct{}{}) // a draft, which is not owed yet
+	b.charge("Apple One", "2026-11-20", nil)                                           // of the card, on the statement that is open
+	b.charge("房租", "2026-12-01", map[string]any{"account": "國泰銀行", "amount": "15000"})
+
+	type payment struct {
+		Account string
+		Charge  string `json:"recurring_charge"`
+		DueOn   string `json:"due_on"`
+		Amount  string `json:"amount_twd"`
+		Billed  string `json:"billed_twd"`
+		Open    string `json:"open_statement_twd"`
+		Charges string `json:"recurring_charges_twd"`
+		Left    string `json:"left_twd"`
+	}
+	var flow struct {
+		Cash     string `json:"in_accounts_twd"`
+		Due      string `json:"to_pay_twd"`
+		Left     string `json:"left_twd"`
+		Payments []payment
+		Months   []struct {
+			Month  string
+			Cards  string `json:"cards_twd"`
+			Other  string `json:"other_twd"`
+			Left   string `json:"left_twd"`
+			AtHand string `json:"at_hand_by_average_twd"`
+		}
+		Average *struct {
+			Months int
+			Saved  string `json:"saved_per_month_twd"`
+			AtHand string `json:"at_hand_twd"`
+		}
+	}
+	b.ok("get_cash_flow", map[string]any{}, &flow)
+	if got, want := fmt.Sprintln(flow.Cash, flow.Due, flow.Left, len(flow.Payments), len(flow.Months)), "49000 80150 -31150 11 6\n"; got != want {
+		t.Fatalf("in all %swant %s%+v", got, want, flow)
+	}
+	// What is still owed of the statement that closed, then the rent, then the statement that is open with the charge that falls on it.
+	for i, want := range []payment{
+		{Account: "國泰Cube 信用卡", DueOn: "2026-11-20", Amount: "2000", Billed: "2000", Left: "47000"},
+		{Account: "國泰銀行", Charge: "房租", DueOn: "2026-12-01", Amount: "15000", Charges: "15000", Left: "32000"},
+		{Account: "國泰Cube 信用卡", DueOn: "2026-12-20", Amount: "1590", Open: "1200", Charges: "390", Left: "30410"},
+	} {
+		if flow.Payments[i] != want {
+			t.Errorf("payment %d is %+v, want %+v", i, flow.Payments[i], want)
+		}
+	}
+	// October earned 50,000 and cost 3,000; 49,000 less the 3,200 that the card owes are at hand.
+	december := flow.Months[1]
+	if got, want := fmt.Sprintln(december.Month, december.Cards, december.Other, december.Left, december.AtHand, flow.Months[0].AtHand == ""), "2026-12 1590 15000 30410 92800 true\n"; got != want {
+		t.Errorf("December: %swant %s", got, want)
+	}
+	if a := flow.Average; a == nil || a.Months != 1 || a.Saved != "47000" || a.AtHand != "45800" {
+		t.Errorf("the average is %+v", a)
+	}
+}

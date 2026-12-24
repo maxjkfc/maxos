@@ -436,7 +436,7 @@ func TestTheToolsSayWhichOnesChangeWhatCounts(t *testing.T) {
 	if got, want := strings.Join(destructive, " "), "confirm_drafts discard_draft set_active_project set_area_budget set_average_cost set_net_worth_goal set_posting_dates set_project_budget set_recurring_charge stop_recurring_charge void_transaction"; got != want {
 		t.Errorf("destructive: %s, want %s", got, want)
 	}
-	if got, want := strings.Join(readOnly, " "), "bookkeeping_context compare_statement find_transactions get_balances get_budgets get_dealings get_investments get_monthly_review get_net_worth get_recurring_charges inbox_recent list_drafts"; got != want {
+	if got, want := strings.Join(readOnly, " "), "bookkeeping_context compare_statement find_transactions get_balances get_budgets get_cash_flow get_dealings get_investments get_monthly_review get_net_worth get_recurring_charges inbox_recent list_drafts"; got != want {
 		t.Errorf("read only: %s, want %s", got, want)
 	}
 }

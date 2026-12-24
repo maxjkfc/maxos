@@ -41,7 +41,7 @@ func goalOf(g *usecase.NetWorthGoal) string {
 func TestTheGoalIsMeasuredByTheNetWorthAndWhatWasSaved(t *testing.T) {
 	ctx := context.Background()
 	b := livedBook() // 100,000 less 25,000 of the card, 1,000 dollars at 30, 7 shares at 100, and 9,999 owed by a party
-	service := networth.New(&b.ledger, b.accounts, b.instruments, nil, b.goal, marketPrices, clockAt(today))
+	service := networth.New(&b.ledger, b.accounts, b.instruments, nil, b.goal, b.charges, marketPrices, clockAt(today))
 	amount := func(s string) *decimal.Decimal { return new(decimal.RequireFromString(s)) }
 
 	// No goal: nothing of one, asked for or not.
@@ -97,7 +97,7 @@ func TestTheGoalIsMeasuredByTheNetWorthAndWhatWasSaved(t *testing.T) {
 		t.Errorf("reached: %s, %v", goalOf(out.Goal), err)
 	}
 	// Without the price of the stock, the net worth is without it, and that is said.
-	without, err := networth.New(&b.ledger, b.accounts, b.instruments, nil, b.goal, priceList{"USD": "30"}, clockAt(today)).SetGoal(ctx, usecase.SetGoalInput{Amount: amount("200000")})
+	without, err := networth.New(&b.ledger, b.accounts, b.instruments, nil, b.goal, b.charges, priceList{"USD": "30"}, clockAt(today)).SetGoal(ctx, usecase.SetGoalInput{Amount: amount("200000")})
 	if err != nil || fmt.Sprint(without.Without) != "[2330]" || !without.Total.Equal(decimal.RequireFromString("114999")) {
 		t.Errorf("without a price: %+v, %v", without, err)
 	}
@@ -112,7 +112,7 @@ func TestTheGoalIsMeasuredByTheNetWorthAndWhatWasSaved(t *testing.T) {
 	// to the cent of the base currency.
 	empty := newBook()
 	march := time.Date(2027, time.February, 28, 0, 0, 0, 0, time.UTC) // December, January and February
-	out, err = networth.New(&empty.ledger, empty.accounts, empty.instruments, nil, empty.goal, marketPrices, clockAt(today)).SetGoal(ctx, usecase.SetGoalInput{Amount: amount("5000"), ReachBy: &march})
+	out, err = networth.New(&empty.ledger, empty.accounts, empty.instruments, nil, empty.goal, empty.charges, marketPrices, clockAt(today)).SetGoal(ctx, usecase.SetGoalInput{Amount: amount("5000"), ReachBy: &march})
 	if err != nil || goalOf(out.Goal) != "5000: 5000 left, 0%, - a month, - to go, in -; 3 left, 1666.67 needed" || empty.goal.set == nil {
 		t.Errorf("of an empty ledger: %s, %v", goalOf(out.Goal), err)
 	}

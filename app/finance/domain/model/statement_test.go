@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
 
 	"github.com/maxjkfc/maxos/app/finance/domain/model"
 )
@@ -271,6 +272,30 @@ func TestStatementFiguresCloseAtThePreviousLessTheChargesPlusTheCredits(t *testi
 			}
 			if !got.Closing.Equal(dec(tt.wantClosing)) {
 				t.Errorf("closing = %s, want %s: the previous less the charges plus the credits", got.Closing, tt.wantClosing)
+			}
+		})
+	}
+}
+
+func TestWhatACardOwesIsWhatWasBilledBeforeAndWhatTheStatementCharged(t *testing.T) {
+	tests := []struct {
+		name                       string
+		previous, charges, credits int64
+		billed, since              int64
+	}{
+		{"a payment pays off what was owed before first", -8000, 3000, 2000, 6000, 3000},
+		{"nothing paid and nothing charged", -8000, 0, 0, 8000, 0},
+		{"more was paid than was owed before, and the rest pays what was charged since", -8000, 3000, 9000, 0, 2000},
+		{"the card held something when the statement began", 500, 3000, 0, 0, 2500},
+		{"all is paid", -8000, 3000, 11000, 0, 0},
+		{"the card holds more than it was charged", -8000, 3000, 12000, 0, 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := model.NewStatementFigures(uuid.Nil, decimal.NewFromInt(tt.previous), decimal.NewFromInt(tt.charges), decimal.NewFromInt(tt.credits))
+			billed, since := f.Unpaid()
+			if !billed.Equal(decimal.NewFromInt(tt.billed)) || !since.Equal(decimal.NewFromInt(tt.since)) {
+				t.Errorf("billed %s and since %s, want %d and %d", billed, since, tt.billed, tt.since)
 			}
 		})
 	}

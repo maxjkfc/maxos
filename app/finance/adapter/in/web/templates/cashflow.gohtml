@@ -1,0 +1,51 @@
+{{define "content"}}{{with .Data}}
+<section class="card hero" aria-labelledby="hero-title">
+<h2 class="card-title" id="hero-title">接下來 {{.Months}} 個月已知要付的</h2>
+<p class="hero-figure">{{template "amount" .Due}}</p>
+<p class="hero-sub muted"><span class="nowrap">帳戶裡的錢 {{template "amount" .Cash}}</span>　<span class="nowrap">付完還剩 {{template "amount" .Left}}</span></p>
+{{with .Short}}<p class="hero-sub">照日期付下去，付到 {{.}} 時帳戶裡的錢就不夠了。這裡沒有算之後的收入。</p>
+{{end}}{{with .Without}}<p class="hero-sub">查不到 {{template "missing" .}} 的匯率，用它持有、欠的與要扣的都沒有算進來。</p>
+{{end}}<p class="hero-note muted small">到今天（{{.Day}}）為止已確認的交易算出來的：信用卡欠的、未到期分期，和今天以後到期的固定扣款，以今天的匯率換算成 TWD。帳戶裡的錢是信用卡與貸款以外各帳戶裡的幣別，股票、基金與加密貨幣要賣才有，不算。還沒發生的消費不在這裡，收入也沒有算，所以這是已知要付的，不是會花多少。到期還沒記的固定扣款不在這裡，見<a href="/app/recurring">固定扣款</a>。</p>
+</section>
+
+<h2>每個月</h2>
+<div class="table-wrap">
+<table class="stack" role="table">
+<caption class="sr-only">每個月已知要付的</caption>
+<thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">月份</th><th scope="col" role="columnheader" class="num">卡費</th><th scope="col" role="columnheader" class="num">其他帳戶扣的</th><th scope="col" role="columnheader" class="num">合計</th><th scope="col" role="columnheader" class="num">付完帳戶裡還剩</th><th scope="col" role="columnheader" class="num">照平均，月底手邊的錢</th></tr></thead>
+<tbody role="rowgroup">
+{{range .Rows}}<tr role="row"{{if .Current}} class="current"{{end}}>
+<th scope="row" role="rowheader">{{.Month}}{{if .Current}}<span class="line muted small">今天以後，和已經過期的</span>{{end}}</th>
+<td role="cell" data-label="卡費" class="num">{{.Cards.Text}}</td>
+<td role="cell" data-label="其他帳戶扣的" class="num">{{.Other.Text}}</td>
+<td role="cell" data-label="合計" class="num">{{.Due.Text}}</td>
+<td role="cell" data-label="付完帳戶裡還剩" class="num">{{template "amount" .Left}}</td>
+<td role="cell" data-label="照平均，月底手邊的錢" class="num">{{with .AtHand}}{{template "amount" .}}{{else}}—{{end}}</td>
+</tr>
+{{end}}</tbody>
+</table>
+</div>
+<p class="muted small">卡費算在繳款日那個月，不是消費的那個月。已經過了繳款日、帳本裡還沒有繳款的，和沒有設定繳款日的卡，都算在這個月。「付完帳戶裡還剩」是帳戶裡的錢一路減掉要付的，沒有加上之後的收入。</p>
+{{with .Average}}<p class="muted small">「照平均」是另一種算法：最近 {{.Months}} 個過完而且有收支的月份，平均每個月收入與回饋 {{.Earned.Text}}、支出 {{.Expense.Text}}，存下 {{.Saved.Text}}。從今天手邊的錢 {{.AtHand.Text}} 算起，之後每過一個月加上這個數；這個月剩下的日子不算。手邊的錢已經減掉信用卡欠的與未到期分期，所以繳卡費不會讓它變少。之後投資的漲跌與匯率的變動都沒有算。</p>
+{{else}}<p class="muted small">還沒有過完而且有收支的月份，或查不到持有幣別的匯率，所以沒有「照平均」的數字。</p>
+{{end}}
+
+<h2>要付的</h2>
+{{if .Payments}}<div class="table-wrap">
+<table class="stack" role="table">
+<caption class="sr-only">要付的每一筆</caption>
+<thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">哪一天</th><th scope="col" role="columnheader">付什麼</th><th scope="col" role="columnheader" class="num">金額</th><th scope="col" role="columnheader" class="num">付完還剩</th></tr></thead>
+<tbody role="rowgroup">
+{{range .Payments}}<tr role="row">
+<th scope="row" role="rowheader">{{with .When}}{{.}}{{else}}沒有設定繳款日{{end}}{{if .Late}}<span class="line muted small">已經過了</span>{{end}}</th>
+<td role="cell" data-label="付什麼"><span>{{.Who}}{{with .From}}<span class="line muted small">從 {{.}} 扣</span>{{end}}{{range .Parts}}<span class="line muted small">{{.Label}}　{{.Amount.Text}}</span>{{end}}{{with .Unknown}}<span class="line muted small">金額每次不同、沒有算進來的：{{template "missing" .}}</span>{{end}}</span></td>
+<td role="cell" data-label="金額" class="num">{{template "amount" .Amount}}</td>
+<td role="cell" data-label="付完還剩" class="num">{{template "amount" .Left}}</td>
+</tr>
+{{end}}</tbody>
+</table>
+</div>
+<p class="muted small">一張卡在一個繳款日付一次：已結帳還沒繳的，是上一期結帳時欠的減掉之後的繳款與退款；還沒結帳的會隨著消費變多。分期與固定扣款算在它們入帳的那一期。沒有設定結帳日與繳款日的卡，現在欠的整筆列在最前面。</p>
+{{else}}<p class="empty">沒有已知要付的。</p>
+{{end}}
+{{end}}{{end}}

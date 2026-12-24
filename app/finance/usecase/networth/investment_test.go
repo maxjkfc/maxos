@@ -92,7 +92,7 @@ func (p *portfolio) cost(day string, instrument uuid.UUID, unit string) {
 
 func (p *portfolio) read(t *testing.T) usecase.GetInvestmentsOutput {
 	t.Helper()
-	out, err := networth.New(&p.investments, nil, newBook().instruments, p.costs, nil, marketPrices, clockAt(today)).GetInvestments(context.Background())
+	out, err := networth.New(&p.investments, nil, newBook().instruments, p.costs, nil, nil, marketPrices, clockAt(today)).GetInvestments(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}

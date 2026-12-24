@@ -1328,6 +1328,51 @@ func TestTheReviewOfAMonth(t *testing.T) {
 	}
 }
 
+func TestTheCashFlow(t *testing.T) {
+	f := newFake()
+	s := f.site(t)
+	f.cashFlow = usecase.CashFlow{Day: date(2026, time.November, 21), Months: []usecase.CashMonth{{Month: date(2026, time.November, 1)}}}
+	page := s.page("/app/cashflow")
+	wantIn(t, page, "接下來 1 個月已知要付的", "沒有已知要付的", "所以沒有「照平均」的數字")
+	wantNotIn(t, page, "就不夠了", "查不到 ")
+
+	late, due, rent := date(2026, time.November, 10), date(2026, time.December, 20), date(2026, time.December, 1)
+	f.cashFlow = usecase.CashFlow{
+		Day: date(2026, time.November, 21), Cash: dec("20000"), Due: dec("23640"), Left: dec("-3640"), Without: []string{"EUR"},
+		Payments: []usecase.CashPayment{
+			{Account: "玉山信用卡", Card: true, Billed: dec("2300"), Amount: dec("2300"), Left: dec("17700")},
+			{Account: "永豐大戶信用卡", Card: true, DueOn: &late, Late: true, Billed: dec("700"), Amount: dec("700"), Left: dec("17000")},
+			{Account: "國泰銀行", Charge: "房租", DueOn: &rent, Charges: dec("15000"), Amount: dec("15000"), Left: dec("2000")},
+			{Account: "國泰銀行", Charge: "電費", DueOn: &due, Unknown: []string{"電費"}, Left: dec("2000")},
+			{
+				Account: "國泰Cube 信用卡", Card: true, DueOn: &due, Open: dec("3000"), Instalments: dec("2250"), Charges: dec("390"), Amount: dec("5640"),
+				Unknown: []string{"水費"}, Left: dec("-3640"),
+			},
+		},
+		Months: []usecase.CashMonth{
+			{Month: date(2026, time.November, 1), Cards: dec("3000"), Due: dec("3000"), Left: dec("17000")},
+			{Month: date(2026, time.December, 1), Cards: dec("5640"), Other: dec("15000"), Due: dec("20640"), Left: dec("-3640"), AtHand: new(dec("109200"))},
+		},
+		Average: &usecase.CashAverage{Months: 4, Earned: dec("37750"), Expense: dec("31250"), Saved: dec("6500"), AtHand: dec("102700")},
+	}
+	page = s.page("/app/cashflow")
+	hero := between(page, `id="hero-title"`, "</section>")
+	wantIn(t, hero, "接下來 2 個月已知要付的", amount("23,640.00", "TWD"), "帳戶裡的錢", amount("20,000.00", "TWD"), amount("−3,640.00", "TWD"),
+		"付到 2026-12-20 的國泰Cube 信用卡 時帳戶裡的錢就不夠了", "查不到 EUR 的匯率")
+	rows := strings.Split(between(page, "每個月已知要付的", "</table>"), `<tr role="row"`)
+	wantIn(t, rows[2], "2026-11", "今天以後，和已經過期的", "3,000.00", "17,000.00", "—")
+	wantIn(t, rows[3], "2026-12", "5,640.00", "15,000.00", "20,640.00", "−3,640.00", "109,200.00")
+	wantIn(t, page, "最近 4 個過完而且有收支的月份", "收入與回饋 37,750.00", "支出 31,250.00", "存下 &#43;6,500.00", "手邊的錢 102,700.00")
+	paid := strings.Split(between(page, "要付的每一筆", "</table>"), `<tr role="row">`)
+	wantIn(t, paid[2], "沒有設定繳款日", "玉山信用卡", "現在欠的　2,300.00", "17,700.00")
+	wantIn(t, paid[3], "2026-11-10", "已經過了", "永豐大戶信用卡", "已結帳還沒繳的　700.00")
+	wantIn(t, paid[4], "2026-12-01", "房租", "從 國泰銀行 扣", "15,000.00")
+	wantNotIn(t, paid[4], "固定扣款　")
+	wantIn(t, paid[5], "電費", "金額每次不同、沒有算進來的：電費", amount("0.00", "TWD"))
+	wantIn(t, paid[6], "國泰Cube 信用卡", "還沒結帳，到今天為止　3,000.00", "分期　2,250.00", "固定扣款　390.00", "沒有算進來的：水費", amount("−3,640.00", "TWD"))
+	wantNotIn(t, paid[6], "從 ")
+}
+
 func TestTheRecurringCharges(t *testing.T) {
 	f := newFake()
 	s := f.site(t)
