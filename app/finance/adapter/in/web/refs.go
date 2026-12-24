@@ -156,6 +156,14 @@ func (r *refs) categoryName(id uuid.UUID) string {
 	return id.String()
 }
 
+// categoryPath is the name of a category after that of the one it is under.
+func (r *refs) categoryPath(id uuid.UUID) string {
+	if c, ok := r.categories[id]; ok && c.ParentID != nil {
+		return r.categoryName(*c.ParentID) + " › " + c.Name
+	}
+	return r.categoryName(id)
+}
+
 // amountView is an amount as a page writes it.
 type amountView struct {
 	// Text is the number, with the places of the instrument, the commas between its

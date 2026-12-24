@@ -914,6 +914,8 @@ func TestListFiltersAndPagesNewestFirst(t *testing.T) {
 		{"one day", repo.TransactionFilter{From: date(12), To: date(12)}, ids(t3, t2)},
 		{"a project", repo.TransactionFilter{ProjectID: &project1}, ids(t2, t1)},
 		{"an area", repo.TransactionFilter{AreaID: &area1}, ids(t3, t1)},
+		{"a category that is all of them but the transfer and the income", repo.TransactionFilter{CategoryID: &e.food.ID}, ids(t3, t2, t1)},
+		{"a category of income", repo.TransactionFilter{CategoryID: &e.salary.ID}, ids(t5)},
 		{"a project and an area", repo.TransactionFilter{ProjectID: &project1, AreaID: &area1}, ids(t1)},
 		{"an account that is in some of them", repo.TransactionFilter{AccountID: &e.bank.ID}, ids(t5, t4)},
 		{"an account that is in all but one", repo.TransactionFilter{AccountID: &e.cash.ID}, ids(t4, t3, t2, t1)},

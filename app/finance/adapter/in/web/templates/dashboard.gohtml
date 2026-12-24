@@ -1,0 +1,43 @@
+{{define "since"}}<p class="stat-sub muted small">之前 {{template "amount" .Before}}，相差 {{template "amount" .Since}}</p>{{end}}
+
+{{define "content"}}{{with .Data}}
+{{template "periodnav" .Nav}}
+{{if .Begun}}
+<section class="cards" aria-label="{{.Nav.Title}} 的合計">
+<div class="card"><h2 class="card-title">支出</h2><p class="stat-figure">{{template "amount" .Expense.Amount}}</p>{{template "since" .Expense}}</div>
+<div class="card"><h2 class="card-title">收入</h2><p class="stat-figure">{{template "amount" .Income.Amount}}</p>{{template "since" .Income}}</div>
+<div class="card"><h2 class="card-title">回饋</h2><p class="stat-figure">{{template "amount" .Rewards.Amount}}</p>{{template "since" .Rewards}}</div>
+<div class="card"><h2 class="card-title">存下來的錢</h2><p class="stat-figure">{{template "amount" .Saved.Amount}}</p>{{template "since" .Saved}}</div>
+</section>
+<p class="muted small">統計已確認的交易，以本位幣金額計，算到今天為止。存下來的錢是收入加回饋，減去支出。「之前」是 {{.Before}}{{if .Partial}}，這段時間還沒過完，所以只比到同樣的進度{{end}}。</p>
+
+<div class="charts">
+{{if gt (len .Steps) 1}}<section class="card" aria-labelledby="steps-title">
+<h2 class="card-title" id="steps-title">{{.StepLabel}}的支出</h2>
+{{if .Chart}}<div class="chart-pair">{{.Chart}}{{.ChartNarrow}}</div>{{else}}<p class="stat-empty">沒有已確認的支出。</p>{{end}}
+<details class="card-details"><summary>{{.StepLabel}}的數字</summary>
+<div class="table-scroll"><table>
+<caption class="sr-only">{{.StepLabel}}的收入、支出與存下來的錢</caption>
+<thead><tr><th scope="col">期間</th><th scope="col" class="num">收入</th><th scope="col" class="num">支出</th><th scope="col" class="num">存下來</th></tr></thead>
+<tbody>{{range .Steps}}<tr{{if .Current}} class="current" aria-current="true"{{end}}><th scope="row"><a href="{{.Href}}">{{.Label}}</a></th><td class="num">{{.Income.Text}}</td><td class="num">{{.Expense.Text}}</td><td class="num">{{.Saved.Text}}</td></tr>
+{{end}}</tbody></table></div></details>
+</section>{{end}}
+<section class="card" aria-labelledby="categories-title">
+<h2 class="card-title" id="categories-title">支出的類別</h2>
+{{if .Categories}}{{.Bars}}
+<details class="card-details"><summary>全部類別和之前比較</summary>
+<div class="table-scroll"><table>
+<caption class="sr-only">各類別的支出、占比和之前的相差</caption>
+<thead><tr><th scope="col">類別</th><th scope="col" class="num">金額</th><th scope="col" class="num">占比</th><th scope="col" class="num">相差</th></tr></thead>
+<tbody>{{range .Categories}}<tr><th scope="row"><a href="{{.Href}}">{{.Name}}</a></th><td class="num">{{.Amount.Text}}</td><td class="num">{{.Share}}</td><td class="num">{{.Since.Text}}</td></tr>
+{{end}}</tbody></table></div></details>
+{{else}}<p class="stat-empty">沒有已確認的支出。</p>{{end}}
+</section>
+</div>
+{{else}}<p class="empty">{{.Nav.Title}} 還沒開始。</p>{{end}}
+
+<div class="card-head"><h2>交易</h2><a class="card-link" href="{{.List}}">{{if .HasMore}}查看全部交易{{else}}在交易頁查看{{end}}</a></div>
+{{if .Rows}}{{template "tx-table" .}}
+{{if .HasMore}}<p class="muted small">只列最近的 {{len .Rows}} 筆。</p>{{end}}
+{{else}}<p class="empty">{{if .UnderWay}}到今天為止沒有交易。{{else}}{{.Nav.Title}} 沒有交易。{{end}}</p>{{end}}
+{{end}}{{end}}

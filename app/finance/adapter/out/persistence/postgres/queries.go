@@ -62,6 +62,12 @@ func listIDsSQL(f repo.TransactionFilter) (string, []any) {
 		conditions = append(conditions,
 			"EXISTS (SELECT 1 FROM fin_posting p WHERE p.transaction_id = t.id AND p.party_id = "+arg(*f.PartyID)+")")
 	}
+	if f.CategoryID != nil {
+		id := arg(*f.CategoryID)
+		conditions = append(conditions,
+			"EXISTS (SELECT 1 FROM fin_posting p JOIN fin_category c ON c.id = p.category_id"+
+				" WHERE p.transaction_id = t.id AND (c.id = "+id+" OR c.parent_id = "+id+"))")
+	}
 	if f.PlanID != nil {
 		conditions = append(conditions, "t.plan_id = "+arg(*f.PlanID))
 	}
@@ -81,10 +87,9 @@ func listIDsSQL(f repo.TransactionFilter) (string, []any) {
 		sb.WriteString(" WHERE ")
 		sb.WriteString(strings.Join(conditions, " AND "))
 	}
-	// Ordered like fin_transaction_occurred_on_idx. The ids are UUIDv7, which sort
-	// by the time they were made at, so the latest made comes first among the
-	// transactions of one day.
-	sb.WriteString(" ORDER BY t.occurred_on DESC, t.id DESC")
+	// The ids are UUIDv7, which sort by the time they were made at, so the latest made comes
+	// first among the transactions of one moment, and of one day when no time is known.
+	sb.WriteString(" ORDER BY t.occurred_on DESC, t.occurred_at DESC NULLS LAST, t.id DESC")
 	sb.WriteString(" LIMIT " + arg(f.Limit))
 	sb.WriteString(" OFFSET " + arg(f.Offset))
 	return sb.String(), args

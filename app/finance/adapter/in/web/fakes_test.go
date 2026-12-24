@@ -80,6 +80,8 @@ type fake struct {
 	worth      usecase.GetNetWorthOutput
 	invested   usecase.GetInvestmentsOutput
 	recurring  usecase.GetRecurringChargesOutput
+	report     usecase.PeriodReport
+	reportIn   usecase.GetPeriodReportInput
 	reviewed   usecase.MonthlyReview
 	reviewedIn usecase.GetMonthlyReviewInput
 
@@ -253,6 +255,11 @@ func (f *fake) GetInvestments(context.Context) (usecase.GetInvestmentsOutput, er
 	return f.invested, f.call("GetInvestments")
 }
 
+func (f *fake) GetPeriodReport(_ context.Context, in usecase.GetPeriodReportInput) (usecase.PeriodReport, error) {
+	f.reportIn = in
+	return f.report, f.call("GetPeriodReport")
+}
+
 func (f *fake) GetRecurringCharges(context.Context) (usecase.GetRecurringChargesOutput, error) {
 	return f.recurring, f.call("GetRecurringCharges")
 }
@@ -326,6 +333,7 @@ func (f *fake) ports() Ports {
 		GetSpendingComparison: f,
 		GetDraftSummary:       f,
 		GetRecurringCharges:   f,
+		GetPeriodReport:       f,
 		ListAccounts:          f,
 		ListInstitutions:      f,
 		ListInstruments:       f,

@@ -27,6 +27,7 @@ import (
 	financeinstrument "github.com/maxjkfc/maxos/app/finance/usecase/instrument"
 	financeledger "github.com/maxjkfc/maxos/app/finance/usecase/ledger"
 	financenetworth "github.com/maxjkfc/maxos/app/finance/usecase/networth"
+	financeperiod "github.com/maxjkfc/maxos/app/finance/usecase/period"
 	financeusecase "github.com/maxjkfc/maxos/app/finance/usecase/port/in/usecase"
 	financeclock "github.com/maxjkfc/maxos/app/finance/usecase/port/out/clock"
 	financerate "github.com/maxjkfc/maxos/app/finance/usecase/port/out/rate"
@@ -167,6 +168,7 @@ func FinanceModule() fx.Option {
 		financenetworth.Module(),
 		financereview.Module(),
 		financerecurring.Module(),
+		financeperiod.Module(),
 	)
 }
 

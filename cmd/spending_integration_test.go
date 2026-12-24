@@ -36,6 +36,9 @@ type spendingApp struct {
 	RecordExchange        usecase.RecordExchange
 	GetNetWorth           usecase.GetNetWorth
 	GetInvestments        usecase.GetInvestments
+	GetPeriodReport       usecase.GetPeriodReport
+	GetMonthlyReview      usecase.GetMonthlyReview
+	ListTransactions      usecase.ListTransactions
 }
 
 // spendingWorld is the budget world, with the reads of spending: two areas, a project of

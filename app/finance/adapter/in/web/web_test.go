@@ -68,6 +68,7 @@ func TestTheRoutes(t *testing.T) {
 		"GET /app/budgets",
 		"GET /app/cards",
 		"GET /app/cards/{account}",
+		"GET /app/dashboard",
 		"GET /app/drafts",
 		"GET /app/investments",
 		"GET /app/networth",
@@ -325,6 +326,7 @@ func TestWhatTheUseCaseRefusesIsTheUsersToSeeAndTheRestIsNot(t *testing.T) {
 func TestPagesIssueAFixedNumberOfCalls(t *testing.T) {
 	targets := map[string]string{
 		"the overview":        "/app/",
+		"the dashboard":       "/app/dashboard",
 		"the transactions":    "/app/transactions?month=2026-11",
 		"a transaction":       "/app/transactions/" + seqID(1).String(),
 		"the drafts":          "/app/drafts",

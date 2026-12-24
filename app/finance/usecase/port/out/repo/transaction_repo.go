@@ -40,6 +40,9 @@ type TransactionFilter struct {
 	// PartyID limits the list to the transactions with a dealing posting to that
 	// party.
 	PartyID *uuid.UUID
+	// CategoryID limits the list to the transactions with a posting of that category or of a
+	// subcategory of it.
+	CategoryID *uuid.UUID
 	// PlanID limits the list to the transactions of that instalment plan.
 	PlanID *uuid.UUID
 	// ProjectID and AreaID limit the list to the transactions of that project and
@@ -154,7 +157,8 @@ type TransactionRepo interface {
 	// item has been deleted.
 	InboxItemDiscarded(ctx context.Context, itemID uuid.UUID) (bool, error)
 	// List returns the transactions that match the filter, newest first (by the
-	// day they happened on, then the latest made first), with their postings and
+	// day they happened on, then the time, the ones without one last, then the latest
+	// made first), with their postings and
 	// tags: at most Limit of them, from Offset. It reads all of it in one
 	// snapshot, so that what it returns is what the filter matched at one moment,
 	// each transaction as it was then: one that is deleted or changed while List
