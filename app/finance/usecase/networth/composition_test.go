@@ -254,7 +254,7 @@ func TestBalancesOfAnotherMomentAreNotDividedAmongTheAccounts(t *testing.T) {
 		change(b)
 		out := b.read(t, usecase.GetNetWorthInput{Composition: true}, marketPrices)
 		classes, kinds, institutions := shares3(out)
-		if classes != "base=1000/76.9 foreign=300/23.1" || kinds != "" || institutions != "" {
+		if classes != "base=1000/76.9 foreign=300/23.1" || kinds != "" || institutions != "" || !out.Unsettled {
 			t.Errorf("%s: %q, %q and %q", name, classes, kinds, institutions)
 		}
 	}

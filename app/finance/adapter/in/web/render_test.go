@@ -1104,11 +1104,13 @@ func TestWhatTheNetWorthIsMadeOf(t *testing.T) {
 		t.Error("the shares are not in the order of the use case")
 	}
 
-	// A way that has no shares is not a table.
-	f.worth.AccountKinds, f.worth.Institutions = nil, nil
+	wantNotIn(t, page, "重新整理")
+
+	// A way that has no shares is not a table, and the page says why two are left out.
+	f.worth.AccountKinds, f.worth.Institutions, f.worth.Unsettled = nil, nil, true
 	page = s.page("/app/networth")
-	wantIn(t, page, "依標的的種類")
-	wantNotIn(t, page, "依帳戶的種類", "依機構")
+	wantIn(t, page, "依標的的種類", "這次沒有列出", "重新整理就會有")
+	wantNotIn(t, page, `<h3>依帳戶的種類</h3>`, `<h3>依機構</h3>`)
 }
 
 func TestThePricesOfTheNetWorthHaveFiguresAndItsHistoryOutlivesWhatIsHeld(t *testing.T) {
