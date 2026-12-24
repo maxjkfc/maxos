@@ -575,3 +575,69 @@ func TestTheInvestmentsAreSetBesideTheMarket(t *testing.T) {
 		t.Errorf("with a cost that was set: %+v", out)
 	}
 }
+
+func TestAnAccountIsAddedOnceAndHoldsNothing(t *testing.T) {
+	b := newBooksOfAllKinds(t)
+	type account struct {
+		Name, Kind, Institution string
+		Closing                 *int `json:"closing_day"`
+		Due                     *int `json:"payment_due_day"`
+		Added                   bool
+		NewInstitution          bool `json:"institution_added"`
+	}
+	said := func(a account) string {
+		day := func(d *int) string {
+			if d == nil {
+				return "-"
+			}
+			return fmt.Sprint(*d)
+		}
+		return fmt.Sprint(a.Name, " ", a.Kind, " of ", a.Institution, " ", day(a.Closing), "/", day(a.Due), " added ", a.Added, " ", a.NewInstitution)
+	}
+	var got account
+	b.ok("add_account", map[string]any{"name": " 國泰證券交割戶 ", "kind": "bank", "institution": "國泰", "new_institution": true}, &got)
+	if s := said(got); s != "國泰證券交割戶 bank of 國泰 -/- added true true" {
+		t.Fatalf("added %s", s)
+	}
+	// Again, in another case and with other details: it is the one there is, as it is.
+	got = account{}
+	b.ok("add_account", map[string]any{"name": "國泰 證券交割戶", "kind": "wallet"}, &got)
+	if s := said(got); s != "國泰證券交割戶 bank of 國泰 -/- added false false" {
+		t.Errorf("again %s", s)
+	}
+	// A card with its days, of an institution that is new and said to be.
+	b.refused("add_account", map[string]any{"name": "玉山卡", "kind": "card", "institution": "玉山", "closing_day": 5, "payment_due_day": 20}, "no institution is called", "國泰")
+	got = account{}
+	b.ok("add_account", map[string]any{"name": "玉山卡", "kind": "card", "institution": "玉山", "new_institution": true, "closing_day": 5, "payment_due_day": 20}, &got)
+	if s := said(got); s != "玉山卡 card of 玉山 5/20 added true true" {
+		t.Errorf("a card %s", s)
+	}
+	// One that no institution keeps.
+	got = account{}
+	b.ok("add_account", map[string]any{"name": "零錢包", "kind": "cash"}, &got)
+	if s := said(got); s != "零錢包 cash of  -/- added true false" {
+		t.Errorf("cash %s", s)
+	}
+	// What the ledger refuses adds nothing, the institution neither.
+	b.refused("add_account", map[string]any{"name": "x", "kind": "savings"}, "refused", "invalid account kind")
+	b.refused("add_account", map[string]any{"name": " ", "kind": "bank"}, "refused", "name is empty")
+	b.refused("add_account", map[string]any{"name": "台新戶頭", "kind": "bank", "institution": "台新", "new_institution": true, "closing_day": 5}, "refused", "only a card")
+	b.refused("add_account", map[string]any{"name": "台新卡", "kind": "card", "institution": "台新", "new_institution": true, "payment_due_day": 5}, "refused", "needs a closing day")
+	if n := b.count(`SELECT count(*) FROM fin_institution WHERE name = '台新'`); n != 0 {
+		t.Errorf("%d institutions were added for accounts that were refused", n)
+	}
+	// It is there for the record tools, and holds nothing until something is recorded.
+	var known struct{ Accounts []struct{ Name string } }
+	b.ok("bookkeeping_context", map[string]any{}, &known)
+	names := make([]string, len(known.Accounts))
+	for i, a := range known.Accounts {
+		names[i] = a.Name
+	}
+	if !slices.Contains(names, "國泰證券交割戶") || !slices.Contains(names, "玉山卡") || len(b.balances()) != 0 {
+		t.Errorf("the accounts are %v, and hold %v", names, b.balances())
+	}
+	b.spend("100", map[string]any{"account": "國泰證券交割戶"})
+	if got := b.balances(); !slices.Equal(got, []string{"國泰證券交割戶 -100 TWD"}) {
+		t.Errorf("after an expense: %v", got)
+	}
+}

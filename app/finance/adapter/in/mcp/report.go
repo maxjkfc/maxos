@@ -86,6 +86,43 @@ func addInstrumentTool(s *sdk.Server, uc usecase.AddInstrument) {
 	})
 }
 
+type accountInput struct {
+	Name           string `json:"name" jsonschema:"What the owner calls it, such as the name of the bank and what it is for."`
+	Kind           string `json:"kind" jsonschema:"cash, bank, card, exchange, brokerage, wallet or loan. A wallet is one for cash, stored value or crypto that the owner keeps; a brokerage holds stocks and the money they are settled with; a loan is what is borrowed of an institution, and owes what it holds."`
+	Institution    string `json:"institution,omitempty" jsonschema:"The bank, broker or exchange that keeps it, by the name of one that there is: a name that there is none of is refused, and the refusal says those that there are. Left out for cash and for a wallet that the owner keeps."`
+	NewInstitution bool   `json:"new_institution,omitempty" jsonschema:"True to add the institution when there is none of that name. Only after the owner said that it is a new one, and not another spelling of one that there is."`
+	ClosingDay     *int   `json:"closing_day,omitempty" jsonschema:"Of a card: the day of the month that its statement closes, 1 to 31."`
+	PaymentDueDay  *int   `json:"payment_due_day,omitempty" jsonschema:"Of a card that has a closing_day: the day of the month that a statement is to be paid by."`
+}
+
+type accountOutput struct {
+	Name             string `json:"name"`
+	Kind             string `json:"kind"`
+	Institution      string `json:"institution,omitempty"`
+	ClosingDay       *int   `json:"closing_day,omitempty"`
+	PaymentDueDay    *int   `json:"payment_due_day,omitempty"`
+	Added            bool   `json:"added" jsonschema:"False when there was one of this name already, which is what is returned, as it is: nothing of it was changed."`
+	InstitutionAdded bool   `json:"institution_added,omitempty"`
+}
+
+func addAccountTool(s *sdk.Server, uc usecase.AddAccount) {
+	sdk.AddTool(s, &sdk.Tool{
+		Name: "add_account",
+		Description: "Add an account of the owner, so that the record tools can name it. Use it only for one that bookkeeping_context does not have, " +
+			"and confirm the name, the kind and the institution with the owner first: it takes effect at once and cannot be changed or taken back with these tools. " +
+			"It holds nothing when it is added: what it holds already is put in with reconcile_account, once for each currency or instrument, after the owner said how much there is.",
+		Annotations: &sdk.ToolAnnotations{Title: "Add account", IdempotentHint: true, DestructiveHint: new(false), OpenWorldHint: new(false)},
+	}, func(ctx context.Context, _ *sdk.CallToolRequest, in accountInput) (*sdk.CallToolResult, accountOutput, error) {
+		out, err := uc.AddAccount(ctx, usecase.AddAccountInput{
+			Name: in.Name, Kind: in.Kind, Institution: in.Institution, NewInstitution: in.NewInstitution, ClosingDay: in.ClosingDay, PaymentDueDay: in.PaymentDueDay,
+		})
+		if err != nil {
+			return nil, accountOutput{}, explainSet(err)
+		}
+		return nil, accountOutput(out), nil
+	})
+}
+
 type noInput struct{}
 
 type worthOutput struct {
