@@ -129,7 +129,8 @@ func TestTheRatesOfACurrencyAreAskedForOnce(t *testing.T) {
 		_, _ = fmt.Fprint(w, quotes("USD", 0, 9*3600, [][2]string{{"2025-06-02", "2"}}, ""))
 	}))
 	defer srv.Close()
-	bank := adapter.NewShared(adapter.NewFrankfurter(srv.URL), func() time.Time { return dayOf("2025-06-30") }, slog.New(slog.DiscardHandler))
+	now := dayOf("2025-06-30")
+	bank := adapter.NewShared(adapter.NewFrankfurter(srv.URL), func() time.Time { return now }, slog.New(slog.DiscardHandler))
 	m := adapter.NewMarket(bank, srv.URL, adapter.NewYahoo(srv.URL))
 	var asking sync.WaitGroup
 	for _, code := range []string{"AAPL", "MSFT", "NVDA", "TSLA"} {
@@ -143,6 +144,11 @@ func TestTheRatesOfACurrencyAreAskedForOnce(t *testing.T) {
 	asking.Wait()
 	if n := rates.Load(); n != 1 {
 		t.Errorf("the rates were asked for %d times", n)
+	}
+	// They are for one page: a while later they are asked for again.
+	now = now.Add(2 * time.Minute)
+	if _, err := m.Prices(context.Background(), rate.Instrument{Code: "AAPL", Kind: "stock"}, dayOf("2025-06-01"), dayOf("2025-06-30")); err != nil || rates.Load() != 2 {
+		t.Errorf("two minutes later they were asked for %d times, %v", rates.Load(), err)
 	}
 }
 

@@ -141,7 +141,7 @@ type investmentItem struct {
 	Quantity    string `json:"quantity"`
 	AverageCost string `json:"average_cost_twd,omitempty"`
 	Cost        string `json:"cost_twd,omitempty" jsonschema:"Left out when a rate that it needs is missing."`
-	Estimated   bool   `json:"cost_estimated,omitempty" jsonschema:"True when some of it was held before the ledger began: its cost is the price of the day it was first recorded on, and not what was paid."`
+	Estimated   bool   `json:"cost_estimated,omitempty" jsonschema:"True when some of it was held before the ledger began: its cost is the price of the day it was first recorded on, and not what was paid. It is true as well after a reverse split of more shares than are recorded: then reconcile_account puts the quantity right first, and set_average_cost does not help."`
 	CostSetOn   string `json:"cost_set_on,omitempty" jsonschema:"The last day that the owner gave the average cost for, with set_average_cost. The cost goes on from it. When it was given in another currency, the change of the rate until that day is in the cost, not in the gain."`
 	Price       string `json:"price_twd,omitempty"`
 	PriceOn     string `json:"price_of,omitempty"`
