@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -199,5 +200,17 @@ func TestTheMemoryAndTheStoreTogether(t *testing.T) {
 	source = &sourceOf{err: errDown}
 	if got := chain(source, newShelf())(); got != "error: "+errDown.Error() {
 		t.Errorf("with nothing at all: %q", got)
+	}
+
+	// An instrument that never had a source is no news. One whose source is gone, while prices of
+	// it were kept, is answered for and is news.
+	var logged strings.Builder
+	logger := slog.New(slog.NewTextHandler(&logged, nil))
+	gone := &sourceOf{err: rate.ErrNoSource}
+	if _, err := adapter.NewCached(adapter.NewKept(gone, newShelf(), logger), clock, logger).Prices(ctx, bitcoin, from, to); !errors.Is(err, rate.ErrNoSource) || logged.Len() != 0 {
+		t.Errorf("one that never had a source: %v, logged %q", err, logged.String())
+	}
+	if got, err := adapter.NewCached(adapter.NewKept(gone, store, logger), clock, logger).Prices(ctx, bitcoin, from, to); err != nil || lines(got) != "10-03=100 10-20=200 10-21=210" || !strings.Contains(logged.String(), "instrument=BTC") {
+		t.Errorf("one whose source is gone: %q, %v, logged %q", lines(got), err, logged.String())
 	}
 }

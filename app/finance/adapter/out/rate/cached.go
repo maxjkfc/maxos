@@ -108,7 +108,8 @@ func (e *entry) ask(ctx context.Context, c *Cached, i rate.Instrument, from, to 
 	}
 	e.from, e.to, e.err = from, to, err
 	if err != nil {
-		if !errors.Is(err, rate.ErrNoSource) {
+		// An instrument that never had a source is no news; one that had prices kept has lost it.
+		if !errors.Is(err, rate.ErrNoSource) || len(prices) > 0 {
 			c.logger.WarnContext(ctx, "prices are not to be had", "instrument", i.Code, "err", err)
 		}
 		e.prices = mergeDays(e.prices, prices)
