@@ -161,6 +161,9 @@ func (r *Registry) build(userOf UserFunc, guard Guard, key []byte) (*Pages, erro
 	}
 
 	site.handle("GET", Prefix+"/static/app.css", serveStylesheet)
+	for name, contentType := range installFiles {
+		site.handle("GET", Prefix+"/static/"+name, serveInstallFile(name, contentType))
+	}
 	site.handle("GET", Prefix, func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, Prefix+"/", http.StatusMovedPermanently)
 	})

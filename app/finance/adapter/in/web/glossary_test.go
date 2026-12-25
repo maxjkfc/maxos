@@ -148,6 +148,10 @@ func TestOnlyGlossaryWordsAreUsed(t *testing.T) {
 			// which is read below.
 			continue
 		}
+		if strings.HasPrefix(route.Pattern, "/app/static/") {
+			// The manifest and the icons of the app: no words of a page.
+			continue
+		}
 		// Every route has a page here, and site.page reads it against the glossary.
 		s.page(pathOf(t, route.Pattern))
 	}

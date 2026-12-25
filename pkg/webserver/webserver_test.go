@@ -2,11 +2,14 @@ package webserver_test
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
+	"image/png"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -301,6 +304,29 @@ func TestTheServerRoutes(t *testing.T) {
 	wantSecure(t, "stylesheet", css)
 	if !strings.Contains(body(css), "prefers-color-scheme") {
 		t.Error("the stylesheet is not the stylesheet of the pages")
+	}
+
+	// What a device installs the pages as an app from: a manifest that names icons that are served.
+	manifest := do(pages, http.MethodGet, "/app/static/manifest.webmanifest", true)
+	wantSecure(t, "manifest", manifest)
+	var app struct {
+		StartURL string `json:"start_url"`
+		Display  string `json:"display"`
+		Icons    []struct{ Src, Sizes string }
+	}
+	if err := json.Unmarshal(manifest.Body.Bytes(), &app); err != nil {
+		t.Fatalf("manifest: %v", err)
+	}
+	if app.StartURL != "/app/" || app.Display != "standalone" || len(app.Icons) == 0 {
+		t.Errorf("manifest = %+v", app)
+	}
+	for _, icon := range append(app.Icons, struct{ Src, Sizes string }{Src: "/app/static/icon-180.png", Sizes: "180x180"}) {
+		rec := do(pages, http.MethodGet, icon.Src, true)
+		size, _, _ := strings.Cut(icon.Sizes, "x")
+		cfg, err := png.DecodeConfig(rec.Body)
+		if rec.Code != http.StatusOK || err != nil || strconv.Itoa(cfg.Width) != size || cfg.Width != cfg.Height {
+			t.Errorf("icon %s: status %d, %dx%d, %v", icon.Src, rec.Code, cfg.Width, cfg.Height, err)
+		}
 	}
 
 	redirect := do(pages, http.MethodGet, "/app", true)

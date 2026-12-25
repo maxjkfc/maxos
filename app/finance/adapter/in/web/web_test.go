@@ -46,6 +46,9 @@ func pathOf(t *testing.T, pattern string) string {
 	case "/app/static/app.css", "/app", "/app/":
 		return strings.ReplaceAll(pattern, "{$}", "")
 	}
+	if strings.HasPrefix(pattern, "/app/static/") {
+		return pattern
+	}
 	if strings.Contains(pattern, "{") {
 		t.Fatalf("route %s has a wildcard that the test does not know how to fill", pattern)
 	}
@@ -78,6 +81,10 @@ func TestTheRoutes(t *testing.T) {
 		"GET /app/rewards",
 		"GET /app/spending",
 		"GET /app/static/app.css",
+		"GET /app/static/icon-180.png",
+		"GET /app/static/icon-192.png",
+		"GET /app/static/icon-512.png",
+		"GET /app/static/manifest.webmanifest",
 		"GET /app/transactions",
 		"GET /app/transactions/{id}",
 	}
