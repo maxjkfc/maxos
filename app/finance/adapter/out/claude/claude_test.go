@@ -33,6 +33,7 @@ func (a *api) serve(t *testing.T) *claude.Client {
 		}
 		a.header = r.Header.Clone()
 		raw, _ := io.ReadAll(r.Body)
+		a.body = nil
 		if err := json.Unmarshal(raw, &a.body); err != nil {
 			t.Errorf("the question is no JSON: %v", err)
 		}
@@ -72,6 +73,50 @@ func TestTheQuestionIsOneMessageAndTheAnswerItsText(t *testing.T) {
 	}
 }
 
+// A picture goes before the words, in base64, and a schema asks for an answer of that form.
+func TestAPictureAndASchemaAreSentAsTheAPITakesThem(t *testing.T) {
+	a := &api{status: http.StatusOK, answer: `{"model":"m","content":[{"type":"text","text":"{\"entries\":[]}"}],"stop_reason":"end_turn","usage":{}}`}
+	got, err := a.serve(t).Ask(t.Context(), advisor.Question{
+		System: "讀圖", Prompt: "今天是 2026-11-14。",
+		Picture: &advisor.Picture{MediaType: "image/png", Data: []byte("\x89PNG\r\n")},
+		Schema:  []byte(`{"type":"object","properties":{"entries":{"type":"array"}},"required":["entries"],"additionalProperties":false}`),
+	})
+	if err != nil || got.Text != `{"entries":[]}` {
+		t.Fatalf("the answer is %+v, %v", got, err)
+	}
+	messages, _ := a.body["messages"].([]any)
+	if len(messages) != 1 {
+		t.Fatalf("asked %v", a.body)
+	}
+	content, _ := messages[0].(map[string]any)["content"].([]any)
+	if len(content) != 2 {
+		t.Fatalf("the message has %v, want the picture and then the words", content)
+	}
+	image, _ := content[0].(map[string]any)
+	source, _ := image["source"].(map[string]any)
+	if image["type"] != "image" || source["type"] != "base64" || source["media_type"] != "image/png" || source["data"] != "iVBORw0K" {
+		t.Errorf("the picture is sent as %v", image)
+	}
+	if text, _ := content[1].(map[string]any); text["type"] != "text" || text["text"] != "今天是 2026-11-14。" {
+		t.Errorf("the words are sent as %v", content[1])
+	}
+	output, _ := a.body["output_config"].(map[string]any)
+	format, _ := output["format"].(map[string]any)
+	schema, _ := format["schema"].(map[string]any)
+	if format["type"] != "json_schema" || schema["type"] != "object" || schema["additionalProperties"] != false {
+		t.Errorf("the form of the answer is asked for as %v", a.body["output_config"])
+	}
+
+	// Without them the message is the words alone, and no form is asked for.
+	if _, err := a.serve(t).Ask(t.Context(), advisor.Question{Prompt: "x"}); err != nil {
+		t.Fatal(err)
+	}
+	messages, _ = a.body["messages"].([]any)
+	if _, asked := a.body["output_config"]; asked || messages[0].(map[string]any)["content"] != "x" {
+		t.Errorf("a question of words alone is sent as %v", a.body)
+	}
+}
+
 // The models think before they answer, and what they think counts toward what they may
 // write: an answer can be cut short, or never begin.
 func TestAnAnswerThatReachedTheMostItMayBeIsSaidToBeCutShort(t *testing.T) {
@@ -95,6 +140,21 @@ func TestAnAnswerThatReachedTheMostItMayBeIsSaidToBeCutShort(t *testing.T) {
 		// Room for the thinking and the answer both.
 		if tokens, _ := a.body["max_tokens"].(float64); tokens < 8000 {
 			t.Errorf("%s: max_tokens is %v, which leaves no room to think and then answer", name, a.body["max_tokens"])
+		}
+	}
+
+	// An answer that did not keep to the form it was asked for, or stopped for a reason
+	// that is not known here, is not whole either: it is not to be read as that form.
+	for _, why := range []string{"schema_enforcement_failed", "model_context_window_exceeded", "something_new", ""} {
+		a := &api{status: http.StatusOK, answer: `{"model":"m","content":[{"type":"text","text":"{}"}],"stop_reason":"` + why + `","usage":{}}`}
+		if got, err := a.serve(t).Ask(t.Context(), advisor.Question{Prompt: "x", Schema: []byte(`{"type":"object"}`)}); err != nil || !got.Truncated {
+			t.Errorf("an answer that stopped for %q: %+v, %v, want it said not to be whole", why, got, err)
+		}
+	}
+	for _, whole := range []string{"end_turn", "stop_sequence"} {
+		a := &api{status: http.StatusOK, answer: `{"model":"m","content":[{"type":"text","text":"好"}],"stop_reason":"` + whole + `","usage":{}}`}
+		if got, err := a.serve(t).Ask(t.Context(), advisor.Question{Prompt: "x"}); err != nil || got.Truncated {
+			t.Errorf("an answer that stopped for %q: %+v, %v, want it whole", whole, got, err)
 		}
 	}
 

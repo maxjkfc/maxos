@@ -6,7 +6,25 @@ package advisor
 import (
 	"context"
 	"errors"
+
+	"github.com/maxjkfc/maxos/app/finance/domain/model"
 )
+
+// WhyNot is why a model gave no answer, as the word that is stored of it: one of the
+// errors above, a wait that ran out, which is the model being busy, or anything else.
+func WhyNot(err error) model.AnalysisFailure {
+	switch {
+	case errors.Is(err, ErrKey):
+		return model.AnalysisFailedKey
+	case errors.Is(err, ErrCredit):
+		return model.AnalysisFailedCredit
+	case errors.Is(err, ErrRefused):
+		return model.AnalysisFailedRefused
+	case errors.Is(err, ErrBusy), errors.Is(err, context.DeadlineExceeded):
+		return model.AnalysisFailedBusy
+	}
+	return model.AnalysisFailedOther
+}
 
 // Why a model does not answer, as far as the use cases tell the reasons apart. Any other
 // error is one they have no word for.
@@ -28,11 +46,23 @@ var (
 type Question struct {
 	System string
 	Prompt string
+	// Picture is a picture to look at with the question; nil when there is none.
+	Picture *Picture
+	// Schema, when set, is a JSON Schema: the text of the answer is then JSON that fits
+	// it, unless the answer is cut short.
+	Schema []byte
+}
+
+// Picture is a picture as a model takes it: a JPEG, PNG, WebP or GIF of a few megabytes.
+type Picture struct {
+	// MediaType is "image/jpeg", "image/png", "image/webp" or "image/gif".
+	MediaType string
+	Data      []byte
 }
 
 // Answer is what a model said, the model that said it, and what it took. Truncated tells
-// that the text was cut short, because it reached the most the model may write; the text
-// may then be empty.
+// that the text is not whole: it reached the most the model may write, or did not end as
+// an answer ends. The text may then be empty, and is not of the form that was asked for.
 type Answer struct {
 	Text         string
 	Truncated    bool

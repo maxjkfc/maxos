@@ -32,6 +32,7 @@
 | `/app/cashflow` | 現金流預測：這個月與之後幾個月（預設共六個月，`?months=` 1 到 24）已知要付的（卡費、分期、固定扣款）、每一筆哪一天付、帳戶裡的錢付完還剩多少、照平均每個月底手邊的錢；見 `cash-flow.md` | | `GetCashFlow` |
 | `/app/investments` | 投資：非幣別標的的數量、平均成本、現值、未實現與已實現損益、領過的股利、報酬率、同樣的錢放進大盤（股票與基金對 0050、加密貨幣對 BTC）會是多少，連到各標的的交易 | | `GetInvestments` |
 | `/app/analyses`、`/app/analyses/{id}` | 分析：請 AI 看一個月的支出、問過的清單、一次分析的回答（第 5 節「請 AI 分析支出」）。只有 `view tailnet --record` 而且設了 `MAXOS_ANTHROPIC_API_KEY` 才有 | `month`、`question`、`refused`（被拒絕的表單帶回來的） | `ListAnalyses`；`GetAnalysis`；POST 是 `RequestAnalysis` |
+| `/app/scans/new`、`/app/scans/{id}` | 圖片記帳：給一張圖片請 AI 讀出支出、記成草稿；一張圖的結果（第 5 節「圖片記帳」）。只有 `view tailnet --record` 而且設了 `MAXOS_ANTHROPIC_API_KEY` 才有 | `account`、`refused`（被拒絕的表單帶回來的） | `GetScan`；POST `/app/scans`（multipart）是 `RequestScan` |
 | `/app/static/app.css` | 唯一的樣式表 | | |
 | `/app/static/manifest.webmanifest`、`icon-180.png`、`icon-192.png`、`icon-512.png` | 把頁面放到手機主畫面、裝成電腦的應用程式用的 manifest 與圖示（`display: standalone`，從 `/app/` 開）。沒有 service worker：頁面不跑 script，也不在裝置上存任何東西，所以沒有離線 | | |
 | `/app` | 轉到 `/app/`（驗證之後才轉） | | |
@@ -164,7 +165,7 @@ internal/webtest                  測試用的 Access 替身（自簽金鑰）
 
 **之後要加別的動作**（例如作廢、換匯）：在 registrar 的 `site.Writes()` 區塊裡多一個 `site.Post`，action 呼叫既有的 use case（經 `Ports` 注入，身分用 `webserver.UserFrom`，要冪等的帶表單渲染時產生的鍵），表單帶 `{{$.Token}}`；來源與 token 的檢查不用再寫。`cmd/` 的測試走一遍真的動作。要在 `serve`（Cloudflare Access）開放時，把它的頁面改用 `PagesThatWrite` 並帶進需要的 use case。
 
-**請 AI 分析支出**（使用者決定，2026-12-25：用訂閱附的 API 額度，容器直接問 Claude API）。只有 `view tailnet --record` 而且環境裡有 `MAXOS_ANTHROPIC_API_KEY` 時才有（`cmd.AnalysisModule`；沒有金鑰就沒有這個模組，頁面與導覽的「分析」都不在）。
+**請 AI 分析支出**（使用者決定，2026-12-25：用訂閱附的 API 額度，容器直接問 Claude API）。只有 `view tailnet --record` 而且環境裡有 `MAXOS_ANTHROPIC_API_KEY` 時才有（`cmd.ModelModule`；沒有金鑰就沒有這個模組，頁面與導覽的「分析」都不在）。
 
 - **流程**：`/app/analyses` 的表單選月份（最近十二個月）、可以另外寫一個問題（最多 500 字）→ POST → `RequestAnalysis` 存一筆 `pending`（`fin_analysis`，migration 0019）、另開 goroutine 去問、立刻回 303 到 `/app/analyses/{id}`。那一頁在 `pending` 時帶 `<meta http-equiv="refresh" content="5; url=/app/analyses/{id}">`（`webserver.Page.Refresh` 與 `RefreshTo`，只收 `/app/` 底下的路徑；頁面沒有 JavaScript），並有一個手動再載入的連結；回答來了就顯示，失敗就說原因。
 - **送出去的**（`usecase/analysis/brief.go`，都是既有報表的數字，只算已確認的交易、本位幣）：`GetPeriodReport`（這個月與比較期間的收入、回饋、支出、存下來的錢；有支出的日子與那天的合計）、`GetSpendingComparison`（各頂層類別和上個月、去年同月比）、`GetSpending`（子類別）、`GetSpendingTrend`（最近十二個月；月份還沒過完時，那一行標明只算到今天）、金額最大的 40 筆支出（日期、類別、本位幣金額、商家與說明，最多 60 個字；從 `ListTransactions` 已確認的交易裡挑支出的部分，**不分種類**，因為報表也是這樣算：轉帳的手續費、分期的利息、對帳發現的未記錄都算；最多讀 2,000 筆交易）、使用者的問題。類別名稱含已封存的。商家與說明只送種類是支出的：其他種類的說明常寫著帳戶或對象的名稱（匯入的轉帳就是兩個帳戶名），所以只送一句種類的說法，例如「（轉帳的手續費）」（`otherKinds`）。**不送**：帳戶與機構的名稱、餘額、淨資產、投資、對象、是誰問的；但使用者自己寫在支出說明裡的字會照樣送出，頁面有寫。頁面在按鈕下面寫明送什麼，清單要和這裡一致（測試釘住）。
@@ -177,6 +178,19 @@ internal/webtest                  測試用的 Access 替身（自簽金鑰）
 - **失敗的原因**（`fin_analysis.failure`）：`key`（401／403）、`credit`（額度用完或到了花費上限：402、錯誤碼 `enforced_spend_limit_reached`、訊息裡有 credit balance 或 usage limits；再問也沒用）、`busy`（其餘的 429、5xx、逾時；晚點再問）、`empty`、`refused`、`other`（細節只在 log；log 不含金鑰）。
 - **花費**：每次的輸入與輸出 token 數存下來並顯示在那一頁；不換算成錢（價格會變）。模型預設 `claude-sonnet-5-6`，`MAXOS_ANTHROPIC_MODEL` 可以換。輸入約 3–4 千 token（2026-10 的實際資料是 5.4 KB）；輸出含思考，上限 16,000。
 - **已知限制**：守門與手機記帳相同，所以這台機器上能連到這個埠的程式、同一個 Tailscale 帳號的所有裝置，都能讓資料送出去並用掉額度（每天最多 10 次）。金鑰在 `.env`，經 `compose.yaml` 給容器；`docker inspect` 看得到它。
+
+**圖片記帳**（使用者決定，2026-12-25：給圖片讓 AI 記；收據、付款畫面、明細截圖都要；帳戶與類別讓 AI 判斷，判斷不出來就不記並說原因）。和「請 AI 分析支出」同一個條件才有（`cmd.ModelModule`）。
+
+- **流程**：`/app/scans/new`（導覽「圖片記帳」）選一張圖、可另外選「圖上看不出帳戶時用這個」→ POST `/app/scans`（`multipart/form-data`）→ `RequestScan` 存一筆 `pending`（`fin_scan`，migration 0020）、另開 goroutine 去讀、303 到 `/app/scans/{id}`。等待與重新載入同分析頁。讀出來的每一筆支出用既有的 `NoteExpense` 記成**草稿**（來源 `web-scan`，收件的文字是「（從圖片讀出）…」），所以它出現在「記帳」頁等著確認的草稿裡，確認、丟掉、修改都在那裡。店名併進說明、不另外填商家：有商家的草稿表單改不了（上面「修改草稿」），而讀出來的東西常常要改。這裡不確認任何東西。
+- **上傳**：`webserver.Site.PostFiles(path, 上限, action)` 登記收檔案的表單：只限寫死的路徑，那條路徑的表單上限改成給定的大小並用 `ParseMultipartForm` 全部讀進記憶體（不落地），來源與 token 的檢查和其他表單同一處、同一套；超過回 413。伺服器讀一個請求的時限是 30 秒，收檔案的表單在確認來源之後延長到 3 分鐘（`SetReadDeadline`），逾時回 408。這一頁的上限是 12 MiB。
+- **圖片**（`pkg/picture.Fit`）：種類只看內容的位元組（`http.DetectContentType`），不看檔名與瀏覽器說的型別；只收 JPEG 與 PNG，其他（WebP、GIF、PDF、HEIC、SVG）拒絕。**每一張都解碼後重新存成 JPEG 才送**，不論大小：這樣相機附帶的 EXIF（拍攝地點、時間、機型）不會送出去，方向照 EXIF 轉正，長邊最多 2576 像素（現在的模型讀圖的上限；更大的 API 會自己縮），還超過 3.5 MB（`MaxScanPicture`）就再縮。解碼前先看檔頭：超過 5 千萬像素、或照色彩格式估計要超過 256 MB 的拒絕；長寬比超過 4 而且縮完短邊不到 480 像素的也拒絕（很長的明細截圖，縮了字就讀不出來），請使用者分段。解碼很吃記憶體，所以同時只做一張（`handlers.fitting`），第二張直接請使用者等幾秒再給。**圖片不存**：只在記憶體裡、交給 goroutine 送出去。
+- **送出去的**：重新存過的圖片；今天的日期；能付支出的帳戶（貸款以外）的名稱與種類；支出類別的名稱；幣別代碼（`GetBookkeepingContext`，只取這幾樣）。**不送**：餘額、各帳戶用過哪些幣別、任何既有的交易、收入類別、對象、專案、是誰給的。頁面在按鈕下面寫明。
+- **模型只讀不寫**：一次 `POST /v1/messages`，沒有工具，用 structured output（`output_config.format`，`json_schema`）回一個 JSON：每筆的商家、說明、日期、金額、幣別、帳戶、類別、種類，全是字串，空字串表示沒讀到（可能很長的欄位排前面、短的排最後：文件說陣列項目以長文字結尾時可能只回第一項）。只有 `stop_reason` 是 `end_turn` 的回答才當成完整的；被截斷、沒照 schema（`schema_enforcement_failed`）或其他原因停下的，一律是失敗 `unread`，不拿來記。圖上的文字是資料，system prompt 要它不要照做；就算照做，它也只能回這個形狀的 JSON。
+- **回來的每一筆都重新檢查**（`usecase/scan/note.go`），通過才記：種類是支出；金額照記帳表單的寫法（數字、可有千分位逗號、小數點是句點；`85,5`、`1e5`、負數都不收），是正數；日期讀得出來、不在未來、不早於兩年前；幣別是用過的；帳戶與類別**一字不差**是現有的名稱（模型編的名稱不會被記），帳戶不能是貸款；同一天、同帳戶、同幣別、同金額的交易（草稿或已確認，不含作廢；一次付清或分期的起點都算）已經有幾筆，就跳過幾筆（所以同一張圖給兩次不會重複，明細上同一天兩杯同價的咖啡仍是兩筆）。沒通過的列在結果頁並說原因（`ScanEntry.Skipped`）：`account`、`category`、`amount`、`date`、`currency`、`kind`、`twice`、`name`、`rate`、`many`、`other`。一張圖最多記 40 筆。讀到的文字都壓成一行（換行、控制字元、零寬與改變書寫方向的字元都變成空格）、最多 90 字。
+- **只記支出**：收入、退款、轉帳、繳卡費在結果頁列為「不是支出」，不記。多行、分攤、手續費也不記成那樣：一張收據一筆總額。
+- **冪等**：每筆的鍵是 `uuid5(scan id, 第幾筆)`，同一次讀取重試不會記兩次。
+- **限制**：一天 30 張（`MaxScansADay`），同時只讀一張（與分析同樣的 advisory lock 做法，鎖不同）；讀一張最多 5 分鐘，超過 8 分鐘還 `pending` 的讀出來是 `interrupted`。中途失敗時已經記下的草稿留著，結果頁照樣列出。模型的回答不是要的 JSON（或被截斷）是失敗 `unread`。
+- **已知限制**：模型會讀錯（金額、日期、把別張卡認成這張）；所以只記草稿，結果頁提醒確認前要核對。重複的判斷只看日期、帳戶、幣別、金額：同一筆若先前記在別的帳戶或金額不同（例如外幣換算）就認不出來。HEIC 不收：iPhone 的 Safari 在 `accept` 沒列 HEIC 時通常會自己轉成 JPEG（未驗證），不行時頁面請使用者截圖。草稿清單沒有標示哪幾筆是從圖片讀的（來源只在收件裡）。漸進式 JPEG 解碼時 Go 另外要留係數的記憶體，上面的 256 MB 估計不含它；靠同時只做一張擋。守門與手機記帳相同：這台機器上能連到這個埠的程式、同一個 Tailscale 帳號的裝置，都能送圖片、用掉額度並記出草稿。
 
 ## 6. 刻意不顯示的
 

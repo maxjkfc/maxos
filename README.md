@@ -152,6 +152,15 @@ Then `make record-migrate` once (migration 0019) and `make record-up`.
 - **What the answer is**: words of a model, which can be wrong. It is stored (`fin_analysis`) and shown, and nothing else reads it; the page links to the dashboard and the spending of the same month, which are what counts. The model is given no tools: it cannot read anything else or write anything.
 - The page waits for the answer by loading itself again every few seconds. An answer that has not come after eight minutes, as when the container was restarted meanwhile, is shown as failed: ask again.
 
+#### Noting expenses from a picture
+
+With the same key, the pages get 圖片記帳 (`/app/scans/new`): give it a photograph of a receipt, a screenshot of a payment or of a list of transactions, and a model reads the expenses off it. Each becomes a **draft**, which you confirm or discard on the page that notes transactions, as any draft; nothing counts before that. `make record-migrate` once more for it (migration 0020).
+
+- **What leaves the machine**: the picture, today's date, the names and kinds of your accounts, the names of your expense categories and the codes of your currencies, which the model chooses among. Not balances, and no transaction that is there already. The picture is written anew before it is sent, so what a camera adds to a photograph (where and when it was taken, and with what) does not go with it; and it is not kept.
+- **What is noted**: only expenses, and only those that can be told whole: a day, an amount, a currency, and an account and a category that are named exactly as yours are. The model is told not to guess the account: when the picture does not show what paid, the entry is listed as not noted, unless you chose an account to fall back on. Incomes, refunds and transfers are listed and not noted.
+- **Twice**: a transaction of the same day, account and amount that is there already is not noted again, so a list that overlaps what you noted before, or the same picture given twice, adds nothing.
+- **It can misread**: check the amount, the day and the account before you confirm. A day has at most 30 pictures, one at a time, and a picture at most 40 entries. A JPEG or PNG of up to 12 MiB is taken, and made smaller before it is sent. A screenshot of a very long list is refused, because it would be too small to read: give it in parts. HEIC is not read: take a screenshot, or let the phone convert it.
+
 ## Import from MOZE
 
 - `maxos import moze` brings a MOZE CSV export into the ledger, always as drafts first. `plan` works out what the export comes to, adds the entries the mapping file (`mapping.yaml`) lacks to it, each marked `# guessed`, and writes a report, without touching the database. `apply` creates the reference data and records every row as a draft; running it again adds nothing twice. `confirm --month YYYY-MM` confirms one month in order (MOZE's balance adjustments included) and compares the month-end balances with the export. `verify` compares every confirmed month, and `status` shows how far each month has got.

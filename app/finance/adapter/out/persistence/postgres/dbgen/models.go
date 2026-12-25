@@ -115,6 +115,20 @@ type FinRecurringCharge struct {
 	CreatedAt    time.Time
 }
 
+type FinScan struct {
+	ID           uuid.UUID
+	Status       string
+	Entries      []byte
+	Remark       string
+	Failure      string
+	Model        string
+	InputTokens  int32
+	OutputTokens int32
+	Actor        string
+	RequestedAt  time.Time
+	FinishedAt   *time.Time
+}
+
 type FinTransaction struct {
 	ID             uuid.UUID
 	Kind           string

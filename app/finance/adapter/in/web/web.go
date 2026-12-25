@@ -82,18 +82,25 @@ type Ports struct {
 	RequestAnalysis usecase.RequestAnalysis
 	GetAnalysis     usecase.GetAnalysis
 	ListAnalyses    usecase.ListAnalyses
+
+	// What the pages that give a picture to a model call, on the same terms.
+	RequestScan usecase.RequestScan
+	GetScan     usecase.GetScan
 }
 
 // handlers are the pages, which share the use cases they call.
 type handlers struct {
 	p Ports
+	// fitting lets one picture at a time be made fit to send: it takes memory by the
+	// pixels of the picture.
+	fitting chan struct{}
 }
 
 // NewRegistrar returns the registrar that adds the pages of the finance context to
 // the site: the dashboard, the overview, the accounts, the transactions, the drafts, the statements of cards, the
 // budgets, the spending, the recurring charges, the rewards, the net worth, the cash flow, the investments and the review of a month.
 func NewRegistrar(p Ports) webserver.Registrar {
-	h := &handlers{p: p}
+	h := &handlers{p: p, fitting: make(chan struct{}, 1)}
 	return func(site *webserver.Site) {
 		site.Templates(templateFS, "templates/*.gohtml")
 
@@ -142,6 +149,12 @@ func NewRegistrar(p Ports) webserver.Registrar {
 			site.Post(analysesHref, h.requestAnalysis)
 			site.Get(analysesHref+"/{id}", h.analysis)
 		}
+		if site.Writes() && p.RequestScan != nil && p.GetScan != nil {
+			site.Nav(webserver.NavItem{Order: 2, Key: navScan, Label: "圖片記帳", Href: scanNewHref})
+			site.Get(scanNewHref, h.scanNew)
+			site.PostFiles(scansHref, maxUpload, h.requestScan)
+			site.Get(scansHref+"/{id}", h.scan)
+		}
 	}
 }
 
@@ -163,6 +176,7 @@ const (
 	navCashFlow     = "cashflow"
 	navExpense      = "expense"
 	navAnalyses     = "analyses"
+	navScan         = "scan"
 )
 
 // today is the day it is for the user, as a date at midnight UTC.
