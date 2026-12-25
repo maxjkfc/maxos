@@ -76,7 +76,7 @@ func TestTheToolsAreServedToTheOwnerOfTheTailnetAndToNoBrowser(t *testing.T) {
 		"a page of the same site": func(r *http.Request) { r.Header.Set("Origin", "https://"+tailnetHost) },
 		"a browser, by its kind":  func(r *http.Request) { r.Header.Set("Sec-Fetch-Site", "cross-site") },
 		"a browser, from itself":  func(r *http.Request) { r.Header.Set("Sec-Fetch-Site", "none") },
-		"a browser, by its mode":  func(r *http.Request) { r.Header.Set("Sec-Fetch-Mode", "no-cors") },
+		"a browser, by what for":  func(r *http.Request) { r.Header.Set("Sec-Fetch-Dest", "empty") },
 		"an empty origin":         func(r *http.Request) { r.Header["Origin"] = []string{""} },
 	} {
 		r := toolsRequest(call)
@@ -85,8 +85,44 @@ func TestTheToolsAreServedToTheOwnerOfTheTailnetAndToNoBrowser(t *testing.T) {
 			t.Errorf("the tools for %s: %d, want 403", name, rec.Code)
 		}
 	}
+	// What a browser of old, which says none of those, can send without asking first is
+	// not what the tools take: the body of a form is no call.
+	for _, contentType := range []string{"text/plain", "application/x-www-form-urlencoded", "multipart/form-data; boundary=x", ""} {
+		r := toolsRequest(call)
+		r.Header.Set("Content-Type", contentType)
+		if contentType == "" {
+			r.Header.Del("Content-Type")
+		}
+		if rec := served(handler, r); rec.Code != http.StatusUnsupportedMediaType {
+			t.Errorf("the tools for a body of %q: %d, want 415", contentType, rec.Code)
+		}
+	}
+	for _, method := range []string{"GET", "DELETE", "PUT", "OPTIONS"} {
+		r := toolsRequest(call)
+		r.Method = method
+		if rec := served(handler, r); rec.Code != http.StatusMethodNotAllowed {
+			t.Errorf("%s of the tools: %d, want 405", method, rec.Code)
+		}
+	}
 	if n := b.count(`SELECT count(*) FROM inbox_item`); n != 1 {
 		t.Errorf("%d notes, want that of the owner alone", n)
+	}
+	// The fetch of Node says its mode on every request, and is no browser.
+	node := toolsRequest(toolCall(t, "inbox_recent", map[string]any{}))
+	node.Header.Set("Sec-Fetch-Mode", "cors")
+	if rec := served(handler, node); rec.Code != http.StatusOK {
+		t.Errorf("the tools for a client that says Sec-Fetch-Mode alone: %d, want 200", rec.Code)
+	}
+	// In a container, as the service runs, the tools are for what comes from its network.
+	contained := withTools
+	contained.Container = true
+	inside, _ := pagesHandler(t, b.pool, fx.Options(cmd.TailnetRecordModule(contained), rates))
+	for from, want := range map[string]int{"172.18.0.1:5000": http.StatusOK, "203.0.113.7:5000": http.StatusForbidden} {
+		r := toolsRequest(`{"jsonrpc":"2.0","id":3,"method":"tools/list"}`)
+		r.RemoteAddr = from
+		if rec := served(inside, r); rec.Code != want {
+			t.Errorf("the tools in a container, from %s: %d, want %d", from, rec.Code, want)
+		}
 	}
 
 	// Without --mcp there are no tools, for the owner either; the pages are as they were.

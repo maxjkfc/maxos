@@ -79,9 +79,9 @@ internal/webtest                  測試用的 Access 替身（自簽金鑰）
 
 **Tailscale 上的 MCP**（`view tailnet --record --mcp`，`/mcp`；使用者決定，2026-12-25：要常駐的 HTTP MCP，開給自己 Tailscale 帳號的所有裝置，而不是只開在本機用密鑰）。
 
-- **為什麼**：`mcp-stdio` 是每個用戶端各自啟動的子程序，每次更新都要逐一重連。HTTP MCP 本來就是無狀態的（`mcpserver.Registry.HTTPHandler`，每個請求一個 server），所以放在常駐的 `record` 服務裡，更新後重啟對用戶端沒有影響；MacBook 等其他裝置也不必經 SSH。
+- **為什麼**：`mcp-stdio` 是每個用戶端各自啟動的子程序，每次更新都要逐一重連。HTTP MCP 本來就是無狀態的（`mcpserver.Registry.HTTPHandler`，每個請求一個 server），所以放在常駐的 `record` 服務裡，更新後重啟時用戶端不必重連（重啟當下的呼叫會失敗，用同一個 `idempotency_key` 再呼叫一次；更新增減了工具時，有快取工具清單的用戶端要重連才看得到）。停止時等進行中的請求最多 5 秒，之後直接關（用戶端可能開著不會結束的串流）；MacBook 等其他裝置也不必經 SSH。
 - **守門和頁面同一個**（`pagesAnd` 把 `/mcp` 掛在同一個 mux、同一個 `onlyTheOwner` 後面）：來源位址、主機名稱、`Tailscale-User-Login` 是擁有者、不是 funnel。回應經 `webserver.NoStore`。
-- **不收瀏覽器送的**（`notFromABrowser`）：`tailscale serve` 是照「哪台裝置」認人，不是照請求帶了什麼，所以擁有者任何一台裝置的瀏覽器裡、任何網站的頁面送到這個網址的請求都會被當成擁有者。瀏覽器跨站寫入一定帶 `Origin`，現代瀏覽器另外帶 `Sec-Fetch-*`；只要有其中任何一個就是 403。MCP 用戶端都不帶。頁面的表單另有自己的檢查（第 5 節）。
+- **不收瀏覽器送的**（`notFromABrowser`）：`tailscale serve` 是照「哪台裝置」認人，不是照請求帶了什麼，所以擁有者任何一台裝置的瀏覽器裡、任何網站的頁面送到這個網址的請求都會被當成擁有者。瀏覽器跨站寫入一定帶 `Origin`，現代瀏覽器另外帶 `Sec-Fetch-Site`、`Sec-Fetch-Dest`；只要有這三個之中的任何一個就是 403。`Sec-Fetch-Mode` 不看：Node 的 `fetch` 每個請求都帶它（用 TypeScript SDK 的用戶端會被誤擋），而會帶它的瀏覽器一定也帶 `Sec-Fetch-Site`。不帶任何一個的舊瀏覽器還有第二道：SDK 只收 `Content-Type: application/json` 的 POST，別的網站的頁面不先問（preflight，會帶 `Origin`）就送不出這種請求；測試釘住這一點。**不是網頁的東西仍然算擁有者**：會拿掉標頭的瀏覽器擴充功能、app、裝置上的任何程式。頁面的表單另有自己的檢查（第 5 節）。
 - **SDK 的 localhost 保護要關掉**（`HTTPHandlerBehindProxy`）：go-sdk 會拒絕「從 loopback 進來、Host 卻不是 localhost」的請求，而 `tailscale serve` 轉進來的每個請求都是這樣。主機名稱已經由守門檢查（要等於 `MAXOS_TAILSCALE_HOST`），比 SDK 的檢查嚴。`serve`（Cloudflare）不受影響，仍用原本的 handler。
 - **權限比頁面大**：全部工具都在（確認、作廢、改帳戶、設預算、對帳），不只是記草稿。使用者知道並接受：同一個 Tailscale 帳號的每台裝置、以及這台機器上連得到這個埠的程式，都有全部工具。
 - **身分**：`Source` 是 `mcp-tailnet`，`Actor` 是設定的登入帳號。

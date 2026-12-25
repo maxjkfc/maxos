@@ -145,10 +145,16 @@ func TailnetRecordModule(owner config.Tailnet) fx.Option {
 // from by the device it comes from, not by anything the sender holds, so a page of any
 // web site, open in a browser of the owner, would be the owner to the tools. A browser
 // says where such a request comes from (Origin, on every request that writes across
-// sites) or what kind it is (Sec-Fetch-Site); a client of the tools says neither.
+// sites) and what it is to (Sec-Fetch-Site, Sec-Fetch-Dest); a client of the tools says
+// none of these. Sec-Fetch-Mode is not asked about: the fetch of Node says it on every
+// request, and a browser that says it says Sec-Fetch-Site too.
+//
+// What is left for a browser that says none of them is what the SDK takes: only a POST
+// whose Content-Type is application/json, which a page of another site cannot send
+// without asking first (a preflight, which has an Origin).
 func notFromABrowser(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		for _, name := range []string{"Origin", "Sec-Fetch-Site", "Sec-Fetch-Mode", "Sec-Fetch-Dest"} {
+		for _, name := range []string{"Origin", "Sec-Fetch-Site", "Sec-Fetch-Dest"} {
 			if _, ok := r.Header[name]; ok {
 				http.Error(w, "forbidden: the tools are not for a browser", http.StatusForbidden)
 				return
