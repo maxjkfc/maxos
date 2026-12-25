@@ -1,0 +1,131 @@
+package webserver
+
+import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// TokenField is the field of a form that carries the token of the page it was on. A
+// template writes it as a hidden input with the Token of the layout's data.
+const TokenField = "token"
+
+// maxForm is the most a form may send. The forms are a few short fields.
+const maxForm = 64 << 10
+
+// tokenAge is how long the token of a form is good for: a page left open over a day
+// has to be loaded again.
+const tokenAge = 12 * time.Hour
+
+// minKey is the least a key of the tokens may be.
+const minKey = 32
+
+// Action does what a form asks for, and says which page of the site to show next. An
+// *Error is shown with its status; any other error is a 500.
+type Action func(r *http.Request) (next string, err error)
+
+// Writes reports whether the pages take forms: a registrar adds the pages that have
+// one, and its actions, only then.
+func (s *Site) Writes() bool { return s.key != nil }
+
+// Post has the action done for a form sent to the pattern, and then sends the browser
+// to the page it names (303), so that loading that page again sends nothing twice. It
+// is an error of the build when the pages do not take forms.
+//
+// An action is reached only by a form of a page of this site that the user loaded not
+// long ago: see Site.methods.
+func (s *Site) Post(pattern string, a Action) {
+	if !s.Writes() {
+		s.errs = append(s.errs, fmt.Errorf("webserver: route POST %s: these pages only read", pattern))
+		return
+	}
+	if !strings.HasPrefix(pattern, Prefix+"/") {
+		s.errs = append(s.errs, fmt.Errorf("webserver: route %q is not under %s", pattern, Prefix))
+		return
+	}
+	s.handle(http.MethodPost, pattern, func(w http.ResponseWriter, r *http.Request) {
+		next, err := a(r)
+		if err != nil {
+			s.renderError(w, r, err)
+			return
+		}
+		if !strings.HasPrefix(next, Prefix+"/") {
+			s.renderError(w, r, fmt.Errorf("webserver: the action of %s goes on to %q, which is not under %s", pattern, next, Prefix))
+			return
+		}
+		http.Redirect(w, r, next, http.StatusSeeOther)
+	})
+}
+
+// form lets a form through when it was sent by a page of this site, and carries the
+// token that page was given for the user. It reads the form, which an action then
+// finds in r.PostForm.
+func (s *Site) form(w http.ResponseWriter, r *http.Request) error {
+	if len(r.Header.Values("Sec-Fetch-Site")) == 0 {
+		return &Error{Status: http.StatusForbidden, Message: "這個瀏覽器沒有說表單是從哪裡送出的，所以不收。請用較新的瀏覽器（Safari 16.4、Chrome 76、Firefox 90 以上）。"}
+	}
+	if !fromThisSite(r) {
+		return &Error{Status: http.StatusForbidden, Message: "這個表單不是從這裡的頁面送出的。"}
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxForm)
+	if err := r.ParseForm(); err != nil {
+		return BadRequest("表單讀不出來。")
+	}
+	user, _ := UserFrom(r.Context())
+	if !s.tokenIsGood(user, r.PostForm.Get(TokenField)) {
+		return &Error{Status: http.StatusForbidden, Message: "這一頁開太久了。請回到上一頁重新整理，再送一次。"}
+	}
+	return nil
+}
+
+// fromThisSite reports whether the browser says a page of this site sent the request,
+// which every browser of today does with Sec-Fetch-Site. One that does not say is
+// refused: the Origin is no help, for a page sent with Referrer-Policy: no-referrer, as
+// these are, has its forms sent with an Origin of null.
+func fromThisSite(r *http.Request) bool {
+	site := r.Header.Values("Sec-Fetch-Site")
+	return len(site) == 1 && site[0] == "same-origin"
+}
+
+// token is what a form of a page shown to user now carries: the time, and the MAC of
+// the user and the time under the key of the site.
+func (s *Site) token(user User) string {
+	if !s.Writes() {
+		return ""
+	}
+	at := strconv.FormatInt(s.now().Unix(), 10)
+	return at + "." + hex.EncodeToString(s.mac(user, at))
+}
+
+func (s *Site) mac(user User, at string) []byte {
+	m := hmac.New(sha256.New, s.key)
+	m.Write([]byte(at))
+	m.Write([]byte{0})
+	m.Write([]byte(user.Name))
+	return m.Sum(nil)
+}
+
+func (s *Site) tokenIsGood(user User, token string) bool {
+	at, sum, ok := strings.Cut(token, ".")
+	if !ok {
+		return false
+	}
+	got, err := hex.DecodeString(sum)
+	if err != nil || !hmac.Equal(got, s.mac(user, at)) {
+		return false
+	}
+	unix, err := strconv.ParseInt(at, 10, 64)
+	if err != nil {
+		return false
+	}
+	age := s.now().Sub(time.Unix(unix, 0))
+	return age >= -time.Minute && age <= tokenAge
+}
+
+var errShortKey = errors.New("webserver: the key of the forms is shorter than 32 bytes")

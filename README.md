@@ -20,6 +20,7 @@ make up                  # start PostgreSQL (127.0.0.1:55432)
 make migrate             # apply migrations to the database maxos
 make view                # show the pages at http://127.0.0.1:8090/app/, on this machine only; shows the database MAXOS_DB_NAME in .env names
 make view-tailnet        # the same pages for your own Tailscale account, through `tailscale serve` (see Web pages below)
+make record-tailnet      # view-tailnet, and you can note expenses from the phone (see Web pages below)
 make check               # go vet + golangci-lint + go test against a real Postgres (maxos_test) + sqlc drift check
 make sqlc                # regenerate app/*/adapter/out/persistence/postgres/dbgen (Docker)
 make backup              # write the real ledger to ~/maxos-backups and check that the file restores
@@ -34,7 +35,7 @@ Commands (`maxos <command>`), configured through environment variables:
 | `migrate`   | Apply migrations                                                    | `MAXOS_DATABASE_URL`                                                      |
 | `serve`     | HTTP MCP endpoint at `/mcp` and the read-only pages under `/app/`, every request verified by Access JWT | `MAXOS_DATABASE_URL`, `MAXOS_ACCESS_TEAM_DOMAIN`, `MAXOS_ACCESS_AUD`      |
 | `view`      | The read-only pages on this machine only (`127.0.0.1`, `--port`, default 8090), with no sign-in and a database connection that refuses writes | `MAXOS_DATABASE_URL` |
-| `view tailnet` | The same pages for your own Tailscale account, through `tailscale serve` on this machine (listens on `127.0.0.1`, `--port`, default 8091) | `MAXOS_DATABASE_URL`, `MAXOS_TAILSCALE_HOST`, `MAXOS_TAILSCALE_LOGIN` |
+| `view tailnet` | The same pages for your own Tailscale account, through `tailscale serve` on this machine (listens on `127.0.0.1`, `--port`, default 8091); with `--record` also a page that notes expenses as drafts | `MAXOS_DATABASE_URL`, `MAXOS_TAILSCALE_HOST`, `MAXOS_TAILSCALE_LOGIN` |
 | `mcp-stdio` | MCP over stdio for local clients (actor `local`, source `mcp-stdio`) | `MAXOS_DATABASE_URL`                                                      |
 | `import moze plan\|apply\|confirm\|verify\|status\|void` | Bring a MOZE export into the ledger as drafts, confirm it month by month and compare it with the export (see [Import from MOZE](#import-from-moze) below) | `MAXOS_DATABASE_URL` (not for `plan`); `MAXOS_MOZE_DIR` is optional |
 
@@ -56,7 +57,7 @@ To look at the pages without Cloudflare, run `make view` and open http://127.0.0
 
 The pages of `serve` need the same Cloudflare Access setup as `/mcp` (issue #2): they sit behind the same Access verifier, so a request without a valid `Cf-Access-Jwt-Assertion` header gets the same `401` as `/mcp`, the `CF_Authorization` cookie alone is not honoured, and `serve` has no switch that turns verification off, locally included. The verifier and the security headers are in front of the whole server, including what its router answers on its own: without a token even `/`, `//app`, `/app/../mcp` or `OPTIONS *` is a `401` and never a redirect, a `404` or a bare `200`, so the paths that exist are not told to anyone who is not signed in. `/mcp` carries the same headers, with `Cache-Control: no-store, no-transform`. The public hostname of the tunnel has to route `/app/*` to the app as well as `/mcp`, and the Access application has to cover both paths. The tests sign their own tokens with a self-signed key (`internal/webtest`); real Access is not reachable from them.
 
-Design, routes and how a write action would be added later: [docs/design/web-readonly.md](docs/design/web-readonly.md).
+Design, routes and the one write action there is: [docs/design/web-readonly.md](docs/design/web-readonly.md).
 
 ### On a phone, through Tailscale
 
@@ -85,6 +86,16 @@ Turn it off, both parts: the forwarding outlives the program and a reboot, and w
 tailscale serve --https=443 off
 # and Ctrl-C in the terminal of make view-tailnet
 ```
+
+#### Noting expenses from the phone
+
+`maxos view tailnet --record` (`make record-tailnet`, in place of `make view-tailnet`) adds one page that writes, 記支出 (`/app/expenses/new`): an amount, a category, an account, a day and a description are noted as a draft, the way the tools of the AI note one, and the page lists the noted drafts with a button to confirm and one to discard each. Nothing counts until it is confirmed. Everything else is as `view tailnet`: the same guard, no `/mcp`, `127.0.0.1` only. What differs is that the connection to the database can write.
+
+With `--record` the limits below are no longer about reading only: every device of your Tailscale account, and any program on this machine that connects to the port, can note, confirm and discard drafts too.
+
+A form is taken only from a page of the site itself (the browser has to say `Sec-Fetch-Site: same-origin`: Safari and every browser of iOS from 16.4, Chrome from 76, Firefox from 90; an older one gets a `403` that says so) and with the token the page was given, which is good for twelve hours and for one run of the program: after a restart, load the page again. `view`, `view tailnet` without the flag and `serve` have no such page and answer a form with `405`.
+
+What it does not do: income, transfers and the other kinds, an expense in several lines or paid by someone else, changing a draft (discard it and note it again), voiding what is confirmed. Those are for the AI.
 
 Limits:
 

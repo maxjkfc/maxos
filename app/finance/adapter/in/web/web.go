@@ -5,7 +5,8 @@
 // the finance context, of the catalog for the names of areas, projects and parties,
 // and on pkg/webserver, which serves the pages behind the guard.
 //
-// Every page is read-only, and issues a fixed number of calls whatever number of
+// Every page is read-only but one, which is there only when the site takes forms (see
+// expense.go), and issues a fixed number of calls whatever number of
 // rows it shows: the lists that name what a row points at are read once each, and
 // the rows themselves come from one call.
 package web
@@ -64,6 +65,14 @@ type Ports struct {
 	ListProjects catalogusecase.ListProjects
 	ListParties  catalogusecase.ListParties
 	ListTags     catalogusecase.ListTags
+
+	// What the page that notes an expense calls. The page is there only on a site that
+	// takes forms (webserver.Site.Writes), whether these are given or not; they may be
+	// nil in an app that has no bookkeeping use cases, as view.
+	NoteExpense        usecase.NoteExpense
+	ListNotedDrafts    usecase.ListNotedDrafts
+	ConfirmNotedDrafts usecase.ConfirmNotedDrafts
+	DiscardNotedDraft  usecase.DiscardNotedDraft
 }
 
 // handlers are the pages, which share the use cases they call.
@@ -108,6 +117,14 @@ func NewRegistrar(p Ports) webserver.Registrar {
 		site.Get("/app/cashflow", h.cashFlow)
 		site.Get("/app/review", h.review)
 		site.Get("/app/investments", h.investments)
+
+		if site.Writes() && p.NoteExpense != nil && p.ListNotedDrafts != nil && p.ConfirmNotedDrafts != nil && p.DiscardNotedDraft != nil {
+			site.Nav(webserver.NavItem{Order: 1, Key: navExpense, Label: "記支出", Href: expenseHref})
+			site.Get(expenseHref, h.expenseForm)
+			site.Post("/app/expenses", h.noteExpense)
+			site.Post("/app/expenses/{id}/confirm", h.confirmNoted)
+			site.Post("/app/expenses/{id}/discard", h.discardNoted)
+		}
 	}
 }
 
@@ -126,6 +143,7 @@ const (
 	navRewards      = "rewards"
 	navRecurring    = "recurring"
 	navCashFlow     = "cashflow"
+	navExpense      = "expense"
 )
 
 // today is the day it is for the user, as a date at midnight UTC.

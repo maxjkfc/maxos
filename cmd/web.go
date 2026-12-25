@@ -72,6 +72,14 @@ type financeWebPorts struct {
 	ListProjects catalogusecase.ListProjects
 	ListParties  catalogusecase.ListParties
 	ListTags     catalogusecase.ListTags
+
+	// Only an app that has BookkeepingModule provides these. They are not what puts the
+	// page that notes an expense on a site: that is whether its pages take forms, which
+	// serve, that has these, does not.
+	NoteExpense        usecase.NoteExpense        `optional:"true"`
+	ListNotedDrafts    usecase.ListNotedDrafts    `optional:"true"`
+	ConfirmNotedDrafts usecase.ConfirmNotedDrafts `optional:"true"`
+	DiscardNotedDraft  usecase.DiscardNotedDraft  `optional:"true"`
 }
 
 func newFinanceWebRegistrar(p financeWebPorts) webserver.Registrar {
@@ -107,5 +115,9 @@ func newFinanceWebRegistrar(p financeWebPorts) webserver.Registrar {
 		ListProjects:          p.ListProjects,
 		ListParties:           p.ListParties,
 		ListTags:              p.ListTags,
+		NoteExpense:           p.NoteExpense,
+		ListNotedDrafts:       p.ListNotedDrafts,
+		ConfirmNotedDrafts:    p.ConfirmNotedDrafts,
+		DiscardNotedDraft:     p.DiscardNotedDraft,
 	})
 }

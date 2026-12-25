@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -28,10 +29,13 @@ const (
 )
 
 func newViewTailnetCmd() *cobra.Command {
-	var port uint16
+	var (
+		port   uint16
+		record bool
+	)
 	cmd := &cobra.Command{
 		Use:   "tailnet",
-		Short: "Show the read-only pages to the owner's Tailscale account, through `tailscale serve`",
+		Short: "Show the pages to the owner's Tailscale account, through `tailscale serve`; read-only unless --record",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			cfg, err := config.Load(false)
@@ -45,9 +49,13 @@ func newViewTailnetCmd() *cobra.Command {
 			if port == 0 {
 				return errors.New("--port must be a port from 1 to 65535")
 			}
+			if record {
+				return runUntilStopped(TailnetRecordApp(cfg, owner, port, cmd.OutOrStdout()))
+			}
 			return runUntilStopped(TailnetViewApp(cfg, owner, port, cmd.OutOrStdout()))
 		},
 	}
+	cmd.Flags().BoolVar(&record, "record", false, "also let the owner note expenses as drafts, and confirm or discard noted drafts")
 	// Not the port of view, so that both can run.
 	cmd.Flags().Uint16Var(&port, "port", 8091, "port to listen on")
 	return cmd
@@ -56,9 +64,39 @@ func newViewTailnetCmd() *cobra.Command {
 // TailnetViewApp is the app that view tailnet runs: the app of view, on this machine
 // only as well, for what `tailscale serve` passes on for owner.
 func TailnetViewApp(cfg config.Config, owner config.Tailnet, port uint16, out io.Writer, more ...fx.Option) *fx.App {
-	return localApp(cfg, port, TailnetViewModule(owner), func(addr string) string {
+	return localApp(cfg, port, true, TailnetViewModule(owner), func(addr string) string {
 		return fmt.Sprintf("\n  listening on %s, for `tailscale serve` to forward to\n\n  Ctrl-C to stop\n\n", addr)
 	}, out, more...)
+}
+
+// TailnetRecordApp is the app that view tailnet --record runs: that of view tailnet,
+// with a connection that writes, and the page that notes an expense as a draft and
+// confirms or discards the drafts that were noted. It is the only app whose pages write.
+func TailnetRecordApp(cfg config.Config, owner config.Tailnet, port uint16, out io.Writer, more ...fx.Option) *fx.App {
+	return localApp(cfg, port, false, TailnetRecordModule(owner), func(addr string) string {
+		return fmt.Sprintf("\n  listening on %s, for `tailscale serve` to forward to\n  the owner can note expenses: these pages write\n\n  Ctrl-C to stop\n\n", addr)
+	}, out, more...)
+}
+
+// TailnetRecordModule provides what view tailnet --record serves, for owner: the pages
+// with their one form, and the use cases behind it. It needs what TailnetViewModule
+// needs, and a rate.Source (RateModule). The key of the forms is made as the app starts,
+// so the forms of the pages that were open before have to be loaded again.
+func TailnetRecordModule(owner config.Tailnet) fx.Option {
+	return fx.Options(
+		InboxModule(),
+		BookkeepingModule(),
+		fx.Provide(func(pages *webserver.Registry) (http.Handler, error) {
+			if owner.Host == "" || owner.Login == "" {
+				return nil, errors.New("the pages for the tailnet need the name of this machine and the account of the owner: they are never served without them")
+			}
+			key := make([]byte, 32)
+			if _, err := rand.Read(key); err != nil {
+				return nil, fmt.Errorf("make the key of the forms: %w", err)
+			}
+			return pagesOnly(pages, owner.Login, onlyTheOwner(owner), key)
+		}),
+	)
 }
 
 // TailnetViewModule provides what view tailnet serves: the pages, and nothing that
@@ -69,7 +107,7 @@ func TailnetViewModule(owner config.Tailnet) fx.Option {
 		if owner.Host == "" || owner.Login == "" {
 			return nil, errors.New("the pages for the tailnet need the name of this machine and the account of the owner: they are never served without them")
 		}
-		return pagesOnly(pages, owner.Login, onlyTheOwner(owner))
+		return pagesOnly(pages, owner.Login, onlyTheOwner(owner), nil)
 	})
 }
 
