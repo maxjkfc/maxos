@@ -97,6 +97,12 @@ func newViewHandler(pages *webserver.Registry) (http.Handler, error) {
 // endpoint is not here. The pages only read unless formKey is given, which is the key
 // of the forms of pages that write (webserver.Registry.PagesThatWrite).
 func pagesOnly(pages *webserver.Registry, user string, guard webserver.Guard, formKey []byte) (http.Handler, error) {
+	return pagesAnd(pages, user, guard, formKey, nil)
+}
+
+// pagesAnd is pagesOnly, with tools at /mcp when it is given: behind the same guard, and
+// never kept by what passes the answer on.
+func pagesAnd(pages *webserver.Registry, user string, guard webserver.Guard, formKey []byte, tools http.Handler) (http.Handler, error) {
 	userOf := func(*http.Request) (webserver.User, bool) {
 		return webserver.User{Name: user}, true
 	}
@@ -112,6 +118,9 @@ func pagesOnly(pages *webserver.Registry, user string, guard webserver.Guard, fo
 	mux.Handle(webserver.Prefix+"/", web)
 	mux.Handle(webserver.Prefix, web)
 	mux.Handle("GET /{$}", http.RedirectHandler(webserver.Prefix+"/", http.StatusFound))
+	if tools != nil {
+		mux.Handle("/mcp", webserver.NoStore(tools))
+	}
 	return webserver.Secure(guard(mux)), nil
 }
 

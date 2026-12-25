@@ -104,10 +104,22 @@ func serveHTTP(
 		},
 		OnStop: func(ctx context.Context) error {
 			logger.Info("shutting down")
-			return srv.Shutdown(ctx)
+			// A client of the tools may hold a request open for as long as it likes, and
+			// waiting for it would outlast what stops the process: after a while what is
+			// still open is closed.
+			waiting, cancel := context.WithTimeout(ctx, shutdownWait)
+			defer cancel()
+			if err := srv.Shutdown(waiting); err != nil {
+				return srv.Close()
+			}
+			return nil
 		},
 	})
 }
+
+// shutdownWait is how long requests that are being answered are waited for when the
+// server stops: less than the ten seconds that Docker gives a container.
+const shutdownWait = 5 * time.Second
 
 // newHTTPHandler is what the server serves: the MCP endpoint at /mcp and the pages
 // under /app/, with the Access verifier and the security headers in front of the

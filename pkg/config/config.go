@@ -94,6 +94,8 @@ type Tailnet struct {
 	// `tailscale serve` publishes to itself only. It is no setting of the environment: the
 	// command says it.
 	Container bool
+	// MCP says that the tools are served beside the pages, at /mcp. The command says it.
+	MCP bool
 }
 
 // LoadTailnet reads the settings of `view tailnet`, apart from Load: no other command

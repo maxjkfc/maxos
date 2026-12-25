@@ -37,7 +37,7 @@ Commands (`maxos <command>`), configured through environment variables:
 | `serve`     | HTTP MCP endpoint at `/mcp` and the read-only pages under `/app/`, every request verified by Access JWT | `MAXOS_DATABASE_URL`, `MAXOS_ACCESS_TEAM_DOMAIN`, `MAXOS_ACCESS_AUD`      |
 | `view`      | The read-only pages on this machine only (`127.0.0.1`, `--port`, default 8090), with no sign-in and a database connection that refuses writes | `MAXOS_DATABASE_URL` |
 | `view tailnet` | The same pages for your own Tailscale account, through `tailscale serve` on this machine (listens on `127.0.0.1`, `--port`, default 8091; in a container with `--container`, see below); with `--record` also a page that notes expenses as drafts | `MAXOS_DATABASE_URL`, `MAXOS_TAILSCALE_HOST`, `MAXOS_TAILSCALE_LOGIN` |
-| `mcp-stdio` | MCP over stdio for local clients (actor `local`, source `mcp-stdio`) | `MAXOS_DATABASE_URL`                                                      |
+| `mcp-stdio` | MCP over stdio for local clients (actor `local`, source `mcp-stdio`); `view tailnet --record --mcp` serves the same tools over HTTP to your Tailscale account | `MAXOS_DATABASE_URL`                                                      |
 | `import moze plan\|apply\|confirm\|verify\|status\|void` | Bring a MOZE export into the ledger as drafts, confirm it month by month and compare it with the export (see [Import from MOZE](#import-from-moze) below) | `MAXOS_DATABASE_URL` (not for `plan`); `MAXOS_MOZE_DIR` is optional |
 
 The database URL carries no password: it is read from `PGPASSWORD` (`make` sets it from `POSTGRES_PASSWORD`, compose sets it for the `maxos` service), so `/`, `@` and `%` are safe in the password. Single-quote the value in `.env` (`POSTGRES_PASSWORD='...'`): `.env` is read by both bash and compose, and unquoted `&`, `$`, spaces or `#` are interpreted differently by each. When running binaries by hand, use `MAXOS_DATABASE_URL=postgres://maxos@127.0.0.1:55432/maxos?sslmode=disable` and export `PGPASSWORD`.
@@ -62,7 +62,7 @@ Design, routes and the one write action there is: [docs/design/web-readonly.md](
 
 ### On a phone, through Tailscale
 
-`maxos view tailnet` (`make view-tailnet`) shows the pages of `view` to your own Tailscale account and to no other account of the tailnet. It listens on `127.0.0.1` only, has no `/mcp` and cannot write. `tailscale serve`, run on the same machine, forwards HTTPS from the tailnet to it and says who is asking. A request is answered only when its `Host` is this machine's name in the tailnet and it carries exactly one `Tailscale-User-Login`, equal to your account; another account, a tagged device and Funnel get `403`.
+`maxos view tailnet` (`make view-tailnet`) shows the pages of `view` to your own Tailscale account and to no other account of the tailnet. It listens on `127.0.0.1` only, has no `/mcp` and cannot write (`--record` and `--mcp`, below, change the last two). `tailscale serve`, run on the same machine, forwards HTTPS from the tailnet to it and says who is asking. A request is answered only when its `Host` is this machine's name in the tailnet and it carries exactly one `Tailscale-User-Login`, equal to your account; another account, a tagged device and Funnel get `403`.
 
 Set both in `.env`; the command does not start without them:
 
@@ -108,13 +108,29 @@ Limits:
 - It needs Tailscale with a network interface of its own, as the macOS app has: `tailscale status --json | jq .TUN` must say `true`. `tailscaled --tun=userspace-networking` forwards connections from the tailnet to `127.0.0.1` itself, past `serve`, with whatever headers the sender writes.
 - Serve nothing else under the same name and port (`--set-path`): a script of another service there is of the same origin as the pages, and could read them in your browser.
 
+#### The tools through Tailscale
+
+`maxos view tailnet --record --mcp` also serves the MCP tools at `/mcp`, to the same Tailscale account, behind the same guard as the pages. It is all of the tools: they confirm, void, change accounts and set budgets, which the pages cannot. The `record` service of `compose.yaml` runs with it. A client connects to `https://<name of the machine in the tailnet>/mcp`, from this machine or any other device of the account, and has nothing to keep: no key, and no process of its own.
+
+```sh
+claude mcp add --transport http maxos https://mac-mini.example-tailnet.ts.net/mcp
+```
+
+Every request stands alone, so the service can be updated and started again without the clients connecting anew. A call made while it starts again fails, and can be made again with the same `idempotency_key`; a client that keeps the list of tools may have to connect anew to see a tool that an update added or changed. `maxos mcp-stdio` stays, for a client that can only start a process, as the Claude desktop app.
+
+What it adds to the limits above:
+
+- Every device of your Tailscale account, and every program on them that can send a request, has all of the tools. A phone that is lost while signed in to Tailscale is one.
+- Tailscale says who a request is from by the device, not by anything the sender holds. A page of any web site, open in a browser on one of your devices, could therefore send requests that count as yours, so the tools refuse what a browser sends: a request with an `Origin`, `Sec-Fetch-Site` or `Sec-Fetch-Dest` header gets a `403`, and only a `POST` of `application/json` is taken, which a page of another site cannot send without asking first. A client of the tools sends none of those headers (`Sec-Fetch-Mode` alone is let through: the `fetch` of Node sends it). What is not a web page still counts as you: a browser extension that removes headers, an app, any program on the device.
+- What a tool notes is recorded as from `mcp-tailnet`, by the login of the account.
+
 #### In a container, so that it stays up
 
-`make record-up` runs `view tailnet --record` as the `record` service of `compose.yaml` instead of in a terminal: Docker starts it again after a crash and when Docker itself starts (have it start when you log in). It needs `MAXOS_TAILSCALE_HOST` and `MAXOS_TAILSCALE_LOGIN` in `.env`, waits until the pages listen, and fails when they do not (`docker compose logs record` says why). Run it again after an update: it builds the new version. When the update has a migration, run `make record-migrate` first, which migrates the database that `MAXOS_DB_NAME` names (`make migrate` is of `maxos` whatever that says). `make record-down` stops and removes it, and so does `make down`. Stop it before restoring a backup. `tailscale serve --bg 8091` is the same, on the machine itself, and so is turning that off.
+`make record-up` runs `view tailnet --record --mcp` as the `record` service of `compose.yaml` instead of in a terminal: Docker starts it again after a crash and when Docker itself starts (have it start when you log in). It needs `MAXOS_TAILSCALE_HOST` and `MAXOS_TAILSCALE_LOGIN` in `.env`, waits until the pages listen, and fails when they do not (`docker compose logs record` says why). Run it again after an update: it builds the new version. When the update has a migration, run `make record-migrate` first, which migrates the database that `MAXOS_DB_NAME` names (`make migrate` is of `maxos` whatever that says). `make record-down` stops and removes it, and so does `make down`. Stop it before restoring a backup. `tailscale serve --bg 8091` is the same, on the machine itself, and so is turning that off.
 
 What differs from running it on the machine, and has to stay as `compose.yaml` has it:
 
-- The port is published to `127.0.0.1` of the machine only. In a container the pages cannot tell `tailscale serve` from anything else that reaches them (`--container`: they listen on every address of the container, and take requests from the private addresses of its network), so a port published to every interface (`"8091:8091"`) would let anyone on the local network write the headers and the drafts.
+- The port is published to `127.0.0.1` of the machine only. In a container the pages cannot tell `tailscale serve` from anything else that reaches them (`--container`: they listen on every address of the container, and take requests from the private addresses of its network), so a port published to every interface (`"8091:8091"`) would let anyone on the local network write the headers, and use all of the tools.
 - The service is on a network of its own with the database. A container put on that network could do the same, and so can any container that reaches the loopback of the machine (`host.docker.internal`): like a program on the machine, it is trusted.
 - On Linux it needs Docker Engine 28 or later: before that, a machine on the same network segment could reach a port published to `127.0.0.1`.
 - `--container` refuses to start outside a container, where it would listen on every interface of the machine.
