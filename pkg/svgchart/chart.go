@@ -45,9 +45,11 @@ const (
 	ClassNarrow = "chart-narrow"
 	// ClassAxis is on the <line> that marks zero under the columns.
 	ClassAxis = "chart-axis"
-	// ClassGrid is on the <line> across the height the largest column reaches.
+	// ClassGrid is on the <line> across the height the largest column reaches, and across the
+	// depth the lowest does in SignedColumns.
 	ClassGrid = "chart-grid"
-	// ClassScale is on the <text> that says what the largest column is.
+	// ClassScale is on the <text> that says what the largest column is, and the lowest in
+	// SignedColumns.
 	ClassScale = "chart-scale"
 	// ClassSub is on the <text> under the label of a column, such as its year.
 	ClassSub = "chart-sub"
@@ -136,7 +138,7 @@ func (c Chart) width() int {
 type Bar struct {
 	// Label is plain text, escaped.
 	Label string
-	// Value is the size of the bar; a negative Value is drawn as zero.
+	// Value is the size of the bar; a negative Value is drawn as zero, but by SignedColumns.
 	Value decimal.Decimal
 	// Text is the value as the caller formats it (e.g. "1,234.00 TWD"); plain
 	// text, escaped; may be empty.
@@ -298,9 +300,19 @@ func SignedColumns(c Chart, bars []Bar) template.HTML {
 	room := decimal.NewFromInt(int64(foot - top))
 	span := highest.Sub(lowest)
 	zero := decimal.NewFromInt(int64(foot))
+	least := decimal.NewFromInt(minLength)
 	if span.Sign() > 0 {
 		zero = decimal.NewFromInt(int64(top)).Add(room.Mul(highest).DivRound(span, divScale))
 	}
+	// A side that has a column has room for the shortest one, so that none goes past the
+	// line that says how far its side goes.
+	if highest.Sign() > 0 {
+		zero = decimal.Max(zero, decimal.NewFromInt(int64(top)).Add(least))
+	}
+	if lowest.Sign() < 0 {
+		zero = decimal.Min(zero, decimal.NewFromInt(int64(foot)).Sub(least))
+	}
+	above, below := zero.Sub(decimal.NewFromInt(int64(top))), decimal.NewFromInt(int64(foot)).Sub(zero)
 	slot := decimal.NewFromInt(int64(width-2*columnsPad)).DivRound(decimal.NewFromInt(int64(len(bars))), divScale)
 	barWidth := decimal.Min(
 		slot.Mul(decimal.NewFromInt(3)).DivRound(decimal.NewFromInt(5), divScale),
@@ -324,10 +336,10 @@ func SignedColumns(c Chart, bars []Bar) template.HTML {
 		s.openLink(b.Href)
 		switch {
 		case b.Value.Sign() > 0:
-			h := decimal.Max(room.Mul(b.Value).DivRound(span, divScale), decimal.NewFromInt(minLength))
+			h := decimal.Min(decimal.Max(above.Mul(b.Value).DivRound(highest, divScale), least), above)
 			s.rect(barClass(b), num(left), num(zero.Sub(h)), num(barWidth), num(h))
 		case b.Value.Sign() < 0:
-			h := decimal.Max(room.Mul(b.Value.Neg()).DivRound(span, divScale), decimal.NewFromInt(minLength))
+			h := decimal.Min(decimal.Max(below.Mul(b.Value).DivRound(lowest, divScale), least), below)
 			s.rect(barClass(b)+" "+ClassBarBelow, num(left), num(zero), num(barWidth), num(h))
 		}
 		s.text(ClassLabel, num(centre), itoa(columnsLabelY), "middle", b.Label)

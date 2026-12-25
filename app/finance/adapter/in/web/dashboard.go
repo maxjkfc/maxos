@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/shopspring/decimal"
 
@@ -49,8 +50,12 @@ type dashboardView struct {
 	Worth, WorthNarrow template.HTML
 	WorthNow           *amountView
 	WorthHref          string
-	StepLabel          string
-	Steps              []dashboardStep
+	// WorthMissing are the codes of what has no price today, which WorthNow is without, and
+	// WorthGaps tells that an earlier month is without something too.
+	WorthMissing []string
+	WorthGaps    bool
+	StepLabel    string
+	Steps        []dashboardStep
 
 	Bars       template.HTML
 	Categories []dashboardCategory
@@ -117,16 +122,21 @@ func (h *handlers) dashboard(r *http.Request) (webserver.Page, error) {
 	v.Chart, v.ChartNarrow = stepCharts(names, p, report, v.Steps, "dashboard-expense", "支出", func(s usecase.PeriodStep) decimal.Decimal { return s.Expense })
 	v.IncomeChart, v.IncomeChartNarrow = stepCharts(names, p, report, v.Steps, "dashboard-income", "收入", func(s usecase.PeriodStep) decimal.Decimal { return s.Income })
 	v.SavedChart, v.SavedChartNarrow = savedCharts(names, p, report, v.Steps)
-	worth, err := h.p.GetNetWorth.GetNetWorth(ctx, usecase.GetNetWorthInput{})
-	if err != nil {
-		return webserver.Page{}, fail(err)
-	}
-	v.Worth, v.WorthNarrow = worthCharts(names, worth.Months)
-	if len(worth.Months) > 0 {
-		// It is an amount, not a change: it has a sign only when it is below nothing.
-		v.WorthNow = new(names.base(worth.Total))
-	}
 	v.WorthHref = webserver.Prefix + "/networth"
+	// The net worth asks for prices, which may be waited for: a period to come shows none of it.
+	if report.Begun {
+		worth, err := h.p.GetNetWorth.GetNetWorth(ctx, usecase.GetNetWorthInput{})
+		if err != nil {
+			return webserver.Page{}, fail(err)
+		}
+		v.Worth, v.WorthNarrow = worthCharts(names, worth.Months)
+		if n := len(worth.Months); n > 0 {
+			// It is an amount, not a change: it has a sign only when it is below nothing.
+			v.WorthNow = new(names.base(worth.Total))
+			v.WorthMissing = worth.Months[n-1].Missing
+			v.WorthGaps = slices.ContainsFunc(worth.Months[:n-1], func(m usecase.NetWorthMonth) bool { return len(m.Missing) > 0 })
+		}
+	}
 	for _, t := range listed.Transactions {
 		v.Rows = append(v.Rows, buildRow(names, t, h.location()))
 	}
@@ -235,23 +245,32 @@ func savedCharts(r *refs, p period, in usecase.PeriodReport, steps []dashboardSt
 }
 
 // worthCharts draws the net worth at the end of each month, the one today is in last, for a
-// wide screen and for a phone. The columns stand on nothing: a net worth below it has none,
-// and the page of the net worth says it in its table.
+// wide screen and for a phone. A month that is without what had no price says so in what
+// is read of its column. When a month is below nothing the columns hang from the line
+// along zero.
 func worthCharts(r *refs, months []usecase.NetWorthMonth) (wide, narrow template.HTML) {
-	if len(months) == 0 || slices.ContainsFunc(months, func(m usecase.NetWorthMonth) bool { return m.Total.IsNegative() }) {
+	if len(months) == 0 {
 		return "", ""
 	}
+	below := false
 	bars := make([]svgchart.Bar, len(months))
 	for i, m := range months {
+		below = below || m.Total.IsNegative()
 		total := r.base(m.Total)
-		bars[i] = svgchart.Bar{
-			Label: strconv.Itoa(int(m.Month.Month())) + "月", Value: m.Total, Text: total.Text + " " + total.Unit, Highlight: i == len(months)-1,
+		text := total.Text + " " + total.Unit
+		if len(m.Missing) > 0 {
+			text += "（不含 " + strings.Join(m.Missing, "、") + "）"
 		}
+		bars[i] = svgchart.Bar{Label: strconv.Itoa(int(m.Month.Month())) + "月", Value: m.Total, Text: text, Highlight: i == len(months)-1}
+	}
+	draw := svgchart.Columns
+	if below {
+		draw = svgchart.SignedColumns
 	}
 	chart := svgchart.Chart{ID: "dashboard-worth", Title: "每個月底的淨資產", MarkMax: true, NumbersApart: true}
-	wide = svgchart.Columns(chart, bars)
+	wide = draw(chart, bars)
 	chart.ID, chart.Width = "dashboard-worth-narrow", narrowChart
-	return wide, svgchart.Columns(chart, bars)
+	return wide, draw(chart, bars)
 }
 
 // stepLabel is what is written under a column: not under every one when there are too many for

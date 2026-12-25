@@ -1082,6 +1082,12 @@ details > ul {
   fill: var(--neg);
 }
 
+/* The one that is marked, below zero: it keeps the red, and has the edge of the mark. */
+.chart-bar-hl.chart-bar-below {
+  stroke: var(--bar-hl);
+  stroke-width: 1.5;
+}
+
 .chart-track {
   fill: var(--track);
 }
@@ -2074,15 +2080,9 @@ table.wide {
 }
 
 .why > summary {
-  display: inline-block;
+  width: fit-content;
   padding: 0.35rem 0;
   cursor: pointer;
-  text-decoration: underline dotted;
-  text-underline-offset: 0.2em;
-}
-
-.why > summary::before {
-  content: "ⓘ ";
 }
 
 .why > summary:hover {

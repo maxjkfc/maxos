@@ -57,11 +57,9 @@
 {{end}}{{with .Open}}<p class="due-line"><span class="due-when"><a href="{{.Href}}" aria-label="{{$name}} 本期的帳單">本期</a>　繳款日 <span class="nowrap">{{.DueOn}}</span>{{if .In}} <span class="due-in{{if .Soon}} due-soon{{end}}">{{.In}}</span>{{end}}</span><span class="row-figures">{{range .Amounts}}<span class="line">本期消費　{{template "amount" .}}</span>{{end}}</span></p>
 {{end}}</li>
 {{end}}</ul>
-{{end}}{{if or .Payments.SomeLast .Payments.SomeEmpty}}<details class="why"><summary>這些金額是什麼</summary>
-{{if .Payments.SomeLast}}<p class="stat-sub muted small">期末餘額是結帳時欠的。結帳之後已經繳了的，這裡仍會列出：有繳款日的卡到繳款日，沒有的到下一次結帳。</p>
-{{end}}{{if .Payments.SomeEmpty}}<p class="stat-sub muted small">帳單只算已確認的款項：沒有金額的，是還沒有已確認的款項，草稿確認之後才會有。</p>
-{{end}}</details>
-{{end}}{{if .Payments.Idle}}<p class="stat-sub muted small">{{if .Payments.Cards}}另有 {{.Payments.Idle}} 張卡{{else}}{{.Payments.Idle}} 張卡{{end}}目前沒有要繳的款項。</p>
+{{end}}{{if or .Payments.SomeLast .Payments.SomeEmpty}}<p class="stat-sub muted small">{{if .Payments.SomeLast}}期末餘額是結帳時欠的，已經繳了的也還列著。{{end}}{{if .Payments.SomeEmpty}}沒有金額的，是還沒有已確認的款項。{{end}}</p>
+{{if .Payments.SomeLast}}<details class="why"><summary>列到什麼時候</summary><p class="muted small">有繳款日的卡列到繳款日，沒有的列到下一次結帳。</p></details>
+{{end}}{{end}}{{if .Payments.Idle}}<p class="stat-sub muted small">{{if .Payments.Cards}}另有 {{.Payments.Idle}} 張卡{{else}}{{.Payments.Idle}} 張卡{{end}}目前沒有要繳的款項。</p>
 {{end}}</section>
 {{end}}
 

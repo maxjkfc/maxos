@@ -129,8 +129,17 @@ func TestTheDashboardOfAMonth(t *testing.T) {
 	f.worth = usecase.GetNetWorthOutput{Total: dec("1500"), Months: []usecase.NetWorthMonth{
 		{Month: date(2026, 10, 1), Total: dec("1000")}, {Month: date(2026, 11, 1), Total: dec("1500")},
 	}}
-	wantIn(t, between(f.site(t).page("/app/dashboard"), `id="worth-title"`, "</section>"), "10月: 1,000.00 TWD; 11月: 1,500.00 TWD", "今天", "1,500.00")
-	for _, id := range []string{"steps-title", "income-steps-title", "saved-steps-title", "worth-title", "dashboard-expense-title", "dashboard-income-title", "dashboard-saved-title"} {
+	page = f.site(t).page("/app/dashboard")
+	wantIn(t, between(page, `id="worth-title"`, "</section>"), "10月: 1,000.00 TWD; 11月: 1,500.00 TWD", "今天", "1,500.00")
+	wantNotIn(t, between(page, `id="worth-title"`, "</section>"), "查不到價格")
+	// What has no price is not in the figure, and the page says which, today and of the months before.
+	f.worth.Months[0].Missing, f.worth.Months[1].Missing = []string{"ETH"}, []string{"BTC"}
+	// A month below nothing is drawn too, hanging from the line along zero.
+	f.worth.Months[0].Total = dec("-200")
+	gaps := between(f.site(t).page("/app/dashboard"), `id="worth-title"`, "</section>")
+	wantIn(t, textOf(gaps), "不含 BTC：查不到價格", "有的月份有標的查不到價格")
+	wantIn(t, gaps, "10月: −200.00 TWD（不含 ETH）", "chart-bar-below")
+	for _, id := range []string{"steps-title", "income-steps-title", "saved-steps-title", "worth-title", "dashboard-expense-title", "dashboard-income-title", "dashboard-saved-title", "dashboard-worth-title"} {
 		if n := strings.Count(page, `id="`+id+`"`); n != 1 {
 			t.Errorf("id %s is on the page %d times, want once", id, n)
 		}

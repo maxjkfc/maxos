@@ -199,7 +199,7 @@ func TestAnAccountWhoseBalanceTheDraftsMakeNothingIsListedWithWhatIsConfirmedOfI
 	wantCell(t, balanceRow(page, cash), "num", "30.00 TWD")
 	// The checking account, the card and the spare card have nothing, and are all that is folded.
 	wantIn(t, page, "<summary>餘額皆為零的帳戶（3）</summary>")
-	wantNotIn(t, between(page, "<summary>", "</details>"), "空帳戶")
+	wantNotIn(t, between(page, `<details class="zero-accounts">`, "</details>"), "空帳戶")
 }
 
 // The quantity of an account that the drafts make nothing is still a line when it also owes in
