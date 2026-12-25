@@ -988,7 +988,7 @@ func TestTheSpendingBesideTheMonthsBefore(t *testing.T) {
 	page := s.page("/app/spending")
 	table := between(page, "<caption>各類別的支出和之前比較</caption>", "</table>")
 	wantIn(t, page, "只和同樣的天數比", "2026-11-01 到 2026-11-21", "2026-10-01 到 2026-10-21", "去年同期沒有支出")
-	wantIn(t, table, `<th scope="row" class="nowrap">合計</th>`, "−150.00", `<th scope="row" class="nowrap">飲食</th>`, "&#43;60.00")
+	wantIn(t, table, `<th scope="row" role="rowheader" class="nowrap">合計</th>`, "−150.00", `<th scope="row" role="rowheader" class="nowrap">飲食</th>`, "&#43;60.00", `data-label="上個月（相差）"`)
 	wantNotIn(t, table, "去年", "neg")
 
 	f.compared.Days.To = date(2026, time.November, 30)

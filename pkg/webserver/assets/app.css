@@ -858,6 +858,15 @@ table.wide {
   min-width: 54rem;
 }
 
+/* A table of many columns has less room between them, so that all of it is seen in the
+   widest the page gets. The selectors are no stronger than those of .stack below, which
+   come later and so decide what a cell is on a phone. */
+.dense th,
+.dense td {
+  padding-left: 0.5rem;
+  padding-right: 0.5rem;
+}
+
 @media (max-width: 40rem) {
   .site-nav a {
     padding: 0.55rem 0.5rem;
@@ -970,9 +979,15 @@ table.wide {
     font-weight: 600;
   }
 
+  /* A name has the whole width of its card, and wraps when it is longer than that. */
+  .stack th[scope="row"].nowrap {
+    white-space: normal;
+  }
+
   /* The tint and the dashed edge of a row go on the row, which holds its cells. */
   .stack tr.draft,
-  .stack tr.current {
+  .stack tr.current,
+  .stack tr.group-row {
     background: var(--surface-2);
   }
 
@@ -984,7 +999,9 @@ table.wide {
   .stack tr.draft > td,
   .stack tr.draft > th,
   .stack tr.current > td,
-  .stack tr.current > th {
+  .stack tr.current > th,
+  .stack tr.group-row > td,
+  .stack tr.group-row > th {
     background: transparent;
   }
 
