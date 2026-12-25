@@ -228,6 +228,44 @@ func TestHBarsLengths(t *testing.T) {
 	}
 }
 
+// What is above zero stands on the line along zero and what is below hangs from it; the room
+// is shared as the sizes are, and with nothing below zero the line is where Columns has it.
+func TestSignedColumnsStandOnAndHangFromTheLineAlongZero(t *testing.T) {
+	bars := []svgchart.Bar{
+		{Label: "a", Value: d("60"), Text: "+60"}, {Label: "b", Value: d("-30"), Text: "−30"}, {Label: "c", Value: d("0"), Text: "0"},
+	}
+	root := parse(t, svgchart.SignedColumns(chart, bars))
+	rects := root.byClass(svgchart.ClassBar)
+	// 90 units of room (36 to 126) for a span of 90: zero is at 96.
+	if y, h := attr(rects, "y"), attr(rects, "height"); !equal(y, []string{"36", "96"}) || !equal(h, []string{"60", "30"}) {
+		t.Errorf("columns at y %v of height %v", y, h)
+	}
+	if below := root.byClass(svgchart.ClassBarBelow); len(below) != 1 || attr(below, "y")[0] != "96" {
+		t.Errorf("%d columns are marked as below zero, want the second", len(below))
+	}
+	if axis := root.byClass(svgchart.ClassAxis); len(axis) != 1 || attr(axis, "y1")[0] != "96" {
+		t.Errorf("the line along zero: %v", attr(axis, "y1"))
+	}
+	if got := texts(root.byClass(svgchart.ClassScale)); !equal(got, []string{"+60", "−30"}) {
+		t.Errorf("scale texts = %v, want the largest and the lowest", got)
+	}
+	if labels := root.byClass(svgchart.ClassLabel); len(labels) != 3 {
+		t.Errorf("%d labels, want one under every column", len(labels))
+	}
+
+	above := parse(t, svgchart.SignedColumns(chart, vals("100", "50")))
+	if y, h := attr(above.byClass(svgchart.ClassBar), "y"), attr(above.byClass(svgchart.ClassBar), "height"); !equal(y, []string{"36", "88"}) || !equal(h, []string{"104", "52"}) {
+		t.Errorf("with nothing below zero: y %v, height %v, want those of Columns", y, h)
+	}
+	onlyBelow := parse(t, svgchart.SignedColumns(chart, vals("-10", "-5")))
+	if y, h := attr(onlyBelow.byClass(svgchart.ClassBar), "y"), attr(onlyBelow.byClass(svgchart.ClassBar), "height"); !equal(y, []string{"36", "36"}) || !equal(h, []string{"90", "45"}) {
+		t.Errorf("with nothing above zero: y %v, height %v", y, h)
+	}
+	if svgchart.SignedColumns(chart, nil) != "" {
+		t.Error("a chart of no bars")
+	}
+}
+
 func TestColumnsHeights(t *testing.T) {
 	tests := []struct {
 		name       string

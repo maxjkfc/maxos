@@ -31,6 +31,8 @@ const (
 	ClassBar = "chart-bar"
 	// ClassBarHighlight is added next to ClassBar on the highlighted bar.
 	ClassBarHighlight = "chart-bar-hl"
+	// ClassBarBelow is added next to ClassBar on a column of SignedColumns that is below zero.
+	ClassBarBelow = "chart-bar-below"
 	// ClassFill is on the <rect> of a Progress meter that is within its limit.
 	ClassFill = "chart-fill"
 	// ClassFillOver is on the <rect> of a Progress meter that exceeds its limit.
@@ -262,6 +264,93 @@ func Columns(c Chart, bars []Bar) template.HTML {
 	}
 	s.line(ClassAxis, itoa(columnsPad), itoa(columnsBaseline), itoa(width-columnsPad), itoa(columnsBaseline))
 	return s.finish()
+}
+
+// signedFoot is where the lowest column of SignedColumns ends when one is below zero: above
+// the baseline of Columns, so that what the lowest is can be written between it and the labels.
+const signedFoot = 126
+
+// SignedColumns draws the bars as columns side by side as Columns does, but for values that
+// may be below zero: the line along zero is where the values put it, a column above zero
+// stands on it and one below hangs from it, marked ClassBarBelow. The Text of the largest
+// column is written over a dashed line at the top, as MarkMax does, and that of the lowest
+// under one at the foot, when there is one below zero; no other number is written, they
+// belong in the table next to the chart. With nothing below zero the line along zero is
+// the baseline of Columns. It returns the empty string for no bars.
+func SignedColumns(c Chart, bars []Bar) template.HTML {
+	if len(bars) == 0 {
+		return ""
+	}
+	width := c.width()
+	height := columnsHeight
+	if slices.ContainsFunc(bars, func(b Bar) bool { return b.Sub != "" }) {
+		height += columnsSubExtra
+	}
+	highest, lowest := decimal.Zero, decimal.Zero
+	for _, b := range bars {
+		highest, lowest = decimal.Max(highest, b.Value), decimal.Min(lowest, b.Value)
+	}
+	top, foot := columnsBaseline-columnsMaxHeight, columnsBaseline
+	if lowest.Sign() < 0 {
+		foot = signedFoot
+	}
+	// The room is shared between what is above zero and what is below as their sizes are.
+	room := decimal.NewFromInt(int64(foot - top))
+	span := highest.Sub(lowest)
+	zero := decimal.NewFromInt(int64(foot))
+	if span.Sign() > 0 {
+		zero = decimal.NewFromInt(int64(top)).Add(room.Mul(highest).DivRound(span, divScale))
+	}
+	slot := decimal.NewFromInt(int64(width-2*columnsPad)).DivRound(decimal.NewFromInt(int64(len(bars))), divScale)
+	barWidth := decimal.Min(
+		slot.Mul(decimal.NewFromInt(3)).DivRound(decimal.NewFromInt(5), divScale),
+		decimal.NewFromInt(columnsMaxWidth),
+	)
+	half := decimal.NewFromInt(2)
+
+	var s svg
+	s.begin(c, kindOf(ClassColumns, width), width, height, describe(bars))
+	if highest.Sign() > 0 {
+		s.line(ClassGrid, itoa(columnsPad), itoa(top), itoa(width-columnsPad), itoa(top))
+		s.scaleText(bars, highest, top-columnsValueGap)
+	}
+	if lowest.Sign() < 0 {
+		s.line(ClassGrid, itoa(columnsPad), itoa(foot), itoa(width-columnsPad), itoa(foot))
+		s.scaleText(bars, lowest, foot+columnsValueGap+8)
+	}
+	for i, b := range bars {
+		centre := decimal.NewFromInt(columnsPad).Add(slot.Mul(decimal.NewFromInt(int64(i)))).Add(slot.DivRound(half, divScale))
+		left := centre.Sub(barWidth.DivRound(half, divScale))
+		s.openLink(b.Href)
+		switch {
+		case b.Value.Sign() > 0:
+			h := decimal.Max(room.Mul(b.Value).DivRound(span, divScale), decimal.NewFromInt(minLength))
+			s.rect(barClass(b), num(left), num(zero.Sub(h)), num(barWidth), num(h))
+		case b.Value.Sign() < 0:
+			h := decimal.Max(room.Mul(b.Value.Neg()).DivRound(span, divScale), decimal.NewFromInt(minLength))
+			s.rect(barClass(b)+" "+ClassBarBelow, num(left), num(zero), num(barWidth), num(h))
+		}
+		s.text(ClassLabel, num(centre), itoa(columnsLabelY), "middle", b.Label)
+		if b.Sub != "" {
+			s.text(ClassSub, num(centre), itoa(columnsSubY), "middle", b.Sub)
+		}
+		s.closeLink(b.Href)
+	}
+	s.line(ClassAxis, itoa(columnsPad), num(zero), itoa(width-columnsPad), num(zero))
+	return s.finish()
+}
+
+// scaleText writes the Text of the first bar of the value at the left of the chart, on the
+// baseline y.
+func (s *svg) scaleText(bars []Bar, value decimal.Decimal, y int) {
+	for _, b := range bars {
+		if b.Value.Equal(value) {
+			if b.Text != "" {
+				s.text(ClassScale, itoa(columnsPad), itoa(y), "start", b.Text)
+			}
+			return
+		}
+	}
 }
 
 // valueSpan places the text of the column with the given centre and left edge on a canvas of

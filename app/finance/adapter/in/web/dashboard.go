@@ -5,6 +5,7 @@ import (
 	"html/template"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 
 	"github.com/shopspring/decimal"
@@ -42,8 +43,14 @@ type dashboardView struct {
 
 	Chart, ChartNarrow             template.HTML
 	IncomeChart, IncomeChartNarrow template.HTML
-	StepLabel                      string
-	Steps                          []dashboardStep
+	SavedChart, SavedChartNarrow   template.HTML
+	// Worth is the net worth at the end of each of the last months, whatever the period is,
+	// and WorthNow what it is today; WorthHref is the page that says what it is made of.
+	Worth, WorthNarrow template.HTML
+	WorthNow           *amountView
+	WorthHref          string
+	StepLabel          string
+	Steps              []dashboardStep
 
 	Bars       template.HTML
 	Categories []dashboardCategory
@@ -109,6 +116,17 @@ func (h *handlers) dashboard(r *http.Request) (webserver.Page, error) {
 	}
 	v.Chart, v.ChartNarrow = stepCharts(names, p, report, v.Steps, "dashboard-expense", "支出", func(s usecase.PeriodStep) decimal.Decimal { return s.Expense })
 	v.IncomeChart, v.IncomeChartNarrow = stepCharts(names, p, report, v.Steps, "dashboard-income", "收入", func(s usecase.PeriodStep) decimal.Decimal { return s.Income })
+	v.SavedChart, v.SavedChartNarrow = savedCharts(names, p, report, v.Steps)
+	worth, err := h.p.GetNetWorth.GetNetWorth(ctx, usecase.GetNetWorthInput{})
+	if err != nil {
+		return webserver.Page{}, fail(err)
+	}
+	v.Worth, v.WorthNarrow = worthCharts(names, worth.Months)
+	if len(worth.Months) > 0 {
+		// It is an amount, not a change: it has a sign only when it is below nothing.
+		v.WorthNow = new(names.base(worth.Total))
+	}
+	v.WorthHref = webserver.Prefix + "/networth"
 	for _, t := range listed.Transactions {
 		v.Rows = append(v.Rows, buildRow(names, t, h.location()))
 	}
@@ -187,6 +205,52 @@ func stepCharts(r *refs, p period, in usecase.PeriodReport, steps []dashboardSte
 	chart := svgchart.Chart{ID: id, Title: p.title() + " 的" + what, MarkMax: true, NumbersApart: true}
 	wide = svgchart.Columns(chart, bars)
 	chart.ID, chart.Width = id+"-narrow", narrowChart
+	return wide, svgchart.Columns(chart, bars)
+}
+
+// savedCharts draws what was left of each step, what came in less what was spent, which is
+// below nothing when more was spent: for a wide screen and for a phone. There is no chart of a
+// period of one step, nor of one in which nothing was left or missing in any step.
+func savedCharts(r *refs, p period, in usecase.PeriodReport, steps []dashboardStep) (wide, narrow template.HTML) {
+	if len(in.Steps) < 2 {
+		return "", ""
+	}
+	any := false
+	bars := make([]svgchart.Bar, len(in.Steps))
+	for i, s := range in.Steps {
+		any = any || !s.Saved.IsZero()
+		amount := r.signed(model.BaseCurrencyID, s.Saved)
+		bars[i] = svgchart.Bar{
+			Label: stepLabel(p.Span, model.Span(in.Step), model.Days(s.Days), i, len(in.Steps)), Value: s.Saved,
+			Text: amount.Text + " " + amount.Unit, Href: steps[i].Href, Highlight: steps[i].Current,
+		}
+	}
+	if !any {
+		return "", ""
+	}
+	chart := svgchart.Chart{ID: "dashboard-saved", Title: p.title() + " 存下來的錢"}
+	wide = svgchart.SignedColumns(chart, bars)
+	chart.ID, chart.Width = "dashboard-saved-narrow", narrowChart
+	return wide, svgchart.SignedColumns(chart, bars)
+}
+
+// worthCharts draws the net worth at the end of each month, the one today is in last, for a
+// wide screen and for a phone. The columns stand on nothing: a net worth below it has none,
+// and the page of the net worth says it in its table.
+func worthCharts(r *refs, months []usecase.NetWorthMonth) (wide, narrow template.HTML) {
+	if len(months) == 0 || slices.ContainsFunc(months, func(m usecase.NetWorthMonth) bool { return m.Total.IsNegative() }) {
+		return "", ""
+	}
+	bars := make([]svgchart.Bar, len(months))
+	for i, m := range months {
+		total := r.base(m.Total)
+		bars[i] = svgchart.Bar{
+			Label: strconv.Itoa(int(m.Month.Month())) + "月", Value: m.Total, Text: total.Text + " " + total.Unit, Highlight: i == len(months)-1,
+		}
+	}
+	chart := svgchart.Chart{ID: "dashboard-worth", Title: "每個月底的淨資產", MarkMax: true, NumbersApart: true}
+	wide = svgchart.Columns(chart, bars)
+	chart.ID, chart.Width = "dashboard-worth-narrow", narrowChart
 	return wide, svgchart.Columns(chart, bars)
 }
 

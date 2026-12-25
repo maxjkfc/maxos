@@ -25,6 +25,10 @@
 <section class="card" aria-labelledby="income-steps-title">
 <h2 class="card-title" id="income-steps-title">{{.StepLabel}}的收入</h2>
 {{if .IncomeChart}}<div class="chart-pair">{{.IncomeChart}}{{.IncomeChartNarrow}}</div>{{else}}<p class="stat-empty">沒有已確認的收入。</p>{{end}}
+</section>
+<section class="card" aria-labelledby="saved-steps-title">
+<h2 class="card-title" id="saved-steps-title">{{.StepLabel}}存下來的錢</h2>
+{{if .SavedChart}}<div class="chart-pair">{{.SavedChart}}{{.SavedChartNarrow}}</div>{{else}}<p class="stat-empty">沒有已確認的收入與支出。</p>{{end}}
 </section>{{end}}
 <section class="card{{if gt (len .Steps) 1}} card-beside{{end}}" aria-labelledby="categories-title">
 <h2 class="card-title" id="categories-title">支出的類別</h2>
@@ -36,6 +40,13 @@
 <tbody>{{range .Categories}}<tr><th scope="row"><a href="{{.Href}}">{{.Name}}</a></th><td class="num">{{.Amount.Text}}</td><td class="num">{{.Share}}</td><td class="num">{{.Since.Text}}</td></tr>
 {{end}}</tbody></table></div></details>
 {{else}}<p class="stat-empty">沒有已確認的支出。</p>{{end}}
+</section>
+<section class="card" aria-labelledby="worth-title">
+<div class="card-head"><h2 class="card-title" id="worth-title">每個月底的淨資產</h2><a class="card-link" href="{{.WorthHref}}">查看淨資產</a></div>
+{{if .Worth}}{{with .WorthNow}}<p class="chart-key"><span class="key-swatch" aria-hidden="true"></span>今天 <strong>{{template "amount" .}}</strong></p>
+{{end}}<div class="chart-pair">{{.Worth}}{{.WorthNarrow}}</div>
+<p class="stat-sub muted small">最近十二個月，不隨上面選的期間變。</p>
+{{else}}<p class="stat-empty">還沒有可以畫的淨資產。</p>{{end}}
 </section>
 </div>
 {{else}}<p class="empty">{{.Nav.Title}} 還沒開始。</p>{{end}}

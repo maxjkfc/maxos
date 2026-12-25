@@ -118,7 +118,19 @@ func TestTheDashboardOfAMonth(t *testing.T) {
 	wantIn(t, text, "每日的收入")
 	wantIn(t, between(page, `id="income-steps-title"`, "</section>"), "2026-11 的收入", "20: 0.00 TWD; 21: 1,000.00 TWD")
 	wantIn(t, between(page, `id="steps-title"`, "</section>"), "2026-11 的支出", "20: 1,000.00 TWD; 21: 500.00 TWD")
-	for _, id := range []string{"steps-title", "income-steps-title", "dashboard-expense-title", "dashboard-income-title"} {
+	// What was left of each step is below nothing on the day more was spent, and marked so.
+	saved := between(page, `id="saved-steps-title"`, "</section>")
+	wantIn(t, saved, "2026-11 存下來的錢", "20: −1,000.00 TWD; 21: +510.00 TWD")
+	if n := strings.Count(saved, "chart-bar-below"); n != 2 {
+		t.Errorf("%d columns below nothing, want the one of the 20th in the wide chart and in the narrow one", n)
+	}
+	// The net worth has no chart until there is one, and is that of the months, not of the period.
+	wantIn(t, between(page, `id="worth-title"`, "</section>"), `href="/app/networth"`, "還沒有可以畫的淨資產")
+	f.worth = usecase.GetNetWorthOutput{Total: dec("1500"), Months: []usecase.NetWorthMonth{
+		{Month: date(2026, 10, 1), Total: dec("1000")}, {Month: date(2026, 11, 1), Total: dec("1500")},
+	}}
+	wantIn(t, between(f.site(t).page("/app/dashboard"), `id="worth-title"`, "</section>"), "10月: 1,000.00 TWD; 11月: 1,500.00 TWD", "今天", "1,500.00")
+	for _, id := range []string{"steps-title", "income-steps-title", "saved-steps-title", "worth-title", "dashboard-expense-title", "dashboard-income-title", "dashboard-saved-title"} {
 		if n := strings.Count(page, `id="`+id+`"`); n != 1 {
 			t.Errorf("id %s is on the page %d times, want once", id, n)
 		}
