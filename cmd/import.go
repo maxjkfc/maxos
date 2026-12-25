@@ -15,6 +15,7 @@ import (
 	"github.com/spf13/cobra"
 	"go.uber.org/fx"
 
+	financeusecase "github.com/maxjkfc/maxos/app/finance/usecase/port/in/usecase"
 	"github.com/maxjkfc/maxos/app/importer/adapter/in/cli"
 	"github.com/maxjkfc/maxos/app/importer/domain/model"
 	"github.com/maxjkfc/maxos/app/importer/usecase/port/in/usecase"
@@ -26,7 +27,7 @@ func newImportCmd() *cobra.Command {
 		Use:   "moze",
 		Short: "Import a MOZE export: plan, apply, confirm month by month, verify",
 	}
-	mozeCmd.AddCommand(newImportPlanCmd(), newImportApplyCmd(), newImportConfirmCmd(), newImportVerifyCmd(), newImportStatusCmd(), newImportVoidCmd())
+	mozeCmd.AddCommand(newImportPlanCmd(), newImportApplyCmd(), newImportConfirmCmd(), newImportVerifyCmd(), newImportStatusCmd(), newImportVoidCmd(), newImportRetireCmd())
 
 	root := &cobra.Command{
 		Use:   "import",
@@ -123,6 +124,49 @@ type importDeps struct {
 	Verify  usecase.Verify
 	Status  usecase.Status
 	Void    usecase.Void
+
+	Retire     financeusecase.RetireImport
+	Retirement financeusecase.GetImportRetirement
+}
+
+// newImportRetireCmd is the command the owner stops using the import with. It needs no
+// file: it says what retiring does, and does it with --yes.
+func newImportRetireCmd() *cobra.Command {
+	var yes bool
+	c := &cobra.Command{
+		Use:   "retire",
+		Short: "Stop using the import for good: apply, confirm and void then do nothing, and the tools may change what the import recorded",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return runImport(cmd, func(ctx context.Context, w io.Writer, uc importDeps) error {
+				at, err := uc.Retirement.GetImportRetirement(ctx)
+				if err != nil {
+					return err
+				}
+				if at != nil {
+					_, err := fmt.Fprintf(w, "匯入已經在 %s 停用，沒有再動什麼。\n", at.Local().Format(time.DateOnly))
+					return err
+				}
+				if !yes {
+					_, err := fmt.Fprint(w, "停用匯入之後：\n"+
+						"- apply、confirm、void 不再執行；plan、status、verify 還能看。\n"+
+						"- AI 的工具可以確認、捨棄匯入的草稿，作廢匯入的交易，也可以把有匯入交易的帳戶改名或封存。\n"+
+						"- 不能復原：工具改過匯入的交易與帳戶名稱之後，匯入認不出自己記的東西，再匯入會重複。\n"+
+						"還沒匯入的月份要先 apply、confirm 完再停用；停用之後那些月份只能用工具或手機一筆一筆記。\n"+
+						"什麼都沒有動。確定要停用，加上 --yes 再執行一次。\n")
+					return err
+				}
+				out, err := uc.Retire.RetireImport(ctx)
+				if err != nil {
+					return err
+				}
+				_, err = fmt.Fprintf(w, "匯入已停用（%s）。\n", out.RetiredAt.Local().Format(time.DateOnly))
+				return err
+			})
+		},
+	}
+	c.Flags().BoolVar(&yes, "yes", false, "retire the import; without it nothing is changed. It cannot be undone")
+	return c
 }
 
 // runImport runs one of the commands that work on the ledger: it puts the app together

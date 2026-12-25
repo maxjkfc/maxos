@@ -506,6 +506,31 @@ func TestTheToolsLeaveTheDraftsOfAnImportAlone(t *testing.T) {
 	if n := b.count(`SELECT count(*) FROM fin_transaction WHERE status = 'draft'`); n != 2 {
 		t.Errorf("%d drafts left, want both", n)
 	}
+
+	// Once the owner has retired the import, its drafts are confirmed and discarded as the others.
+	other := made(b.ledger.RecordExpense.RecordExpense(context.Background(), usecase.RecordExpenseInput{
+		RecordDetails: usecase.RecordDetails{IdempotencyKey: "moze:00000002", OccurredOn: day},
+		AccountID:     &b.cash.ID,
+		InstrumentID:  uuid.MustParse("00000000-0000-7000-8000-000000000001"),
+		Lines:         []usecase.CategoryLine{{CategoryID: b.lunch.ID, Amount: dec("50")}},
+	})).Transaction.ID.String()
+	b.retire()
+	b.ok("confirm_drafts", map[string]any{"ids": []string{imported}}, &struct{}{})
+	b.ok("discard_draft", map[string]any{"id": other}, &struct{}{})
+	if n := b.count(`SELECT count(*) FROM fin_transaction WHERE status = 'confirmed'`); n != 1 {
+		t.Errorf("%d confirmed, want the one of the import", n)
+	}
+	if d := b.drafts(); len(d) != 1 || d[0].ID != mine.Draft.ID {
+		t.Errorf("listed %+v, want only the draft of the tools", d)
+	}
+}
+
+// retire retires the import, as the owner does with `maxos import moze retire --yes`.
+func (b *books) retire() {
+	b.t.Helper()
+	if _, err := b.pool.Exec(context.Background(), `INSERT INTO fin_import_retired DEFAULT VALUES`); err != nil {
+		b.t.Fatalf("retire the import: %v", err)
+	}
 }
 
 func TestDiscardingKeepsTheWordsAndCanBeRepeated(t *testing.T) {

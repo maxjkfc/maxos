@@ -661,6 +661,39 @@ func (e importEnv) anExpenseCategory(l ledger) uuid.UUID {
 	return out.Categories[0].ID
 }
 
+// Retiring says what it does and changes nothing until it is told to with --yes. Then the
+// commands that change the ledger refuse, those that only read still run, and asking again
+// says since when.
+func TestARetiredImportChangesNothing(t *testing.T) {
+	e := newImportEnv(t)
+	e.must("plan")
+	e.review()
+	e.must("apply")
+	before := len(e.transactions(e.ledger()))
+
+	if out := e.must("retire"); !strings.Contains(out, "什麼都沒有動") || !strings.Contains(out, "--yes") {
+		t.Errorf("retire without --yes printed:\n%s", out)
+	}
+	e.must("apply") // it is still in use
+	if out := e.must("retire", "--yes"); !strings.Contains(out, "匯入已停用") {
+		t.Errorf("retire --yes printed:\n%s", out)
+	}
+	for _, args := range [][]string{{"apply"}, {"confirm", "--month", "2026-01"}, {"void"}} {
+		if out, err := e.moze(args...); err == nil || !strings.Contains(err.Error(), "匯入已經停用") {
+			t.Errorf("%v after retiring: err = %v, printed:\n%s", args, err, out)
+		}
+	}
+	if after := len(e.transactions(e.ledger())); after != before {
+		t.Errorf("%d transactions after the refusals, want the %d there were", after, before)
+	}
+	if out, err := e.moze("status"); err != nil {
+		t.Errorf("status after retiring: %v\n%s", err, out)
+	}
+	if out := e.must("retire", "--yes"); !strings.Contains(out, "已經在") {
+		t.Errorf("retire again printed:\n%s", out)
+	}
+}
+
 func TestImportRefusesToApplyBeforeTheMappingIsReviewed(t *testing.T) {
 	e := newImportEnv(t)
 	out, err := e.moze("apply")

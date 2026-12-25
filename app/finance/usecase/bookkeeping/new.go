@@ -70,6 +70,8 @@ type Deps struct {
 
 	SetCostBasis usecase.SetCostBasis
 
+	GetImportRetirement usecase.GetImportRetirement
+
 	Rates  rate.Source
 	Prices rate.History
 	Clock  clock.Clock

@@ -62,7 +62,7 @@ func (e *RateUnavailableError) Unwrap() error { return e.Err }
 var ErrWorthTooLittle = errors.New("is worth less than the ledger can hold")
 
 // NotNotedError is returned for a transaction that was not noted, such as one of an
-// import.
+// import, while the import is in use (see RetireImport).
 type NotNotedError struct{ ID uuid.UUID }
 
 func (e *NotNotedError) Error() string {
@@ -475,7 +475,8 @@ type AddAccountInput struct {
 // tools is neither renamed nor archived (ErrAccountImported): the import that made them
 // knows the account by its name, and would take every one of them for changed or add an
 // account of the old name, and it does not run while an account that its export names is
-// archived. Of the days of a card, the one that is not given stays as it is, and ClearDays
+// archived. Once the owner has retired the import (see RetireImport) such an account is
+// changed as any other. Of the days of a card, the one that is not given stays as it is, and ClearDays
 // takes both away. An account that still holds something, has instalments still to be
 // charged, or has a draft that moves it, is not archived (ErrAccountHolds, which says
 // what): the reports would go on counting what nothing can be recorded against.

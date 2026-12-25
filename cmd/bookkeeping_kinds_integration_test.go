@@ -410,10 +410,19 @@ func TestVoidingTakesBackWhatTheToolsRecordedAndNothingElse(t *testing.T) {
 		Lines:         []usecase.CategoryLine{{CategoryID: b.lunch.ID, Amount: dec("99")}},
 	})).Transaction.ID
 	made(b.ledger.Confirm.ConfirmTransactions(ctx, usecase.ConfirmTransactionsInput{IDs: []uuid.UUID{imported}}))
-	b.refused("void_transaction", map[string]any{"id": imported.String()}, "not recorded with these tools")
+	b.refused("void_transaction", map[string]any{"id": imported.String()}, "not recorded with these tools", "maxos import moze retire")
 	b.refused("void_transaction", map[string]any{"id": uuid.NewString()}, "refused", "not found")
 	if held := b.balances(); !slices.Equal(held, []string{"國泰Cube 信用卡 -99 TWD"}) {
 		t.Errorf("balances %q, want the import as it was", held)
+	}
+	// Once the owner has retired the import, what it recorded is voided as anything else.
+	b.retire()
+	var taken struct {
+		AlreadyVoid bool `json:"already_void"`
+	}
+	b.ok("void_transaction", map[string]any{"id": imported.String()}, &taken)
+	if held := b.balances(); taken.AlreadyVoid || len(held) != 0 {
+		t.Errorf("after the void of the import: already void %v, balances %q", taken.AlreadyVoid, held)
 	}
 }
 

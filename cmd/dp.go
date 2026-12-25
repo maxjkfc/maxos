@@ -34,6 +34,7 @@ import (
 	financerepo "github.com/maxjkfc/maxos/app/finance/usecase/port/out/repo"
 	financetx "github.com/maxjkfc/maxos/app/finance/usecase/port/out/tx"
 	financerecurring "github.com/maxjkfc/maxos/app/finance/usecase/recurring"
+	financeretirement "github.com/maxjkfc/maxos/app/finance/usecase/retirement"
 	financereview "github.com/maxjkfc/maxos/app/finance/usecase/review"
 	importerfile "github.com/maxjkfc/maxos/app/importer/adapter/out/file"
 	"github.com/maxjkfc/maxos/app/importer/usecase/moze"
@@ -163,6 +164,7 @@ func FinanceModule() fx.Option {
 			fx.Annotate(financepg.NewCostBasisRepo, fx.As(new(financerepo.CostBasisRepo))),
 			fx.Annotate(financepg.NewGoalRepo, fx.As(new(financerepo.GoalRepo))),
 			fx.Annotate(financepg.NewMixRepo, fx.As(new(financerepo.MixRepo))),
+			fx.Annotate(financepg.NewImportRetirementRepo, fx.As(new(financerepo.ImportRetirementRepo))),
 			fx.Annotate(financepg.NewPriceRepo, fx.As(new(financerateout.Store))),
 			fx.Annotate(postgres.NewDB, fx.As(new(financetx.Transactor))),
 		),
@@ -176,6 +178,7 @@ func FinanceModule() fx.Option {
 		financereview.Module(),
 		financerecurring.Module(),
 		financeperiod.Module(),
+		financeretirement.Module(),
 	)
 }
 

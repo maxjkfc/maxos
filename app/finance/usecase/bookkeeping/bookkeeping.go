@@ -54,6 +54,17 @@ func (s *Service) ListNotedDrafts(ctx context.Context, in usecase.ListNotedDraft
 	return out, nil
 }
 
+// left is whether a transaction is one to leave alone: one that was not noted, while the
+// import that recorded it is in use. Once the owner has retired the import nothing is.
+// The ledger is asked only for one that was not noted.
+func (s *Service) left(ctx context.Context, t usecase.Transaction) (bool, error) {
+	if t.InboxItemID != nil {
+		return false, nil
+	}
+	retired, err := s.d.GetImportRetirement.GetImportRetirement(ctx)
+	return retired == nil, err
+}
+
 // ConfirmNotedDrafts looks at every transaction before it confirms any. One that
 // another call confirms in between makes the ledger refuse them all, and asking again
 // finds it confirmed.
@@ -74,10 +85,14 @@ func (s *Service) ConfirmNotedDrafts(ctx context.Context, ids []uuid.UUID) (usec
 		}
 		order = append(order, id)
 		t, err := s.d.GetTransaction.GetTransaction(ctx, id)
+		left := false
+		if err == nil {
+			left, err = s.left(ctx, t)
+		}
 		switch {
 		case err != nil:
 			problems = append(problems, err)
-		case t.InboxItemID == nil:
+		case left:
 			problems = append(problems, &usecase.NotNotedError{ID: id})
 		case t.Status == string(model.StatusConfirmed):
 			byID[id] = t
@@ -117,8 +132,11 @@ func (s *Service) DiscardNotedDraft(ctx context.Context, id uuid.UUID) (bool, er
 	if err != nil {
 		return false, err
 	}
-	if t.InboxItemID == nil {
-		return false, &usecase.NotNotedError{ID: id}
+	if left, err := s.left(ctx, t); err != nil || left {
+		if err == nil {
+			err = &usecase.NotNotedError{ID: id}
+		}
+		return false, err
 	}
 	err = s.d.Discard.DiscardDraft(ctx, id)
 	if errors.Is(err, model.ErrNotFound) {
@@ -133,8 +151,11 @@ func (s *Service) VoidNotedTransaction(ctx context.Context, id uuid.UUID) (useca
 	if err != nil {
 		return usecase.VoidNotedTransactionOutput{}, err
 	}
-	if t.InboxItemID == nil {
-		return usecase.VoidNotedTransactionOutput{}, &usecase.NotNotedError{ID: id}
+	if left, err := s.left(ctx, t); err != nil || left {
+		if err == nil {
+			err = &usecase.NotNotedError{ID: id}
+		}
+		return usecase.VoidNotedTransactionOutput{}, err
 	}
 	dir, err := s.directory(ctx)
 	if err != nil {

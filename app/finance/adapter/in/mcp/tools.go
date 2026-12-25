@@ -100,7 +100,8 @@ func addListDraftsTool(s *sdk.Server, list usecase.ListNotedDrafts) {
 	sdk.AddTool(s, &sdk.Tool{
 		Name: "list_drafts",
 		Description: "List the drafts recorded with these tools that wait for the owner to confirm them. " +
-			"Show them to the owner before asking for a confirmation. Drafts of an import are not listed.",
+			"Show them to the owner before asking for a confirmation. Drafts of an import are not listed: find_transactions (status draft) shows them, " +
+			"and once the owner has retired the import they are confirmed and discarded as the others are.",
 		Annotations: &sdk.ToolAnnotations{Title: "Drafts to confirm", ReadOnlyHint: true, OpenWorldHint: new(false)},
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, in listInput) (*sdk.CallToolResult, listOutput, error) {
 		out, err := list.ListNotedDrafts(ctx, usecase.ListNotedDraftsInput{Limit: in.Limit, Offset: in.Offset})
