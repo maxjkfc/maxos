@@ -222,6 +222,8 @@ type Site struct {
 	// key signs the tokens of the forms; nil for pages that only read.
 	key []byte
 	now func() time.Time
+	// files are the paths whose form sends files, and the most bytes each may send.
+	files map[string]int64
 }
 
 // Nav adds an entry to the navigation.
@@ -466,7 +468,7 @@ func errorHeading(status int) string {
 		return "網址或參數有誤"
 	case http.StatusNotFound:
 		return "找不到"
-	case http.StatusMethodNotAllowed, http.StatusForbidden:
+	case http.StatusMethodNotAllowed, http.StatusForbidden, http.StatusRequestEntityTooLarge:
 		return "不能這樣操作"
 	default:
 		return "發生錯誤"

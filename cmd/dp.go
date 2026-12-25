@@ -39,6 +39,7 @@ import (
 	financerecurring "github.com/maxjkfc/maxos/app/finance/usecase/recurring"
 	financeretirement "github.com/maxjkfc/maxos/app/finance/usecase/retirement"
 	financereview "github.com/maxjkfc/maxos/app/finance/usecase/review"
+	financescan "github.com/maxjkfc/maxos/app/finance/usecase/scan"
 	importerfile "github.com/maxjkfc/maxos/app/importer/adapter/out/file"
 	"github.com/maxjkfc/maxos/app/importer/usecase/moze"
 	importermapping "github.com/maxjkfc/maxos/app/importer/usecase/port/out/mapping"
@@ -185,23 +186,26 @@ func FinanceModule() fx.Option {
 	)
 }
 
-// AnalysisModule wires the use cases that ask a model how a month's spending went: their
-// Postgres repo, and the model of model, asked through the Claude API with its key. An app
-// has it only when there is a key, and its pages ask only then. It needs FinanceModule,
-// whose reports the figures are read from, and a connection that writes. A test supplies
-// an advisor of its own instead (AnalysisModuleWith).
-func AnalysisModule(model config.Advisor) fx.Option {
-	return AnalysisModuleWith(financeclaude.New(financeclaude.URL, model.Key, model.Model))
+// ModelModule wires the use cases that ask a model: how a month's spending went, and what
+// expenses are on a picture, which are then noted as drafts. It has their Postgres repos,
+// and the model of model, asked through the Claude API with its key. An app has it only
+// when there is a key, and its pages ask only then. It needs FinanceModule, whose reports
+// the figures are read from, BookkeepingModule, which notes the drafts, and a connection
+// that writes. A test supplies an advisor of its own instead (ModelModuleWith).
+func ModelModule(model config.Advisor) fx.Option {
+	return ModelModuleWith(financeclaude.New(financeclaude.URL, model.Key, model.Model))
 }
 
-// AnalysisModuleWith is AnalysisModule with the model that is given.
-func AnalysisModuleWith(model financeadvisor.Advisor) fx.Option {
-	return fx.Module("analysis",
+// ModelModuleWith is ModelModule with the model that is given.
+func ModelModuleWith(model financeadvisor.Advisor) fx.Option {
+	return fx.Module("model",
 		fx.Provide(
 			fx.Annotate(financepg.NewAnalysisRepo, fx.As(new(financerepo.AnalysisRepo))),
+			fx.Annotate(financepg.NewScanRepo, fx.As(new(financerepo.ScanRepo))),
 			func() financeadvisor.Advisor { return model },
 		),
 		financeanalysis.Module(),
+		financescan.Module(),
 	)
 }
 

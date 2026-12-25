@@ -1,0 +1,13 @@
+{{define "content"}}{{with .Data}}
+{{with .Refused}}<p class="notice notice-refused" role="alert">{{.}}</p>
+{{end}}<form class="entry" method="post" action="/app/scans" enctype="multipart/form-data" aria-labelledby="scan-title">
+<h2 id="scan-title">給一張圖，請 AI 記成草稿</h2>
+<input type="hidden" name="token" value="{{$.Token}}">
+<label>圖片（收據、付款畫面或交易明細的截圖；JPEG、PNG 或 WebP）<input type="file" name="picture" accept="image/jpeg,image/png,image/webp" required></label>
+<label>圖上看不出帳戶時用這個（可以不選）<select name="account">
+<option value="">不指定：看不出來的就不記</option>
+{{template "choices" .Accounts}}</select></label>
+<button class="button-primary" type="submit">請 AI 讀這張圖</button>
+</form>
+<p class="muted small ask-note">按下去會把這張圖片送到 Anthropic 的 Claude API，連同帳戶的名稱與種類、支出類別的名稱，讓它從裡面選。餘額與其他交易不會送。圖片不會存下來。讀出來的支出只會記成草稿，要你在「記帳」頁確認才算數；收入、退款與轉帳這裡不記。</p>
+{{end}}{{end}}

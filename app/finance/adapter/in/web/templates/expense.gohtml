@@ -1,8 +1,3 @@
-{{define "choices"}}{{range .}}<optgroup label="{{.Label}}">
-{{range .Choices}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>
-{{end}}</optgroup>
-{{end}}{{end}}
-
 {{define "content"}}{{with .Data}}
 {{if not .Replaces}}<nav class="spans" aria-label="切換要記的種類">{{range .Kinds}}<a href="{{.Href}}"{{if .Selected}} aria-current="true"{{end}}>{{.Label}}</a>{{end}}</nav>
 {{end}}{{with .Gone}}<p class="notice notice-refused" role="alert">{{.}}</p>

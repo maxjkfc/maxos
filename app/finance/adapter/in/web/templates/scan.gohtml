@@ -1,0 +1,31 @@
+{{define "scanrow"}}<div class="noted-head"><span>{{with .Description}}{{.}}{{else}}（沒有讀到說明）{{end}}</span><span class="num">{{with .Amount}}{{.}}{{else}}—{{end}}</span></div>
+<div class="muted small">{{with .Day}}{{.}}{{else}}沒有日期{{end}}{{with .Account}}・{{.}}{{end}}{{with .Category}}・{{.}}{{end}}</div>{{end}}
+
+{{define "content"}}{{with .Data}}
+<p class="muted">{{.Asked}} 給的。</p>
+{{if .Pending}}{{if .Instead}}<p class="notice notice-refused" role="alert">上一張還在讀，所以剛才那張沒有收。等這張讀完再給。</p>
+{{end}}<p class="notice" role="status">AI 還在讀這張圖，通常不到一分鐘。這一頁每 {{.Refresh}} 秒會自己再載入一次，也可以<a href="{{.Href}}">現在就再載入</a>。</p>
+{{else}}{{if .Failed}}<p class="notice notice-refused" role="alert">{{.Failure}}</p>
+{{end}}{{with .Remark}}<p class="notice">AI 說：{{.}}</p>
+{{end}}
+<h2>記成草稿的（{{len .Noted}} 筆）</h2>
+{{if .Noted}}<ul class="noted">
+{{range .Noted}}<li class="card">
+{{template "scanrow" .}}
+<div class="small"><a href="{{.Href}}">看這筆草稿</a></div>
+</li>
+{{end}}</ul>
+<p class="ask-note"><a class="button" href="{{.Drafts}}">到「記帳」頁確認或丟掉</a></p>
+{{else}}<p class="empty">沒有。</p>
+{{end}}
+{{if .Skipped}}<h2>沒有記的（{{len .Skipped}} 筆）</h2>
+<ul class="noted">
+{{range .Skipped}}<li class="card">
+{{template "scanrow" .}}
+<div class="small neg">{{.Why}}</div>
+</li>
+{{end}}</ul>
+{{end}}
+{{if .Model}}<p class="muted small ask-note">這是 AI（{{.Model}}）從圖片讀出來的，可能讀錯：確認前請對一下金額、日期與帳戶。這次用了 {{.Input}} 個輸入 token、{{.Output}} 個輸出 token。</p>
+{{end}}{{end}}<p class="notice-more"><a href="{{.New}}">再給一張</a></p>
+{{end}}{{end}}
