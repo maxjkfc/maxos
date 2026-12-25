@@ -33,6 +33,7 @@ func (a *api) serve(t *testing.T) *claude.Client {
 		}
 		a.header = r.Header.Clone()
 		raw, _ := io.ReadAll(r.Body)
+		a.body = nil
 		if err := json.Unmarshal(raw, &a.body); err != nil {
 			t.Errorf("the question is no JSON: %v", err)
 		}
@@ -69,6 +70,50 @@ func TestTheQuestionIsOneMessageAndTheAnswerItsText(t *testing.T) {
 	}
 	if tokens, _ := a.body["max_tokens"].(float64); tokens <= 0 {
 		t.Errorf("max_tokens is %v, which the API requires", a.body["max_tokens"])
+	}
+}
+
+// A picture goes before the words, in base64, and a schema asks for an answer of that form.
+func TestAPictureAndASchemaAreSentAsTheAPITakesThem(t *testing.T) {
+	a := &api{status: http.StatusOK, answer: `{"model":"m","content":[{"type":"text","text":"{\"entries\":[]}"}],"stop_reason":"end_turn","usage":{}}`}
+	got, err := a.serve(t).Ask(t.Context(), advisor.Question{
+		System: "讀圖", Prompt: "今天是 2026-11-14。",
+		Picture: &advisor.Picture{MediaType: "image/png", Data: []byte("\x89PNG\r\n")},
+		Schema:  []byte(`{"type":"object","properties":{"entries":{"type":"array"}},"required":["entries"],"additionalProperties":false}`),
+	})
+	if err != nil || got.Text != `{"entries":[]}` {
+		t.Fatalf("the answer is %+v, %v", got, err)
+	}
+	messages, _ := a.body["messages"].([]any)
+	if len(messages) != 1 {
+		t.Fatalf("asked %v", a.body)
+	}
+	content, _ := messages[0].(map[string]any)["content"].([]any)
+	if len(content) != 2 {
+		t.Fatalf("the message has %v, want the picture and then the words", content)
+	}
+	image, _ := content[0].(map[string]any)
+	source, _ := image["source"].(map[string]any)
+	if image["type"] != "image" || source["type"] != "base64" || source["media_type"] != "image/png" || source["data"] != "iVBORw0K" {
+		t.Errorf("the picture is sent as %v", image)
+	}
+	if text, _ := content[1].(map[string]any); text["type"] != "text" || text["text"] != "今天是 2026-11-14。" {
+		t.Errorf("the words are sent as %v", content[1])
+	}
+	output, _ := a.body["output_config"].(map[string]any)
+	format, _ := output["format"].(map[string]any)
+	schema, _ := format["schema"].(map[string]any)
+	if format["type"] != "json_schema" || schema["type"] != "object" || schema["additionalProperties"] != false {
+		t.Errorf("the form of the answer is asked for as %v", a.body["output_config"])
+	}
+
+	// Without them the message is the words alone, and no form is asked for.
+	if _, err := a.serve(t).Ask(t.Context(), advisor.Question{Prompt: "x"}); err != nil {
+		t.Fatal(err)
+	}
+	messages, _ = a.body["messages"].([]any)
+	if _, asked := a.body["output_config"]; asked || messages[0].(map[string]any)["content"] != "x" {
+		t.Errorf("a question of words alone is sent as %v", a.body)
 	}
 }
 

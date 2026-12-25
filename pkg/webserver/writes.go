@@ -63,6 +63,22 @@ func (s *Site) Post(pattern string, a Action) {
 	})
 }
 
+// PostFiles is Post for a form that sends files (enctype multipart/form-data) of at most
+// most bytes in all, to a path that is written out, with no wildcard. The action finds
+// the fields in r.PostForm as ever, and the files in r.MultipartForm, which are kept in
+// memory. A form that sends more is answered 413.
+func (s *Site) PostFiles(path string, most int64, a Action) {
+	if strings.ContainsAny(path, "{} ") || most <= 0 {
+		s.errs = append(s.errs, fmt.Errorf("webserver: route POST %s: a form with files needs a path with no wildcard and a size", path))
+		return
+	}
+	if s.files == nil {
+		s.files = make(map[string]int64)
+	}
+	s.files[path] = most
+	s.Post(path, a)
+}
+
 // form lets a form through when it was sent by a page of this site, and carries the
 // token that page was given for the user. It reads the form, which an action then
 // finds in r.PostForm.
@@ -73,9 +89,22 @@ func (s *Site) form(w http.ResponseWriter, r *http.Request) error {
 	if !fromThisSite(r) {
 		return &Error{Status: http.StatusForbidden, Message: "這個表單不是從這裡的頁面送出的。"}
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, maxForm)
-	if err := r.ParseForm(); err != nil {
-		return BadRequest("表單讀不出來。")
+	if most, files := s.files[r.URL.Path]; files {
+		// The fields beside the files are a few short ones.
+		r.Body = http.MaxBytesReader(w, r.Body, most+maxForm)
+		// All of it in memory: nothing of a form is written to a disk.
+		if err := r.ParseMultipartForm(most + maxForm); err != nil {
+			var tooLarge *http.MaxBytesError
+			if errors.As(err, &tooLarge) {
+				return &Error{Status: http.StatusRequestEntityTooLarge, Message: "檔案太大了，這裡收不下。"}
+			}
+			return BadRequest("表單讀不出來。")
+		}
+	} else {
+		r.Body = http.MaxBytesReader(w, r.Body, maxForm)
+		if err := r.ParseForm(); err != nil {
+			return BadRequest("表單讀不出來。")
+		}
 	}
 	user, _ := UserFrom(r.Context())
 	if !s.tokenIsGood(user, r.PostForm.Get(TokenField)) {

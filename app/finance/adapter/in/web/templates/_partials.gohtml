@@ -64,3 +64,9 @@
 {{end}}</tbody>
 </table>
 </div>{{end}}
+
+{{/* The groups of options of a select. */}}
+{{define "choices"}}{{range .}}<optgroup label="{{.Label}}">
+{{range .Choices}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>
+{{end}}</optgroup>
+{{end}}{{end}}

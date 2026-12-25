@@ -143,7 +143,7 @@ func wantSameSchema(t *testing.T, name string, got, want []string) {
 // latestVersion is the version of the newest migration, which the test database is
 // at. The tests of an older migration begin at its version, by rolling the newer
 // ones back, which an empty database lets them do.
-const latestVersion = 19
+const latestVersion = 20
 
 // atVersion returns a database that has the migrations up to the version applied:
 // the template has them all, so the newer ones are rolled back.
@@ -1134,6 +1134,41 @@ func TestMigration0015GoesDownUnlessAGoalIsSet(t *testing.T) {
 		t.Fatalf("up to 0015 again: %v", err)
 	}
 	wantSameSchema(t, "the schema after up again", schema(t, pool), atFifteen)
+}
+
+func TestMigration0020GoesDownUnlessAPictureWasGiven(t *testing.T) {
+	ctx := context.Background()
+	pool, provider := atVersion(t, 20)
+	insert := `INSERT INTO fin_scan (id, actor, requested_at, status, finished_at, entries) VALUES (gen_random_uuid(), 'me', now(), $1, $2, $3)`
+	if _, err := pool.Exec(ctx, insert, "pending", nil, "[]"); err != nil {
+		t.Fatalf("give a picture: %v", err)
+	}
+	for name, row := range map[string][3]any{
+		"fin_scan_status_check":   {"read", "2026-11-14T00:00:00Z", "[]"},
+		"fin_scan_finished_check": {"done", nil, "[]"},
+		"fin_scan_entries_check":  {"pending", nil, `{"entries": []}`},
+	} {
+		if _, err := pool.Exec(ctx, insert, row[0], row[1], row[2]); err == nil || pgError(t, err).ConstraintName != name {
+			t.Errorf("a row that %s refuses: %v", name, err)
+		}
+	}
+	if _, err := provider.Down(ctx); err == nil {
+		t.Fatal("Down succeeded and dropped what was read")
+	}
+	if _, err := pool.Exec(ctx, `DELETE FROM fin_scan`); err != nil {
+		t.Fatalf("clear it, which the refusal has to have left: %v", err)
+	}
+	if _, err := provider.Down(ctx); err != nil {
+		t.Fatalf("Down with none: %v", err)
+	}
+	atNineteen := schema(t, pool)
+	if _, err := provider.UpTo(ctx, 20); err != nil {
+		t.Fatalf("up to 0020 again: %v", err)
+	}
+	if _, err := provider.Down(ctx); err != nil {
+		t.Fatalf("Down again: %v", err)
+	}
+	wantSameSchema(t, "the schema after up and down again", schema(t, pool), atNineteen)
 }
 
 func TestMigration0019GoesDownUnlessSomethingWasAsked(t *testing.T) {

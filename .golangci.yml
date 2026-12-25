@@ -361,6 +361,8 @@ linters:
             - github.com/maxjkfc/maxos/app/catalog/usecase/port/in/
             - github.com/maxjkfc/maxos/pkg/webserver$
             - github.com/maxjkfc/maxos/pkg/svgchart$
+            # A picture that a form sends is made small enough to pass on.
+            - github.com/maxjkfc/maxos/pkg/picture$
         finance-adapter-in-web-tests:
           list-mode: strict
           files:

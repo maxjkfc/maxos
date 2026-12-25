@@ -168,19 +168,10 @@ func (s *Service) ask(ctx context.Context, a model.Analysis) (advisor.Answer, er
 }
 
 func failureOf(err error) model.AnalysisFailure {
-	switch {
-	case errors.Is(err, advisor.ErrKey):
-		return model.AnalysisFailedKey
-	case errors.Is(err, advisor.ErrCredit):
-		return model.AnalysisFailedCredit
-	case errors.Is(err, advisor.ErrRefused):
-		return model.AnalysisFailedRefused
-	case errors.Is(err, advisor.ErrBusy), errors.Is(err, context.DeadlineExceeded):
-		return model.AnalysisFailedBusy
-	case errors.Is(err, errEmpty):
+	if errors.Is(err, errEmpty) {
 		return model.AnalysisFailedEmpty
 	}
-	return model.AnalysisFailedOther
+	return advisor.WhyNot(err)
 }
 
 // GetAnalysis returns the analysis as it stands now.

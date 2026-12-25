@@ -2363,6 +2363,11 @@ table.wide {
   max-width: 42rem;
 }
 
+/* What is said, or where to go on to, under a list of what was noted. */
+.noted + .ask-note {
+  margin-top: 0.85rem;
+}
+
 .answer h2 {
   margin: 1.25rem 0 0.4rem;
   font-size: 1rem;

@@ -64,11 +64,38 @@ type request struct {
 	MaxTokens int       `json:"max_tokens"`
 	System    string    `json:"system,omitempty"`
 	Messages  []message `json:"messages"`
+	// Output asks for an answer of a given form, when there is a schema.
+	// https://platform.claude.com/docs/en/build-with-claude/structured-outputs
+	Output *output `json:"output_config,omitempty"`
 }
 
 type message struct {
-	Role    string `json:"role"`
-	Content string `json:"content"`
+	Role string `json:"role"`
+	// Content is the text, or the picture and then the text.
+	// https://platform.claude.com/docs/en/build-with-claude/vision
+	Content any `json:"content"`
+}
+
+type block struct {
+	Type   string  `json:"type"`
+	Text   string  `json:"text,omitempty"`
+	Source *source `json:"source,omitempty"`
+}
+
+type source struct {
+	Type      string `json:"type"`
+	MediaType string `json:"media_type"`
+	// Data is the picture in base64, which encoding/json writes a []byte as.
+	Data []byte `json:"data"`
+}
+
+type output struct {
+	Format format `json:"format"`
+}
+
+type format struct {
+	Type   string          `json:"type"`
+	Schema json.RawMessage `json:"schema"`
 }
 
 // response is what the API answers with: the message of the model, or an error.
@@ -103,10 +130,17 @@ const (
 // Ask sends the question as one message and returns the text of the answer. The key is
 // in no error it returns.
 func (c *Client) Ask(ctx context.Context, q advisor.Question) (advisor.Answer, error) {
-	body, err := json.Marshal(request{
-		Model: c.model, MaxTokens: maxTokens, System: q.System,
-		Messages: []message{{Role: "user", Content: q.Prompt}},
-	})
+	ask := request{Model: c.model, MaxTokens: maxTokens, System: q.System, Messages: []message{{Role: "user", Content: q.Prompt}}}
+	if q.Picture != nil {
+		ask.Messages[0].Content = []block{
+			{Type: "image", Source: &source{Type: "base64", MediaType: q.Picture.MediaType, Data: q.Picture.Data}},
+			{Type: "text", Text: q.Prompt},
+		}
+	}
+	if len(q.Schema) > 0 {
+		ask.Output = &output{Format: format{Type: "json_schema", Schema: q.Schema}}
+	}
+	body, err := json.Marshal(ask)
 	if err != nil {
 		return advisor.Answer{}, fmt.Errorf("write the question: %w", err)
 	}

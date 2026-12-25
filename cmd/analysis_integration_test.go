@@ -23,6 +23,8 @@ type fakeModel struct {
 	mu    sync.Mutex
 	asked []financeadvisor.Question
 	gate  chan struct{}
+	// read is what it answers a question that comes with a picture.
+	read string
 }
 
 func (m *fakeModel) Ask(ctx context.Context, q financeadvisor.Question) (financeadvisor.Answer, error) {
@@ -35,6 +37,9 @@ func (m *fakeModel) Ask(ctx context.Context, q financeadvisor.Question) (finance
 		case <-ctx.Done():
 			return financeadvisor.Answer{}, ctx.Err()
 		}
+	}
+	if q.Picture != nil {
+		return financeadvisor.Answer{Text: m.read, Model: "claude-test", InputTokens: 1500, OutputTokens: 120}, nil
 	}
 	return financeadvisor.Answer{Text: "## 結論\n這個月只花了一筆。\n\n- 飲食 135", Model: "claude-test", InputTokens: 900, OutputTokens: 40}, nil
 }
@@ -56,7 +61,7 @@ func TestFormsAtTheSameMomentAskTheModelOnce(t *testing.T) {
 	pages, _ := pagesHandler(t, b.pool, fx.Options(
 		cmd.TailnetRecordModule(tailnetOwner),
 		fx.Provide(func() financerate.Source { return b.rates }),
-		cmd.AnalysisModuleWith(model),
+		cmd.ModelModuleWith(model),
 	))
 	token := formToken.FindStringSubmatch(served(pages, servedRequest("GET", "/app/analyses")).Body.String())
 	if token == nil {
@@ -109,7 +114,7 @@ func TestTheSpendingOfAMonthIsAskedOfAModelFromThePages(t *testing.T) {
 	pages, _ := pagesHandler(t, b.pool, fx.Options(
 		cmd.TailnetRecordModule(tailnetOwner),
 		fx.Provide(func() financerate.Source { return b.rates }),
-		cmd.AnalysisModuleWith(model),
+		cmd.ModelModuleWith(model),
 	))
 
 	// An expense that is noted and confirmed is among the figures.
