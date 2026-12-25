@@ -44,12 +44,13 @@ type RequestScan interface {
 
 // RequestScanInput is the picture.
 type RequestScanInput struct {
-	// MediaType is "image/jpeg", "image/png", "image/webp" or "image/gif", and Picture
-	// the bytes of it.
+	// MediaType is "image/jpeg" or "image/png", and Picture the bytes of it. What a
+	// camera adds to a photograph, such as where it was taken, goes on with it: the one
+	// who gives it takes that out first.
 	MediaType string
 	Picture   []byte
 	// Account, when set, is the name of the account that paid what the picture does not
-	// tell the account of.
+	// tell the account of: one that can pay an expense, which a loan cannot.
 	Account string
 	// Actor is who gives it.
 	Actor string

@@ -121,10 +121,14 @@ type response struct {
 	} `json:"error"`
 }
 
-// The reasons to stop that are told apart; any other is an answer that is whole.
+// The reasons to stop that are told apart. Only an answer that ended of itself is whole:
+// one that reached the most it may be, or did not keep to the form it was asked for, or
+// stopped for any reason that is not known here, is not to be read as what was asked for.
+// https://platform.claude.com/docs/en/build-with-claude/structured-outputs/troubleshooting
 const (
-	stoppedAtMost  = "max_tokens"
-	stoppedRefused = "refusal"
+	stoppedOfItself   = "end_turn"
+	stoppedAtSequence = "stop_sequence"
+	stoppedRefused    = "refusal"
 )
 
 // Ask sends the question as one message and returns the text of the answer. The key is
@@ -181,7 +185,7 @@ func (c *Client) Ask(ctx context.Context, q advisor.Question) (advisor.Answer, e
 		}
 	}
 	return advisor.Answer{
-		Text: strings.TrimSpace(text.String()), Truncated: out.StopReason == stoppedAtMost, Model: out.Model,
+		Text: strings.TrimSpace(text.String()), Truncated: out.StopReason != stoppedOfItself && out.StopReason != stoppedAtSequence, Model: out.Model,
 		InputTokens: out.Usage.InputTokens, OutputTokens: out.Usage.OutputTokens,
 	}, nil
 }

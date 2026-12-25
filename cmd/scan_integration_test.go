@@ -2,6 +2,9 @@ package cmd_test
 
 import (
 	"bytes"
+	"image"
+	_ "image/jpeg" // What is sent on is a JPEG.
+	"image/png"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -64,7 +67,11 @@ func TestAPictureGivenOnThePagesBecomesDrafts(t *testing.T) {
 	if form.Code != http.StatusOK || token == nil || !strings.Contains(form.Body.String(), `<option value="國泰Cube 信用卡">`) {
 		t.Fatalf("the page that takes a picture: %d\n%s", form.Code, form.Body)
 	}
-	png := []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR")
+	var encoded bytes.Buffer
+	if err := png.Encode(&encoded, image.NewRGBA(image.Rect(0, 0, 30, 40))); err != nil {
+		t.Fatal(err)
+	}
+	png := encoded.Bytes()
 
 	// A form that does not come from the page gives nothing.
 	if rec := served(pages, givenPicture(t, "not-the-token", png)); rec.Code != http.StatusForbidden {
@@ -93,10 +100,14 @@ func TestAPictureGivenOnThePagesBecomesDrafts(t *testing.T) {
 		}
 	}
 	asked := model.questions()
-	if len(asked) != 1 || asked[0].Picture == nil || !bytes.Equal(asked[0].Picture.Data, png) || asked[0].Picture.MediaType != "image/png" || len(asked[0].Schema) == 0 {
+	if len(asked) != 1 || asked[0].Picture == nil || asked[0].Picture.MediaType != "image/jpeg" || len(asked[0].Schema) == 0 {
 		t.Fatalf("the model was asked %d times, with the picture or not", len(asked))
 	}
-	for _, want := range []string{"今天是 2026-11-14。", "- 國泰Cube 信用卡（card", "- 飲食/午餐\n", "TWD"} {
+	// The picture is sent written anew: the same picture, and nothing else of the file.
+	if cfg, kind, err := image.DecodeConfig(bytes.NewReader(asked[0].Picture.Data)); err != nil || kind != "jpeg" || cfg.Width != 30 || cfg.Height != 40 {
+		t.Errorf("the model was sent a %s of %dx%d, %v: want the picture as a JPEG of 30x40", kind, cfg.Width, cfg.Height, err)
+	}
+	for _, want := range []string{"今天是 2026-11-14。", "- 國泰Cube 信用卡（card）", "- 飲食/午餐\n", "TWD"} {
 		if !strings.Contains(asked[0].Prompt, want) {
 			t.Errorf("the model is not told %q:\n%s", want, asked[0].Prompt)
 		}
@@ -114,8 +125,12 @@ func TestAPictureGivenOnThePagesBecomesDrafts(t *testing.T) {
 	}
 	drafts := served(pages, servedRequest("GET", "/app/expenses/new")).Body.String()
 	id := draftForm.FindStringSubmatch(drafts)
-	if id == nil || !strings.Contains(drafts, "便當") {
+	if id == nil || !strings.Contains(drafts, "池上便當 便當") {
 		t.Fatalf("the draft is not where drafts are confirmed:\n%s", drafts)
+	}
+	// What was read may be wrong: the draft can be changed there, as one that was typed.
+	if !strings.Contains(drafts, `href="/app/expenses/new?kind=expense&amp;replaces=`+id[1]+`"`) && !strings.Contains(drafts, "replaces="+id[1]) {
+		t.Errorf("the draft that was read off the picture cannot be changed on the page:\n%s", drafts)
 	}
 	if n := b.count(`SELECT count(*) FROM inbox_item WHERE source = 'web-scan' AND payload::text LIKE '%從圖片讀出%135%'`); n != 1 {
 		t.Errorf("%d inbox items keep what was read off the picture, want 1", n)

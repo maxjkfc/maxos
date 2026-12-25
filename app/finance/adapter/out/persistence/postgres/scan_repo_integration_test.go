@@ -88,8 +88,8 @@ func TestAScanKeepsWhatWasReadAndWhatCameOfIt(t *testing.T) {
 		t.Errorf("after the failure: %+v, %v", got, err)
 	}
 	third := give(asked.Add(2 * time.Hour))
-	if listed, err := scans.List(ctx, 2); err != nil || len(listed) != 2 || listed[0].ID != third.ID || listed[1].ID != second.ID {
-		t.Errorf("List(2): %+v, %v", listed, err)
+	if id, err := scans.PendingSince(ctx, asked); err != nil || id == nil || *id != third.ID {
+		t.Errorf("PendingSince with one that is done, one that failed and one that is pending: %v, %v", id, err)
 	}
 	for since, want := range map[time.Time]int{asked: 3, asked.Add(time.Hour): 2, asked.Add(3 * time.Hour): 0} {
 		if n, err := scans.CountSince(ctx, since); err != nil || n != want {

@@ -33,8 +33,6 @@ type ScanRepo interface {
 	Fail(ctx context.Context, id uuid.UUID, why model.AnalysisFailure, noted []model.ScanEntry, at time.Time) (bool, error)
 	// Get returns one scan, or model.ErrNotFound.
 	Get(ctx context.Context, id uuid.UUID) (model.Scan, error)
-	// List returns the latest scans, the last asked for first, limit at most.
-	List(ctx context.Context, limit int) ([]model.Scan, error)
 	// CountSince returns how many were asked for at since or after it, whatever became of them.
 	CountSince(ctx context.Context, since time.Time) (int, error)
 	// PendingSince returns the last scan asked for at since or after it that is still

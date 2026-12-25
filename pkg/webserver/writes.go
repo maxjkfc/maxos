@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -18,6 +19,10 @@ const TokenField = "token"
 
 // maxForm is the most a form may send. The forms are a few short fields.
 const maxForm = 64 << 10
+
+// uploadTime is how long a form that sends files may take to arrive: a photograph over
+// the connection of a phone. Any other request has the time the server gives every one.
+const uploadTime = 3 * time.Minute
 
 // tokenAge is how long the token of a form is good for: a page left open over a day
 // has to be loaded again.
@@ -90,13 +95,19 @@ func (s *Site) form(w http.ResponseWriter, r *http.Request) error {
 		return &Error{Status: http.StatusForbidden, Message: "這個表單不是從這裡的頁面送出的。"}
 	}
 	if most, files := s.files[r.URL.Path]; files {
+		// More time than a request has, now that a page of this site is known to send it.
+		// A server that cannot give it leaves the form the time of any request.
+		_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(uploadTime))
 		// The fields beside the files are a few short ones.
 		r.Body = http.MaxBytesReader(w, r.Body, most+maxForm)
 		// All of it in memory: nothing of a form is written to a disk.
 		if err := r.ParseMultipartForm(most + maxForm); err != nil {
 			var tooLarge *http.MaxBytesError
-			if errors.As(err, &tooLarge) {
+			switch {
+			case errors.As(err, &tooLarge):
 				return &Error{Status: http.StatusRequestEntityTooLarge, Message: "檔案太大了，這裡收不下。"}
+			case errors.Is(err, os.ErrDeadlineExceeded):
+				return &Error{Status: http.StatusRequestTimeout, Message: "檔案傳得太久，沒有收完。換個比較快的網路，或把檔案縮小再試。"}
 			}
 			return BadRequest("表單讀不出來。")
 		}

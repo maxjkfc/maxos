@@ -23,12 +23,6 @@ SELECT id, status, entries, remark, failure, model, input_tokens, output_tokens,
 FROM fin_scan
 WHERE id = $1;
 
--- name: ListScans :many
-SELECT id, status, entries, remark, failure, model, input_tokens, output_tokens, actor, requested_at, finished_at
-FROM fin_scan
-ORDER BY requested_at DESC, id
-LIMIT $1;
-
 -- name: CountScansSince :one
 SELECT count(*) FROM fin_scan WHERE requested_at >= $1;
 

@@ -143,6 +143,21 @@ func TestAnAnswerThatReachedTheMostItMayBeIsSaidToBeCutShort(t *testing.T) {
 		}
 	}
 
+	// An answer that did not keep to the form it was asked for, or stopped for a reason
+	// that is not known here, is not whole either: it is not to be read as that form.
+	for _, why := range []string{"schema_enforcement_failed", "model_context_window_exceeded", "something_new", ""} {
+		a := &api{status: http.StatusOK, answer: `{"model":"m","content":[{"type":"text","text":"{}"}],"stop_reason":"` + why + `","usage":{}}`}
+		if got, err := a.serve(t).Ask(t.Context(), advisor.Question{Prompt: "x", Schema: []byte(`{"type":"object"}`)}); err != nil || !got.Truncated {
+			t.Errorf("an answer that stopped for %q: %+v, %v, want it said not to be whole", why, got, err)
+		}
+	}
+	for _, whole := range []string{"end_turn", "stop_sequence"} {
+		a := &api{status: http.StatusOK, answer: `{"model":"m","content":[{"type":"text","text":"好"}],"stop_reason":"` + whole + `","usage":{}}`}
+		if got, err := a.serve(t).Ask(t.Context(), advisor.Question{Prompt: "x"}); err != nil || got.Truncated {
+			t.Errorf("an answer that stopped for %q: %+v, %v, want it whole", whole, got, err)
+		}
+	}
+
 	declined := &api{status: http.StatusOK, answer: `{"model":"m","content":[{"type":"text","text":"我不能"}],"stop_reason":"refusal","usage":{}}`}
 	if _, err := declined.serve(t).Ask(t.Context(), advisor.Question{Prompt: "x"}); !errors.Is(err, advisor.ErrRefused) {
 		t.Errorf("a model that declines: %v, want ErrRefused", err)
