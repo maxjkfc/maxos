@@ -95,7 +95,7 @@ type MixShare struct {
 	// nothing for what is to be taken away. All three are nil when the net worth is not above
 	// nothing, of which no share says anything.
 	Percent, TargetValue, Move *decimal.Decimal
-	// Off tells that Value is RebalanceBand hundredths of the net worth or more away from what
+	// Off tells that Value is the band given to Compare, in hundredths of the net worth, or more away from what
 	// Target comes to, by what they are before any rounding.
 	Off bool
 }

@@ -113,15 +113,8 @@ func TestTheReportsSayWhatIsKnownAndWhatIsNot(t *testing.T) {
 	if got, want := fmt.Sprint(worth.ByKind), "[{bank 84200 73.7} {exchange 30000 26.3}]"; got != want {
 		t.Errorf("by kind of account %s, want %s", got, want)
 	}
-	sum := dec("0")
-	for _, p := range worth.ByInst {
-		sum = sum.Add(dec(p.Value))
-		if p.Name == "" || len(p.Name) == 36 {
-			t.Errorf("an institution is given as %q, want its name", p.Name)
-		}
-	}
-	if len(worth.ByInst) == 0 || !sum.Equal(dec("114200")) {
-		t.Errorf("by institution %+v adds up to %s", worth.ByInst, sum)
+	if got, want := fmt.Sprint(worth.ByInst), "[{no_institution 114200 100}]"; got != want {
+		t.Errorf("by institution %s, want %s", got, want)
 	}
 	var held struct {
 		Realised    string `json:"realised_gain_twd"`
@@ -190,6 +183,17 @@ func TestTheReportsSayWhatIsKnownAndWhatIsNot(t *testing.T) {
 	b.ok("get_net_worth", map[string]any{}, &worth)
 	if r.NetWorth.Change != "" || r.Expense != "500" || !slices.Equal(worth.Missing, []string{"BTC"}) || worth.Total != "84200" {
 		t.Errorf("without a price: %+v and %+v", r, worth)
+	}
+
+	// What an account of an institution holds is under the name of the institution.
+	b.ok("add_account", map[string]any{"name": "好銀行戶頭", "kind": "bank", "institution": "好銀行", "new_institution": true}, &struct{}{})
+	var found reconciled
+	b.ok("reconcile_account", asked(map[string]any{"account": "好銀行戶頭", "currency": "TWD", "actual_balance": "800", "date": "2026-11-14"}), &found)
+	b.confirm(found.Draft.ID)
+	worth.ByInst = nil
+	b.ok("get_net_worth", map[string]any{}, &worth)
+	if got, want := fmt.Sprint(worth.ByInst), "[{no_institution 84200 99.1} {好銀行 800 0.9}]"; got != want {
+		t.Errorf("by institution %s, want %s", got, want)
 	}
 }
 
@@ -453,6 +457,7 @@ func TestTheCashFlowSaysWhatIsToBePaidAndWhen(t *testing.T) {
 		t.Errorf("of one month: %d months that pay %s, want only the 2,000 that is past due", len(flow.Months), flow.Due)
 	}
 	b.refused("get_cash_flow", map[string]any{"months": 25}, "refused", "1 to 24")
+	b.refused("get_cash_flow", map[string]any{"months": 0}, "refused", "1 to 24")
 	b.ok("get_cash_flow", map[string]any{}, &flow)
 	if got, want := fmt.Sprintln(flow.Cash, flow.Due, flow.Left, len(flow.Payments), len(flow.Months)), "49000 80150 -31150 11 6\n"; got != want {
 		t.Fatalf("in all %swant %s%+v", got, want, flow)
@@ -547,7 +552,8 @@ func TestTheOwnerSetsTheMixTheyWant(t *testing.T) {
 	}
 	// With a band of their own, what is 3 hundredths away is off too; without one it is five again.
 	b.refused("set_target_mix", map[string]any{"twd_percent": "100", "band_percent": "0"}, "refused", "above 0 and at most 100")
-	b.refused("set_target_mix", map[string]any{"remove": true, "band_percent": "3"}, "give either the percents, or remove")
+	b.refused("set_target_mix", map[string]any{"remove": true, "band_percent": "3"}, "give no band_percent with remove")
+	b.refused("set_target_mix", map[string]any{"band_percent": "3"}, "give them again")
 	got.Mix = nil
 	b.ok("set_target_mix", map[string]any{"twd_percent": "40", "foreign_currency_percent": "25", "crypto_percent": "27.5", "stock_percent": "4.5", "fund_percent": "3", "band_percent": "2.5"}, &got)
 	if m := got.Mix; m == nil || m.Band != "2.5" || !m.Shares[2].Off || !m.Shares[4].Off {

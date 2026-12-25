@@ -204,6 +204,7 @@ func addSetMixTool(s *sdk.Server, uc usecase.SetTargetMix) {
 	sdk.AddTool(s, &sdk.Tool{
 		Name: "set_target_mix",
 		Description: "Set how much of their net worth the owner wants each class to be, in hundredths that add up to 100, or take the mix away. There is one mix: setting it again replaces all of it. " +
+			"Setting replaces the shares and the band together, so read get_net_worth first and give band_percent again when the owner did not ask to change it. " +
 			"Use it only when the owner names the shares themselves; do not suggest any. It changes no transaction. " +
 			"The answer sets it beside what the net worth is made of today, and says what would have to be moved to match it. That is arithmetic and no advice: it counts no tax and no fee, and says nothing of whether to move.",
 		Annotations: setAnnotations("Set the target mix"),
@@ -225,7 +226,13 @@ func addSetMixTool(s *sdk.Server, uc usecase.SetTargetMix) {
 		}
 		band := r.optionalAmount("band_percent", in.Band)
 		// A percent that cannot be read is not one that was left out.
-		if len(r.problems) == 0 && (in.Remove == (len(shares) > 0) || in.Remove && band != nil) {
+		switch {
+		case len(r.problems) > 0:
+		case in.Remove && band != nil && len(shares) == 0:
+			r.check(errors.New("give no band_percent with remove"))
+		case !in.Remove && band != nil && len(shares) == 0:
+			r.check(errors.New("band_percent is set together with the percents: give them again"))
+		case in.Remove == (len(shares) > 0):
 			r.check(errors.New("give either the percents, or remove"))
 		}
 		if err := errors.Join(r.problems...); err != nil {
@@ -454,7 +461,7 @@ func nonZero(d decimal.Decimal) string {
 }
 
 type cashFlowInput struct {
-	Months int `json:"months,omitempty" jsonschema:"How many months to look at, the month of today among them: 1 to 24. Left out is 6."`
+	Months *int `json:"months,omitempty" jsonschema:"How many months to look at, the month of today among them: 1 to 24. Left out is 6."`
 }
 
 func addCashFlowTool(s *sdk.Server, uc usecase.GetCashFlow) {
@@ -467,7 +474,14 @@ func addCashFlowTool(s *sdk.Server, uc usecase.GetCashFlow) {
 			"A recurring charge that was recorded a few days before its day is in it twice until that day.",
 		Annotations: &sdk.ToolAnnotations{Title: "Cash flow", ReadOnlyHint: true, OpenWorldHint: new(true)},
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, in cashFlowInput) (*sdk.CallToolResult, cashFlowOutput, error) {
-		out, err := uc.GetCashFlow(ctx, usecase.GetCashFlowInput{Months: in.Months})
+		var months int
+		if in.Months != nil {
+			// Nothing asks the use case for six: said, it is as much out of range as on the page.
+			if months = *in.Months; months == 0 {
+				months = -1
+			}
+		}
+		out, err := uc.GetCashFlow(ctx, usecase.GetCashFlowInput{Months: months})
 		if err != nil {
 			return nil, cashFlowOutput{}, explainRead(err)
 		}

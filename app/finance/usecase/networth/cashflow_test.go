@@ -229,6 +229,18 @@ func TestTheCashFlowLooksAsFarAsItIsAsked(t *testing.T) {
 			t.Errorf("asked for %d months: %d months that pay %s, want %d and %s", months, len(out.Months), out.Due, wantMonths, want)
 		}
 	}
+	// A statement that closed and is due next month is not in the month of today alone.
+	b.billedOn(10, 5)
+	b.has(card, model.BaseCurrencyID, "-700", "0")
+	b.ledger.figures = map[uuid.UUID][]model.StatementFigures{card: {
+		model.NewStatementFigures(model.BaseCurrencyID, decimal.NewFromInt(-700), decimal.Zero, decimal.Zero),
+	}}
+	if out := b.cashFlowOf(t, marketPrices, 1); len(out.Months) != 1 || !out.Due.IsZero() {
+		t.Errorf("of the month of today, with a statement due next month: %d months that pay %s", len(out.Months), out.Due)
+	}
+	if out := b.cashFlowOf(t, marketPrices, 2); !out.Months[1].Cards.Equal(decimal.NewFromInt(700)) {
+		t.Errorf("of two months, the statement due next month: %+v", out.Months)
+	}
 	for _, months := range []int{-1, 25} {
 		_, err := networth.New(&b.ledger, b.accounts, b.instruments, nil, b.goal, b.mix, b.charges, marketPrices, clockAt(today)).
 			GetCashFlow(context.Background(), usecase.GetCashFlowInput{Months: months})

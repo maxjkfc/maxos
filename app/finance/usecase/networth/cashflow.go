@@ -187,8 +187,9 @@ func (s *Service) GetCashFlow(ctx context.Context, in usecase.GetCashFlowInput) 
 				continue
 			}
 			before, since := f.Unpaid()
-			if before.IsPositive() {
-				pay := p.at(cashKey{account: a.ID, day: closed.DueDate(*a.PaymentDueDay)})
+			// A statement that closed may be due next month, which one month does not look at.
+			if due := closed.DueDate(*a.PaymentDueDay); before.IsPositive() && !due.After(p.until) {
+				pay := p.at(cashKey{account: a.ID, day: due})
 				p.add(pay, &pay.Billed, f.InstrumentID, before)
 			}
 			if pay := p.paying(a.ID, today, ""); pay != nil && since.IsPositive() {
