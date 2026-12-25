@@ -223,8 +223,8 @@ func TestThePageThatNotesAnExpense(t *testing.T) {
 	// What the form came back with and is not offered any more is not replaced by the
 	// first that is: nothing is chosen.
 	gone := s.page(expenseHref + "?refused=gone&account=" + url.QueryEscape("舊存摺") + "&category=" + url.QueryEscape("沒有的") + "&currency=XXX")
-	if n := strings.Count(gone, `<option value="" selected>請選擇</option>`); n != 3 {
-		t.Errorf("%d of the three fields that are not offered any more have nothing chosen", n)
+	if n := strings.Count(gone, `<option value="" selected>請選擇</option>`); n != 3 || strings.Count(gone, " selected>") != 3 {
+		t.Errorf("%d of the three fields that are not offered any more have nothing chosen, and %d options are chosen in all", n, strings.Count(gone, " selected>"))
 	}
 	if strings.Contains(s.page(expenseHref), `<option value="" selected>`) {
 		t.Error("a form that is new has a field with nothing chosen")
@@ -252,6 +252,7 @@ func TestThePageThatNotesAnExpense(t *testing.T) {
 	}
 	wantIn(t, s.page(expenseHref+"?kind=transfer&amount=500&to="+url.QueryEscape("信用卡")+"&refused=same"),
 		`href="/app/expenses/new?amount=500&amp;kind=income"`, `<option value="信用卡" selected`, `name="amount" value="500"`)
+	wantIn(t, s.page(expenseHref+"?kind=transfer&key="+seqID(9).String()), `href="/app/expenses/new?key=`+seqID(9).String()+`&amp;kind=income"`)
 	if res := s.get(expenseHref + "?kind=trade"); res.Code != http.StatusBadRequest {
 		t.Errorf("the form of a kind that is none: %d, want 400", res.Code)
 	}
@@ -308,6 +309,10 @@ func TestThePageThatNotesAnExpense(t *testing.T) {
 		res := s.send("/app/expenses", anExpense())
 		if why := refusedFor(res); why == "" || !strings.Contains(s.page(res.Header.Get("Location")), tt.says) {
 			t.Errorf("an expense refused with %v: %d to %q, want the form saying %q", tt.err, res.Code, res.Header.Get("Location"), tt.says)
+		}
+		// A key that the ledger has done with does not come back: it would be refused again.
+		if sent := refusedFor(res) == "sent"; sent == strings.Contains(res.Header.Get("Location"), "key=") {
+			t.Errorf("an expense refused with %v goes to %q: the key comes back unless it is what was refused", tt.err, res.Header.Get("Location"))
 		}
 	}
 	n.noteErr = errors.New("connection to db-secret-host refused")

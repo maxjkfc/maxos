@@ -247,7 +247,8 @@ func currencyChoices(r *refs, chosen string) []choice {
 		}
 		return strings.Compare(a.Value, b.Value)
 	})
-	if !slices.ContainsFunc(out, func(c choice) bool { return c.Value == chosen }) {
+	// One that was chosen and is not offered any more is not replaced by the base currency.
+	if chosen == "" {
 		chosen = base
 	}
 	for i := range out {
