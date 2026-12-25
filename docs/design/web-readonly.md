@@ -16,7 +16,7 @@
 | 路徑 | 頁面 | 參數 | 呼叫的 use case（另外每頁讀一次需要的參考清單） |
 |---|---|---|---|
 | `/app/dashboard` | 儀表板：一天、一週、一個月、一年或指定區間的支出、收入、回饋與存下來的錢，和之前一段比；分段的支出、收入與存下來的錢三張圖（存下來的有正有負，`svgchart.SignedColumns`）、支出的類別、最近十二個月每個月底的淨資產（`GetNetWorth`，不隨期間變）、最近 20 筆交易 | 期間（見下） | `GetPeriodReport`、`ListTransactions`，期間已經開始時再加 `GetNetWorth` |
-| `/app/` | 總覽（首頁）：今天值得看一眼的事，一件一張通知（第 4 節「總覽」） | | `GetDraftSummary`、`GetPeriodReport`（今天所在的月）、`GetInvestments`、`GetNetWorth`（兩個月；排在投資後面，價格才只問一次）、`ListCardStatements`（每張使用中、設了結帳日的卡一次） |
+| `/app/` | 總覽（首頁）：淨資產與本月的收入、支出，再來是今天值得看一眼的事，一件一張通知（第 4 節「總覽」） | | `GetDraftSummary`、`GetPeriodReport`（今天所在的月）、`GetInvestments`、`GetNetWorth`（兩個月；排在投資後面，價格才只問一次）、`ListCardStatements`（每張使用中、設了結帳日的卡一次） |
 | `/app/accounts` | 帳戶（原本的總覽，下文說「帳戶頁」；舊的段落寫「總覽的帳戶餘額、卡片、圖、帳戶清單」的，指的都是這一頁）：帳戶餘額（各標的的合計，有草稿等著確認時是預覽）、一排卡片（本月支出、等著確認的草稿、往來）、信用卡的繳款日（自成一張與頁面一樣寬的卡片）、兩張支出的圖、帳戶依種類的餘額、未到期分期 | | `GetPreviewBalances`、`GetDealings`、`GetLastReconciled`、`ListInstalmentPlans`、`GetDraftSummary`、`GetSpending`、`GetSpendingTrend`、`ListCardStatements`（每張使用中、設了結帳日的卡一次） |
 | `/app/transactions` | 一段期間的交易，可篩帳戶、類別、狀態、種類 | 期間（見下）、`category`（含它的子類別）、`instrument`（非幣別標的，含它的股利）、`account`（帳戶 id，或 `none`：沒有帳戶的交易）、`status`、`kind`、`periods`（只能是 `none`：分期計畫只列起點，不列各期）、`page` | `ListTransactions`（一頁 100 筆） |
 | `/app/transactions/{id}` | 一筆交易的所有部分、標籤、所屬的分期計畫 | | `GetTransaction`、`GetInstalmentPlan`（屬於計畫時） |
@@ -105,7 +105,7 @@ internal/webtest                  測試用的 Access 替身（自簽金鑰）
 
 網頁只排版，數字是 use case 的（架構慣例第 11 節）。有取捨的地方：
 
-- **總覽**（首頁，`notices.go`）：只有通知，每一則是一張卡片（`.heads-up`）：主題與去哪裡的連結、一句話、它說的那個數字、一行依據、最多幾行「在哪裡」。沒有的就不出現，全都沒有時寫「最近沒有要特別注意的事」；最下面連到帳戶頁。數字都是 use case 的，頁面只挑、只排：
+- **總覽**（首頁，`notices.go`）：最上面三格數字：今天的淨資產（`GetNetWorth` 的 `Total`；查不到價格的標的不在裡面，寫出「不含 …」）、本月收入與本月支出（`GetPeriodReport` 的 `Income`、`Expense`，已確認、算到今天；回饋不算收入）。下面是通知，每一則是一張卡片（`.heads-up`）：主題與去哪裡的連結、一句話、它說的那個數字、一行依據、最多幾行「在哪裡」。沒有的就不出現，全都沒有時寫「最近沒有要特別注意的事」；最下面連到帳戶頁。數字都是 use case 的，頁面只挑、只排：
   - **信用卡**：上一期結帳時有欠、繳款日在 14 天內（`noticeDueDays`）的卡，每個標的一行，最近的在前（`dueCardsOf`，與帳戶頁同一個規則）。帳單不知道繳了沒有，所以寫「金額是結帳時欠的，已經繳了的也還列著」。
   - **草稿**：`GetDraftSummary` 的筆數，有才寫。
   - **支出**：`GetPeriodReport` 這個月到今天，與它比的那一段（還沒過完時是上個月同期）：多或少的金額是 `Since.Expense`，下面是變動方向相同、變動最大的三個頂層類別（`noticeCategories`，`Categories` 的 `Since`）。兩邊都沒有支出就不寫。
@@ -165,7 +165,7 @@ internal/webtest                  測試用的 Access 替身（自簽金鑰）
 
 ## 6. 刻意不顯示的
 
-- **帳戶頁沒有淨資產**：淨資產要換算、要價格，自成一頁（總覽只通知它這個月的變動）。帳戶頁最上面的「帳戶餘額」不是淨資產：它是各帳戶的餘額每個標的分開加起來，不含往來，不換算幣別，頁面上寫明了這一點。
+- **帳戶頁沒有淨資產**：淨資產要換算、要價格，自成一頁（總覽只列今天的合計，與它這個月的變動）。帳戶頁最上面的「帳戶餘額」不是淨資產：它是各帳戶的餘額每個標的分開加起來，不含往來，不換算幣別，頁面上寫明了這一點。
 - 草稿的確認與捨棄、記帳、預算的設定：現在都是唯讀。
 - 收件（inbox）的內容與交易的冪等鍵：不是看帳要看的東西。
 - 標籤只顯示在交易明細，沒有以標籤篩選或統計：標籤「不參與任何計算，只用來篩選」，要篩選時再加。

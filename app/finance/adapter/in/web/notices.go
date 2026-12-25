@@ -13,7 +13,8 @@ import (
 	"github.com/maxjkfc/maxos/pkg/webserver"
 )
 
-// The overview is what is worth a look today, a notice for each thing, and nothing else:
+// The overview begins with three figures, the net worth of today and what was earned and
+// spent this month, and then is what is worth a look today, a notice for each thing:
 // a card that is to be paid soon, drafts that wait, how this month's spending stands
 // beside the last one's and where the difference is, what was left of last month, how
 // the net worth moved, and which investment gains or loses most. Every figure is a use
@@ -35,11 +36,18 @@ const (
 	noticeMonths = 2
 )
 
-// noticesView is the overview.
+// noticesView is the overview: the three figures that are asked for first, and the notices.
 type noticesView struct {
-	Today    string
-	Notices  []notice
-	Accounts string
+	Today string
+	// Worth is the net worth of today, and Income and Expense what was earned and spent
+	// in Month so far, confirmed, as the dashboard has them.
+	Worth, Income, Expense amountView
+	// WorthMissing are the codes of what has no price, which Worth is without.
+	WorthMissing         []string
+	Month                string
+	WorthHref, MonthHref string
+	Notices              []notice
+	Accounts             string
 }
 
 // notice is one thing worth a look: what it is of, what it says in a sentence, the figure
@@ -103,7 +111,14 @@ func (h *handlers) overview(r *http.Request) (webserver.Page, error) {
 		return webserver.Page{}, err
 	}
 
-	v := noticesView{Today: webserver.FormatDate(today), Accounts: accountsHref}
+	v := noticesView{
+		Today: webserver.FormatDate(today), Accounts: accountsHref,
+		Worth: names.base(worth.Total), Income: names.base(report.Income), Expense: names.base(report.Expense),
+		Month: webserver.FormatMonth(today), WorthHref: netWorthHref, MonthHref: dashboardHref,
+	}
+	if n := len(worth.Months); n > 0 {
+		v.WorthMissing = worth.Months[n-1].Missing
+	}
 	for _, n := range []*notice{
 		dueNotice(names, today, cards),
 		draftsNotice(drafts),
