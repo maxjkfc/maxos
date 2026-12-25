@@ -20,8 +20,9 @@ var (
 
 // ChangeAccount makes the one change of the account that is named.
 func (s *Service) ChangeAccount(ctx context.Context, in usecase.ChangeAccountInput) (usecase.ChangeAccountOutput, error) {
+	days := in.ClosingDay != nil || in.PaymentDueDay != nil
 	changes := 0
-	for _, said := range []bool{strings.TrimSpace(in.NewName) != "", in.SetDays, in.Archive} {
+	for _, said := range []bool{strings.TrimSpace(in.NewName) != "", days, in.ClearDays, in.Archive} {
 		if said {
 			changes++
 		}
@@ -42,14 +43,34 @@ func (s *Service) ChangeAccount(ctx context.Context, in usecase.ChangeAccountInp
 	}
 	var changed usecase.Account
 	switch {
-	case in.SetDays:
-		changed, err = s.d.SetAccountStatementDays.SetAccountStatementDays(ctx, usecase.SetAccountStatementDaysInput{ID: id, ClosingDay: in.ClosingDay, PaymentDueDay: in.PaymentDueDay})
+	case days || in.ClearDays:
+		set := usecase.SetAccountStatementDaysInput{ID: id, ClosingDay: in.ClosingDay, PaymentDueDay: in.PaymentDueDay}
+		// The day that is not given stays: no tool says what it is, so that one who
+		// changes the other could give it again.
+		for _, a := range dir.accountList {
+			if a.ID == id && days {
+				if set.ClosingDay == nil {
+					set.ClosingDay = a.ClosingDay
+				}
+				if set.PaymentDueDay == nil {
+					set.PaymentDueDay = a.PaymentDueDay
+				}
+			}
+		}
+		changed, err = s.d.SetAccountStatementDays.SetAccountStatementDays(ctx, set)
 	case in.Archive:
 		if err := s.holdsNothing(ctx, id, dir); err != nil {
 			return usecase.ChangeAccountOutput{}, err
 		}
 		changed, err = s.d.ArchiveAccount.ArchiveAccount(ctx, id)
 	default:
+		use, failed := s.d.Transactions.AccountUse(ctx, id)
+		if failed != nil {
+			return usecase.ChangeAccountOutput{}, fmt.Errorf("the transactions of the account: %w", failed)
+		}
+		if use.Unnoted {
+			return usecase.ChangeAccountOutput{}, usecase.ErrAccountImported
+		}
 		// The table takes two names that differ in letter case or spaces, and the tools
 		// could then tell neither from the other.
 		for _, other := range dir.accounts {
@@ -88,6 +109,13 @@ func (s *Service) holdsNothing(ctx context.Context, id uuid.UUID, dir *directory
 		if !b.UnbilledInstalment.IsZero() {
 			held = append(held, b.UnbilledInstalment.Neg().String()+" "+code+" of instalments still to be charged")
 		}
+	}
+	use, err := s.d.Transactions.AccountUse(ctx, id)
+	if err != nil {
+		return fmt.Errorf("the transactions of the account: %w", err)
+	}
+	if use.Drafted {
+		held = append(held, "a draft that moves it, which would count once it is confirmed")
 	}
 	if len(held) > 0 {
 		return fmt.Errorf("%w: %s", usecase.ErrAccountHolds, strings.Join(held, ", "))

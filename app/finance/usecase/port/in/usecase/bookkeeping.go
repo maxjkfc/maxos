@@ -471,11 +471,13 @@ type AddAccountInput struct {
 // a call does all it says or nothing.
 //
 // A new name that another account has, letter case and spaces aside or archived, is
-// model.ErrAlreadyExists. The days replace those the card has, as SetAccountStatementDays
-// replaces them: giving only the closing day clears the payment due day. An account that
-// still holds something, or has instalments still to be charged, is not archived
-// (ErrAccountHolds, which says what): the reports would go on counting what nothing can be
-// recorded against.
+// model.ErrAlreadyExists. An account that has transactions which were not recorded with the
+// tools is not renamed (ErrAccountImported): the import that made them knows the account by
+// its name, and would take every one of them for changed, or add an account of the old
+// name. Of the days of a card, the one that is not given stays as it is, and ClearDays
+// takes both away. An account that still holds something, has instalments still to be
+// charged, or has a draft that moves it, is not archived (ErrAccountHolds, which says
+// what): the reports would go on counting what nothing can be recorded against.
 type ChangeAccount interface {
 	ChangeAccount(ctx context.Context, in ChangeAccountInput) (ChangeAccountOutput, error)
 }
@@ -485,15 +487,17 @@ var (
 	ErrOneChange = errors.New("give exactly one of new_name, the days of the card, and archive")
 	// ErrAccountHolds is returned for archiving an account that holds something.
 	ErrAccountHolds = errors.New("the account still holds something")
+	// ErrAccountImported is returned for renaming an account that an import knows by its name.
+	ErrAccountImported = errors.New("the account has transactions that were not recorded with these tools, and what imported them knows it by its name")
 )
 
-// ChangeAccountInput is the account, by its name, and the one change. SetDays says that
-// ClosingDay and PaymentDueDay are the change, a nil clearing the day it stands for.
+// ChangeAccountInput is the account, by its name, and the one change. The days of a card
+// are one change: ClosingDay, PaymentDueDay or both, or ClearDays without either.
 type ChangeAccountInput struct {
 	Account                   string
 	NewName                   string
-	SetDays                   bool
 	ClosingDay, PaymentDueDay *int
+	ClearDays                 bool
 	Archive                   bool
 }
 

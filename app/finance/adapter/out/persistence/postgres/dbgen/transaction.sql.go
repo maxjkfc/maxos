@@ -104,6 +104,30 @@ func (q *Queries) DeleteTransaction(ctx context.Context, id uuid.UUID) (int64, e
 	return count, err
 }
 
+const getAccountUse = `-- name: GetAccountUse :one
+SELECT
+    EXISTS (SELECT 1 FROM fin_posting p JOIN fin_transaction t ON t.id = p.transaction_id
+            WHERE p.account_id = $1 AND t.inbox_item_id IS NULL) AS unnoted,
+    EXISTS (SELECT 1 FROM fin_posting p JOIN fin_transaction t ON t.id = p.transaction_id
+            WHERE p.account_id = $1 AND t.status = 'draft') AS drafted
+`
+
+type GetAccountUseRow struct {
+	Unnoted bool
+	Drafted bool
+}
+
+// What stands in the way of changing an account: whether any transaction that moves it
+// was not recorded from an inbox item (an import made it, which knows the account by
+// its name), and whether any that moves it is still a draft. Voided ones count for the
+// first: the import still holds them to its name.
+func (q *Queries) GetAccountUse(ctx context.Context, accountID uuid.NullUUID) (GetAccountUseRow, error) {
+	row := q.db.QueryRow(ctx, getAccountUse, accountID)
+	var i GetAccountUseRow
+	err := row.Scan(&i.Unnoted, &i.Drafted)
+	return i, err
+}
+
 const getMatchedBalance = `-- name: GetMatchedBalance :one
 SELECT idempotency_key, account_id, instrument_id, observed_on, quantity, created_at FROM fin_matched_balance WHERE idempotency_key = $1
 `
