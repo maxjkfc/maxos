@@ -737,6 +737,28 @@ thead th {
   }
 }
 
+/* Where a row is a card (see the tables of a phone below) the room around its cells is its
+   own, so it is the card that is lit, and not the cells in the middle of it. */
+@media (hover: hover) and (max-width: 40rem) {
+  table.stack > tbody > tr:hover {
+    background-image: linear-gradient(var(--hover), var(--hover));
+  }
+
+  table.stack > tbody > tr:hover > * {
+    background-image: none;
+  }
+}
+
+@media (hover: hover) and (max-width: 30rem) {
+  table.balances > tbody > tr:hover {
+    background-image: linear-gradient(var(--hover), var(--hover));
+  }
+
+  table.balances > tbody > tr:hover > * {
+    background-image: none;
+  }
+}
+
 tbody th[scope="row"] {
   font-weight: 500;
 }

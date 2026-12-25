@@ -83,8 +83,9 @@ func returnOf(r *usecase.InvestmentReturn) *returnView {
 	if r == nil {
 		return nil
 	}
-	// The sign is that of the figure as it is written: what rounds to nothing has none.
-	v := &returnView{Percent: webserver.FormatSigned(r.Percent, 1) + "%", Negative: r.Percent.IsNegative(), Note: "整段期間，未年化", Since: webserver.FormatDate(r.Since)}
+	// The sign and the colour are those of the figure as it is written: what rounds to
+	// nothing has neither.
+	v := &returnView{Percent: webserver.FormatSigned(r.Percent, 1) + "%", Negative: r.Percent.Round(1).IsNegative(), Note: "整段期間，未年化", Since: webserver.FormatDate(r.Since)}
 	if r.Annualised {
 		v.Note = "年化"
 	}
