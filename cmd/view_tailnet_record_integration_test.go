@@ -281,6 +281,80 @@ func TestAnIncomeAndATransferAreNotedFromThePhone(t *testing.T) {
 	}
 }
 
+// TestADraftIsChangedFromThePhone: the form filled with a draft notes it again as it is
+// changed and discards the draft, through the real use cases.
+func TestADraftIsChangedFromThePhone(t *testing.T) {
+	b := newBooks(t)
+	pages := recordPages(t, b)
+	form := served(pages, servedRequest("GET", "/app/expenses/new")).Body.String()
+	first := url.Values{
+		"token": {formToken.FindStringSubmatch(form)[1]}, "key": {formKey.FindStringSubmatch(form)[1]}, "amount": {"120"}, "currency": {"TWD"},
+		"category": {"飲食/午餐"}, "account": {"國泰Cube 信用卡"}, "date": {"2026-11-13"}, "description": {"便當"},
+	}
+	if rec := served(pages, sentForm("/app/expenses", first)); !strings.Contains(rec.Header().Get("Location"), "done=noted") {
+		t.Fatalf("the expense: %d to %q", rec.Code, rec.Header().Get("Location"))
+	}
+	listed := served(pages, servedRequest("GET", "/app/expenses/new")).Body.String()
+	edit := regexp.MustCompile(`href="(/app/expenses/new\?replaces=([0-9a-f-]{36}))"`).FindStringSubmatch(listed)
+	if edit == nil {
+		t.Fatalf("the page does not offer to change the draft:\n%s", listed)
+	}
+	// The form is the draft: what was noted comes back as it was written.
+	filled := served(pages, servedRequest("GET", edit[1])).Body.String()
+	for _, want := range []string{`name="replaces" value="` + edit[2] + `"`, `name="amount" value="120"`, `<option value="飲食/午餐" selected`, `<option value="國泰Cube 信用卡" selected`, `name="date" value="2026-11-13"`, `name="description" value="便當"`} {
+		if !strings.Contains(filled, want) {
+			t.Errorf("the form of the draft lacks %s", want)
+		}
+	}
+	changed := url.Values{
+		"token": {formToken.FindStringSubmatch(filled)[1]}, "key": {formKey.FindStringSubmatch(filled)[1]}, "replaces": {edit[2]}, "amount": {"135"}, "currency": {"TWD"},
+		"category": {"娛樂"}, "account": {"國泰Cube 信用卡"}, "date": {"2026-11-12"}, "description": {"電影"},
+	}
+	// Refused, the draft stays as it is.
+	bad := url.Values{}
+	for name, values := range changed {
+		bad[name] = values
+	}
+	bad.Set("amount", "0")
+	if rec := served(pages, sentForm("/app/expenses", bad)); !strings.Contains(rec.Header().Get("Location"), "refused=amount") || !strings.Contains(rec.Header().Get("Location"), "replaces="+edit[2]) {
+		t.Errorf("a change that does not read goes to %q", rec.Header().Get("Location"))
+	}
+	if n := b.count(`SELECT count(*) FROM fin_transaction WHERE description = '便當' AND status = 'draft'`); n != 1 {
+		t.Fatalf("after a change that was refused there are %d drafts of the first, want it as it was", n)
+	}
+	// Sent, there is one draft, and it is what the form says; sent again, nothing more.
+	for _, want := range []string{"done=replaced", "done=already"} {
+		if rec := served(pages, sentForm("/app/expenses", changed)); !strings.Contains(rec.Header().Get("Location"), want) {
+			t.Fatalf("the change: %d to %q, want %s", rec.Code, rec.Header().Get("Location"), want)
+		}
+	}
+	var description, day, quantity string
+	if err := b.pool.QueryRow(t.Context(), `SELECT t.description, t.occurred_on::text, trim_scale(p.quantity)::text
+		FROM fin_transaction t JOIN fin_posting p ON p.transaction_id = t.id AND p.book = 'account'`).Scan(&description, &day, &quantity); err != nil {
+		t.Fatalf("the one draft that is left: %v", err)
+	}
+	if description != "電影" || day != "2026-11-12" || quantity != "-135" || b.count(`SELECT count(*) FROM fin_transaction`) != 1 {
+		t.Errorf("the draft is %q of %s, %s, among %d transactions", description, day, quantity, b.count(`SELECT count(*) FROM fin_transaction`))
+	}
+	// A draft that was confirmed is no longer changed: the form notes a new one beside it.
+	id := draftForm.FindStringSubmatch(served(pages, servedRequest("GET", "/app/expenses/new")).Body.String())
+	if rec := served(pages, sentForm("/app/expenses/"+id[1]+"/confirm", url.Values{"token": changed["token"]})); rec.Code != http.StatusSeeOther {
+		t.Fatalf("confirm: %d", rec.Code)
+	}
+	late := url.Values{}
+	for name, values := range changed {
+		late[name] = values
+	}
+	late.Set("key", "0198f1a0-0000-7000-8000-00000000beef")
+	late.Set("replaces", id[1])
+	if rec := served(pages, sentForm("/app/expenses", late)); !strings.Contains(rec.Header().Get("Location"), "done=kept") {
+		t.Errorf("a change of what was confirmed meanwhile goes to %q, want it kept", rec.Header().Get("Location"))
+	}
+	if got := b.balances(); !slices.Equal(got, []string{"國泰Cube 信用卡 -135 TWD"}) {
+		t.Errorf("the accounts hold %v, want what was confirmed alone", got)
+	}
+}
+
 // TestTheRecordCommandListensOnThisMachineAndWrites runs the app of the command, and
 // notes an expense over a real connection.
 func TestTheRecordCommandListensOnThisMachineAndWrites(t *testing.T) {

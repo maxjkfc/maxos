@@ -2020,3 +2020,11 @@ table.wide {
   width: 100%;
   min-height: 2.5rem;
 }
+
+.noted-actions a.button {
+  flex: 1;
+  min-height: 2.5rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}

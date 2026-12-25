@@ -7,9 +7,12 @@
 <nav class="spans" aria-label="切換要記的種類">{{range .Kinds}}<a href="{{.Href}}"{{if .Selected}} aria-current="true"{{end}}>{{.Label}}</a>{{end}}</nav>
 {{with .Refused}}<p class="notice notice-refused" role="alert">{{.}}</p>
 {{end}}{{with .Done}}<p class="notice" role="status">{{.}}</p>
+{{end}}{{if .Replaces}}<p class="notice">正在修改「{{.Editing}}」。送出後會記成新的草稿，並丟掉原本那筆。<a href="/app/expenses/new">不改了</a></p>
 {{end}}<form class="entry" method="post" action="/app/expenses">
 <input type="hidden" name="token" value="{{$.Token}}">
 <input type="hidden" name="key" value="{{.Key}}">
+{{if .Replaces}}<input type="hidden" name="replaces" value="{{.Replaces}}">
+{{end}}
 <input type="hidden" name="kind" value="{{.Kind}}">
 <div class="entry-amount">
 <label>金額<input type="text" name="amount" value="{{.Amount}}" inputmode="decimal" autocomplete="off" required autofocus></label>
@@ -32,7 +35,7 @@
 {{end}}{{template "choices" .Accounts}}</select></label>
 {{end}}<label>日期<input type="date" name="date" value="{{.Day}}" required></label>
 <label>說明<input type="text" name="description" value="{{.Description}}" maxlength="200" autocomplete="off"></label>
-<button class="button-primary" type="submit">記成草稿</button>
+<button class="button-primary" type="submit">{{if .Replaces}}改好了，記成草稿{{else}}記成草稿{{end}}</button>
 </form>
 
 <h2>等著確認的草稿</h2>
@@ -46,6 +49,8 @@
 {{end}}<div class="noted-actions">
 <form method="post" action="/app/expenses/{{.ID}}/confirm"><input type="hidden" name="token" value="{{$.Token}}"><input type="hidden" name="kind" value="{{$.Data.Kind}}"><button class="button-primary" type="submit" aria-label="確認 {{.Title}}">確認</button></form>
 <form method="post" action="/app/expenses/{{.ID}}/discard"><input type="hidden" name="token" value="{{$.Token}}"><input type="hidden" name="kind" value="{{$.Data.Kind}}"><button type="submit" aria-label="丟掉 {{.Title}}">丟掉</button></form>
+{{with .EditHref}}<a class="button" href="{{.}}" aria-label="修改 {{$.Title}}">修改</a>
+{{end}}
 </div>
 </li>
 {{end}}</ul>
