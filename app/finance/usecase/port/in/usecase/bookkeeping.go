@@ -466,6 +466,50 @@ type AddAccountInput struct {
 	ClosingDay, PaymentDueDay *int
 }
 
+// ChangeAccount changes one thing of an account in use, which is named: its name, the days
+// of a card, or whether it is in use. One change is made at a time (ErrOneChange), so that
+// a call does all it says or nothing.
+//
+// A new name that another account has, letter case and spaces aside or archived, is
+// model.ErrAlreadyExists. An account that has transactions which were not recorded with the
+// tools is neither renamed nor archived (ErrAccountImported): the import that made them
+// knows the account by its name, and would take every one of them for changed or add an
+// account of the old name, and it does not run while an account that its export names is
+// archived. Of the days of a card, the one that is not given stays as it is, and ClearDays
+// takes both away. An account that still holds something, has instalments still to be
+// charged, or has a draft that moves it, is not archived (ErrAccountHolds, which says
+// what): the reports would go on counting what nothing can be recorded against.
+type ChangeAccount interface {
+	ChangeAccount(ctx context.Context, in ChangeAccountInput) (ChangeAccountOutput, error)
+}
+
+var (
+	// ErrOneChange is returned for a change of an account that says none, or more than one.
+	ErrOneChange = errors.New("give exactly one of new_name, the days of the card, and archive")
+	// ErrAccountHolds is returned for archiving an account that holds something.
+	ErrAccountHolds = errors.New("the account still holds something")
+	// ErrAccountImported is returned for renaming or archiving an account that an import
+	// knows by its name.
+	ErrAccountImported = errors.New("the account has transactions that were not recorded with these tools, and what imported them knows it by its name")
+)
+
+// ChangeAccountInput is the account, by its name, and the one change. The days of a card
+// are one change: ClosingDay, PaymentDueDay or both, or ClearDays without either.
+type ChangeAccountInput struct {
+	Account                   string
+	NewName                   string
+	ClosingDay, PaymentDueDay *int
+	ClearDays                 bool
+	Archive                   bool
+}
+
+// ChangeAccountOutput is the account as it is now.
+type ChangeAccountOutput struct {
+	Name, Kind                string
+	ClosingDay, PaymentDueDay *int
+	Archived                  bool
+}
+
 // AddAccountOutput is the account, whether it was added now, and whether its institution was.
 type AddAccountOutput struct {
 	Name, Kind, Institution   string

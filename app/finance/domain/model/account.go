@@ -99,6 +99,25 @@ func NewAccount(p NewAccountParams) (Account, error) {
 	return account, nil
 }
 
+// Renamed returns the account with the name in place of the one it has. The
+// whitespace around the name is trimmed, and a name that is empty then is ErrNameEmpty.
+func (a Account) Renamed(name string) (Account, error) {
+	name, err := normalizeName(name)
+	if err != nil {
+		return Account{}, err
+	}
+	a.Name = name
+	return a, nil
+}
+
+// AccountUse is what the transactions of an account say of changing it. Unnoted is whether
+// any that moves it was recorded from no inbox item: an import made it, and an import
+// knows the account by its name. Drafted is whether any that moves it is still a draft,
+// which would count once it is confirmed.
+type AccountUse struct {
+	Unnoted, Drafted bool
+}
+
 // IsArchived reports whether the account is archived.
 func (a Account) IsArchived() bool {
 	return a.ArchivedAt != nil

@@ -83,6 +83,17 @@ SELECT count(*) FROM gone;
 -- An advisory lock, let go at the end of the database transaction.
 SELECT pg_advisory_xact_lock(hashtextextended('fin_inbox_item:' || @inbox_item_id::uuid, 0));
 
+-- name: GetAccountUse :one
+-- What stands in the way of changing an account: whether any transaction that moves it
+-- was not recorded from an inbox item (an import made it, which knows the account by
+-- its name), and whether any that moves it is still a draft. Voided ones count for the
+-- first too: the export that they came from still names the account.
+SELECT
+    EXISTS (SELECT 1 FROM fin_posting p JOIN fin_transaction t ON t.id = p.transaction_id
+            WHERE p.account_id = $1 AND t.inbox_item_id IS NULL) AS unnoted,
+    EXISTS (SELECT 1 FROM fin_posting p JOIN fin_transaction t ON t.id = p.transaction_id
+            WHERE p.account_id = $1 AND t.status = 'draft') AS drafted;
+
 -- name: IsInboxItemDiscarded :one
 SELECT EXISTS (SELECT 1 FROM fin_discarded_inbox_item WHERE inbox_item_id = $1);
 

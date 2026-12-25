@@ -230,6 +230,8 @@ type TransactionRepo interface {
 	// including the day that say where an instrument that is not a currency came from or
 	// went to, and what it was traded for, oldest first.
 	InvestmentPostings(ctx context.Context, day time.Time) ([]model.InvestmentPosting, error)
+	// AccountUse is what stands in the way of changing the account: see model.AccountUse.
+	AccountUse(ctx context.Context, accountID uuid.UUID) (model.AccountUse, error)
 	// InsertMatchedBalance stores a reconciliation that had no difference, and
 	// GetMatchedBalance returns the one stored under the key, or model.ErrNotFound.
 	InsertMatchedBalance(ctx context.Context, m model.MatchedBalance) error

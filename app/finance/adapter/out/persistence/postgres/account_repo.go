@@ -85,6 +85,15 @@ func (r *AccountRepo) Archive(ctx context.Context, id uuid.UUID) (model.Account,
 	return toAccount(row), nil
 }
 
+// Rename gives the account the name.
+func (r *AccountRepo) Rename(ctx context.Context, id uuid.UUID, name string) (model.Account, error) {
+	row, err := r.q.RenameAccount(ctx, dbgen.RenameAccountParams{ID: id, Name: name})
+	if err != nil {
+		return model.Account{}, mapError(err)
+	}
+	return toAccount(row), nil
+}
+
 // SetStatementDays replaces the closing day and the payment due day of the
 // account. The table's CHECK constraints are the last guard of what they may be.
 func (r *AccountRepo) SetStatementDays(ctx context.Context, id uuid.UUID, closingDay, paymentDueDay *int) (model.Account, error) {

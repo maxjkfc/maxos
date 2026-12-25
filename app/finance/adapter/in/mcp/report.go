@@ -111,7 +111,7 @@ func addAccountTool(s *sdk.Server, uc usecase.AddAccount) {
 	sdk.AddTool(s, &sdk.Tool{
 		Name: "add_account",
 		Description: "Add an account of the owner, so that the record tools can name it. Use it only for one that bookkeeping_context does not have, " +
-			"and confirm the name, the kind and the institution with the owner first: it takes effect at once and cannot be changed or taken back with these tools. " +
+			"and confirm the name, the kind and the institution with the owner first: it takes effect at once, its kind and institution cannot be changed and it cannot be deleted; change_account changes its name and the days of a card, and archives it. " +
 			"It holds nothing when it is added: what it holds already is put in with reconcile_account, once for each currency or instrument, after the owner said how much there is.",
 		Annotations: &sdk.ToolAnnotations{Title: "Add account", IdempotentHint: true, DestructiveHint: new(false), OpenWorldHint: new(false)},
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, in accountInput) (*sdk.CallToolResult, accountOutput, error) {
@@ -130,6 +130,51 @@ func addAccountTool(s *sdk.Server, uc usecase.AddAccount) {
 			return nil, accountOutput{}, explainSet(err)
 		}
 		return nil, accountOutput(out), nil
+	})
+}
+
+type changeAccountInput struct {
+	Account       string `json:"account" jsonschema:"The account, by its name in bookkeeping_context."`
+	NewName       string `json:"new_name,omitempty" jsonschema:"The change, when it is the name: what the account is called from now on."`
+	ClosingDay    *int   `json:"closing_day,omitempty" jsonschema:"The change, when it is the days of a card: the day of the month that its statement closes, 1 to 31. The payment due day stays as it is unless it is given too."`
+	PaymentDueDay *int   `json:"payment_due_day,omitempty" jsonschema:"The day of the month that a statement is to be paid by. The closing day stays as it is unless it is given too, and the card has to have one."`
+	ClearDays     bool   `json:"clear_days,omitempty" jsonschema:"The change, when the card is to have neither day any more."`
+	Archive       bool   `json:"archive,omitempty" jsonschema:"The change, when the account is no longer used: true takes it out of bookkeeping_context. Its transactions stay."`
+}
+
+type changeAccountOutput struct {
+	Name          string `json:"name"`
+	Kind          string `json:"kind"`
+	ClosingDay    *int   `json:"closing_day,omitempty"`
+	PaymentDueDay *int   `json:"payment_due_day,omitempty"`
+	Archived      bool   `json:"archived,omitempty"`
+}
+
+func changeAccountTool(s *sdk.Server, uc usecase.ChangeAccount) {
+	sdk.AddTool(s, &sdk.Tool{
+		Name: "change_account",
+		Description: "Change one thing of an account of the owner: its name, the closing day and payment due day of a card, or archive one that is no longer used. " +
+			"One change a call, and only after the owner said so: it takes effect at once. " +
+			"A new name changes what every transaction of the account is listed under. " +
+			"An account that has imported transactions can be neither renamed nor archived with these tools: the import knows it by its name, and does not run while it is archived. " +
+			"The days of a card are not kept by date: changing them cuts the statements of the past again. " +
+			"An account is archived only when it holds nothing, has no instalment still to be charged and no draft that moves it; archiving cannot be undone with these tools. " +
+			"The kind and the institution of an account cannot be changed, and an account cannot be deleted.",
+		Annotations: &sdk.ToolAnnotations{Title: "Change account", IdempotentHint: true, DestructiveHint: new(true), OpenWorldHint: new(false)},
+	}, func(ctx context.Context, _ *sdk.CallToolRequest, in changeAccountInput) (*sdk.CallToolResult, changeAccountOutput, error) {
+		out, err := uc.ChangeAccount(ctx, usecase.ChangeAccountInput{
+			Account: in.Account, NewName: in.NewName, ClosingDay: in.ClosingDay, PaymentDueDay: in.PaymentDueDay, ClearDays: in.ClearDays, Archive: in.Archive,
+		})
+		if errors.Is(err, usecase.ErrAccountHolds) {
+			return nil, changeAccountOutput{}, fmt.Errorf("%w. %s. Tell the owner what stands in the way. A balance is moved out with record_transfer or put right with reconcile_account, and the draft that makes has to be confirmed; a draft is confirmed or discarded, and one of an import is for the owner to confirm, not for these tools; instalments have to be charged to the end. Then call again", err, noChange)
+		}
+		if errors.Is(err, usecase.ErrAccountImported) {
+			return nil, changeAccountOutput{}, fmt.Errorf("%w. %s. Tell the owner that such an account cannot be renamed or archived with these tools: with another name the import would take all of its transactions for changed, and archived it would stop the import from running. The days of a card can still be changed", err, noChange)
+		}
+		if err != nil {
+			return nil, changeAccountOutput{}, explainSet(err)
+		}
+		return nil, changeAccountOutput(out), nil
 	})
 }
 

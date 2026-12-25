@@ -52,17 +52,21 @@ type Deps struct {
 	CreateProject          catalogusecase.CreateProject
 	SetProjectActivePeriod catalogusecase.SetProjectActivePeriod
 
-	ListAccounts      usecase.ListAccounts
-	CreateAccount     usecase.CreateAccount
-	ListInstitutions  usecase.ListInstitutions
-	CreateInstitution usecase.CreateInstitution
-	ListCategories    usecase.ListCategories
-	ListInstruments   usecase.ListInstruments
-	CreateInstrument  usecase.CreateInstrument
-	ListAreas         catalogusecase.ListAreas
-	ListProjects      catalogusecase.ListProjects
-	ListParties       catalogusecase.ListParties
-	ListTags          catalogusecase.ListTags
+	ListAccounts   usecase.ListAccounts
+	CreateAccount  usecase.CreateAccount
+	RenameAccount  usecase.RenameAccount
+	ArchiveAccount usecase.ArchiveAccount
+
+	SetAccountStatementDays usecase.SetAccountStatementDays
+	ListInstitutions        usecase.ListInstitutions
+	CreateInstitution       usecase.CreateInstitution
+	ListCategories          usecase.ListCategories
+	ListInstruments         usecase.ListInstruments
+	CreateInstrument        usecase.CreateInstrument
+	ListAreas               catalogusecase.ListAreas
+	ListProjects            catalogusecase.ListProjects
+	ListParties             catalogusecase.ListParties
+	ListTags                catalogusecase.ListTags
 
 	SetCostBasis usecase.SetCostBasis
 
@@ -85,6 +89,7 @@ func Module() fx.Option {
 		fx.As(new(usecase.NoteShareChange)),
 		fx.As(new(usecase.AddInstrument)),
 		fx.As(new(usecase.AddAccount)),
+		fx.As(new(usecase.ChangeAccount)),
 		fx.As(new(usecase.NoteDealing)),
 		fx.As(new(usecase.NoteReward)),
 		fx.As(new(usecase.VoidNotedTransaction)),

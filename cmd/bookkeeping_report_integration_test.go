@@ -717,3 +717,111 @@ func TestAnAccountIsAddedOnceAndHoldsNothing(t *testing.T) {
 		t.Errorf("after an expense: %v", got)
 	}
 }
+
+func TestTheOwnerChangesAnAccount(t *testing.T) {
+	b := newBooks(t)
+	type account struct {
+		Name, Kind    string
+		ClosingDay    *int `json:"closing_day"`
+		PaymentDueDay *int `json:"payment_due_day"`
+		Archived      bool
+	}
+	said := func(a account) string {
+		day := func(d *int) string {
+			if d == nil {
+				return "-"
+			}
+			return fmt.Sprint(*d)
+		}
+		return fmt.Sprintf("%s %s %s/%s %t", a.Name, a.Kind, day(a.ClosingDay), day(a.PaymentDueDay), a.Archived)
+	}
+	b.ok("add_account", map[string]any{"name": "舊錢包", "kind": "wallet"}, &struct{}{})
+	b.spend("100", nil)
+
+	// One change a call, of an account that there is.
+	for _, bad := range []map[string]any{
+		{"account": "國泰Cube 信用卡"},
+		{"account": "國泰Cube 信用卡", "new_name": "Cube", "archive": true},
+		{"account": "國泰Cube 信用卡", "new_name": "Cube", "closing_day": 5},
+		{"account": "國泰Cube 信用卡", "closing_day": 5, "clear_days": true},
+		{"account": "國泰Cube 信用卡", "clear_days": true, "archive": true},
+		{"account": "國泰Cube 信用卡", "new_name": "  "},
+	} {
+		b.refused("change_account", bad, "refused", "exactly one")
+	}
+	b.refused("change_account", map[string]any{"account": "沒有這個", "archive": true}, "no account is called")
+
+	// Its name: the transactions it has are under the new one, and the old one is free.
+	var got account
+	b.ok("change_account", map[string]any{"account": "國泰cube信用卡", "new_name": " Cube 卡 "}, &got)
+	if s := said(got); s != "Cube 卡 card -/- false" {
+		t.Errorf("renamed: %s", s)
+	}
+	if held := b.balances(); !slices.Equal(held, []string{"Cube 卡 -100 TWD"}) {
+		t.Errorf("after the name changed the accounts hold %v", held)
+	}
+	b.refused("change_account", map[string]any{"account": "國泰Cube 信用卡", "archive": true}, "no account is called")
+	// A name that another has, in another spelling too, is refused, and its own in another spelling is not.
+	b.refused("change_account", map[string]any{"account": "Cube 卡", "new_name": "舊 錢包"}, "refused", "already exists")
+	b.ok("change_account", map[string]any{"account": "Cube 卡", "new_name": "CUBE卡"}, &got)
+	if got.Name != "CUBE卡" {
+		t.Errorf("renamed to another spelling of its own name: %s", got.Name)
+	}
+
+	// The days of a card, which only a card has.
+	b.ok("change_account", map[string]any{"account": "CUBE卡", "closing_day": 3, "payment_due_day": 18}, &got)
+	if s := said(got); s != "CUBE卡 card 3/18 false" {
+		t.Errorf("the days: %s", s)
+	}
+	// The day that is not given stays as it is.
+	b.ok("change_account", map[string]any{"account": "CUBE卡", "closing_day": 5}, &got)
+	if s := said(got); s != "CUBE卡 card 5/18 false" {
+		t.Errorf("the closing day alone: %s", s)
+	}
+	b.ok("change_account", map[string]any{"account": "CUBE卡", "payment_due_day": 20}, &got)
+	if s := said(got); s != "CUBE卡 card 5/20 false" {
+		t.Errorf("the payment due day alone: %s", s)
+	}
+	got = account{}
+	b.ok("change_account", map[string]any{"account": "CUBE卡", "clear_days": true}, &got)
+	if s := said(got); s != "CUBE卡 card -/- false" {
+		t.Errorf("the days cleared: %s", s)
+	}
+	b.refused("change_account", map[string]any{"account": "CUBE卡", "payment_due_day": 18}, "refused")
+	b.refused("change_account", map[string]any{"account": "CUBE卡", "closing_day": 32}, "refused")
+	b.refused("change_account", map[string]any{"account": "舊錢包", "closing_day": 5}, "refused", "card")
+
+	// One that holds something is not archived, and the refusal says what it holds.
+	b.refused("change_account", map[string]any{"account": "CUBE卡", "archive": true}, "still holds", "-100 TWD", "record_transfer")
+	// Nor one that a draft moves: confirmed after, it would hold what nothing can take out.
+	var draft recorded
+	b.ok("record_expense", expense(map[string]any{"account": "舊錢包", "lines": []map[string]any{{"category": "午餐", "amount": "30"}}}), &draft)
+	b.refused("change_account", map[string]any{"account": "舊錢包", "archive": true}, "still holds", "a draft that moves it")
+	b.ok("discard_draft", map[string]any{"id": draft.Draft.ID}, &struct{}{})
+	// An account that the import made transactions of keeps its name: the import knows it by that.
+	b.ok("add_account", map[string]any{"name": "匯入的戶頭", "kind": "bank"}, &struct{}{})
+	if _, err := b.pool.Exec(t.Context(), `UPDATE fin_transaction SET inbox_item_id = NULL WHERE id IN
+		(SELECT transaction_id FROM fin_posting p JOIN fin_account a ON a.id = p.account_id WHERE a.name = 'CUBE卡')`); err != nil {
+		t.Fatal(err)
+	}
+	b.refused("change_account", map[string]any{"account": "CUBE卡", "new_name": "新卡"}, "not recorded with these tools", "cannot be renamed or archived")
+	// Nor is it archived, emptied or not: the import does not run while it is.
+	if _, err := b.pool.Exec(t.Context(), `UPDATE fin_transaction SET status = 'void', voided_at = now() WHERE inbox_item_id IS NULL`); err != nil {
+		t.Fatal(err)
+	}
+	b.refused("change_account", map[string]any{"account": "CUBE卡", "archive": true}, "not recorded with these tools", "cannot be renamed or archived")
+	b.ok("change_account", map[string]any{"account": "CUBE卡", "closing_day": 7}, &struct{}{})
+	b.ok("change_account", map[string]any{"account": "匯入的戶頭", "new_name": "新戶頭"}, &struct{}{})
+	got = account{}
+	b.ok("change_account", map[string]any{"account": "舊錢包", "archive": true}, &got)
+	if s := said(got); s != "舊錢包 wallet -/- true" {
+		t.Errorf("archived: %s", s)
+	}
+	// It is gone from what the record tools can name, and its name stays taken.
+	b.refused("record_expense", expense(map[string]any{"account": "舊錢包"}), "no account is called")
+	b.refused("change_account", map[string]any{"account": "舊錢包", "new_name": "新錢包"}, "no account is called")
+	b.refused("change_account", map[string]any{"account": "新戶頭", "new_name": "舊錢包"}, "refused", "already exists")
+	if n := b.count(`SELECT count(*) FROM fin_account WHERE archived_at IS NOT NULL`); n != 1 {
+		t.Errorf("%d accounts are archived, want the wallet alone", n)
+	}
+}

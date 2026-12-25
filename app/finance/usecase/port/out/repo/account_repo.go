@@ -23,6 +23,10 @@ type AccountRepo interface {
 	// account that is already archived is returned as it is: the time it was
 	// archived does not change.
 	Archive(ctx context.Context, id uuid.UUID) (model.Account, error)
+	// Rename gives the account the name and returns it, or returns model.ErrNotFound,
+	// or model.ErrAlreadyExists when another account has the name. It does not check
+	// the name: the model does.
+	Rename(ctx context.Context, id uuid.UUID, name string) (model.Account, error)
 	// SetStatementDays replaces the closing day and the payment due day of the
 	// account, a nil clearing the day it stands for, and returns the account, or
 	// returns model.ErrNotFound. It does not check them: the model does, and the

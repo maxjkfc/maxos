@@ -19,6 +19,7 @@ func Module() fx.Option {
 	return fx.Provide(fx.Annotate(New,
 		fx.As(new(usecase.CreateAccount)),
 		fx.As(new(usecase.ArchiveAccount)),
+		fx.As(new(usecase.RenameAccount)),
 		fx.As(new(usecase.ListAccounts)),
 		fx.As(new(usecase.GetAccount)),
 		fx.As(new(usecase.SetAccountStatementDays)),

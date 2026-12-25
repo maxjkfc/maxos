@@ -219,6 +219,7 @@ type bookkeepingPorts struct {
 	Shares       financeusecase.NoteShareChange
 	Instrument   financeusecase.AddInstrument
 	Account      financeusecase.AddAccount
+	Change       financeusecase.ChangeAccount
 	NetWorth     financeusecase.GetNetWorth
 	Institutions financeusecase.ListInstitutions
 	Investments  financeusecase.GetInvestments
@@ -247,7 +248,7 @@ func newBookkeepingRegistrar(p bookkeepingPorts) mcpserver.Registrar {
 		Dealing: p.Dealing, Reward: p.Reward, Drafts: p.Drafts, Confirm: p.Confirm, Discard: p.Discard,
 		Find: p.Find, Void: p.Void, Reconcile: p.Reconcile, Balances: p.Balances, Dealings: p.Dealings,
 		Budgets: p.Budgets, AreaBudget: p.AreaBudget, ProjectBudget: p.ProjectBudget, Project: p.Project,
-		Trade: p.Trade, Shares: p.Shares, Instrument: p.Instrument, Account: p.Account, NetWorth: p.NetWorth, Institutions: p.Institutions, Investments: p.Investments, Review: p.Review, Now: p.Clock.Now,
+		Trade: p.Trade, Shares: p.Shares, Instrument: p.Instrument, Account: p.Account, Change: p.Change, NetWorth: p.NetWorth, Institutions: p.Institutions, Investments: p.Investments, Review: p.Review, Now: p.Clock.Now,
 		Compare: p.Compare, PostingDates: p.PostingDates,
 		SetCharge: p.SetCharge, StopCharge: p.StopCharge, Charges: p.Charges, RecordCharge: p.RecordCharge, SettleCharge: p.SettleCharge,
 		Cost: p.Cost, Goal: p.Goal, Mix: p.Mix, CashFlow: p.CashFlow,

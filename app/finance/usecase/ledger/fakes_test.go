@@ -371,6 +371,11 @@ func (f *fakeTransactions) InsertMatchedBalance(_ context.Context, m model.Match
 	return nil
 }
 
+// AccountUse is not what these tests are of.
+func (f *fakeTransactions) AccountUse(context.Context, uuid.UUID) (model.AccountUse, error) {
+	return model.AccountUse{}, nil
+}
+
 func (f *fakeTransactions) GetMatchedBalance(_ context.Context, key string) (model.MatchedBalance, error) {
 	for _, m := range f.matched {
 		if m.IdempotencyKey == key {

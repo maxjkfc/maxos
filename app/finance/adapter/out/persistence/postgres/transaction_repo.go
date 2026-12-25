@@ -681,6 +681,15 @@ func (r *TransactionRepo) InvestmentPostings(ctx context.Context, day time.Time)
 	return postings, nil
 }
 
+// AccountUse is what stands in the way of changing the account.
+func (r *TransactionRepo) AccountUse(ctx context.Context, accountID uuid.UUID) (model.AccountUse, error) {
+	row, err := r.q.GetAccountUse(ctx, uuid.NullUUID{UUID: accountID, Valid: true})
+	if err != nil {
+		return model.AccountUse{}, err
+	}
+	return model.AccountUse{Unnoted: row.Unnoted, Drafted: row.Drafted}, nil
+}
+
 // Dividends adds up what each instrument paid on each day.
 func (r *TransactionRepo) Dividends(ctx context.Context, day time.Time) ([]model.Dividend, error) {
 	rows, err := r.q.ListDividends(ctx, day)

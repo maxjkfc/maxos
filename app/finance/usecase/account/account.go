@@ -23,6 +23,7 @@ type Service struct {
 var (
 	_ usecase.CreateAccount           = (*Service)(nil)
 	_ usecase.ArchiveAccount          = (*Service)(nil)
+	_ usecase.RenameAccount           = (*Service)(nil)
 	_ usecase.ListAccounts            = (*Service)(nil)
 	_ usecase.GetAccount              = (*Service)(nil)
 	_ usecase.SetAccountStatementDays = (*Service)(nil)
@@ -68,6 +69,23 @@ func (s *Service) ArchiveAccount(ctx context.Context, id uuid.UUID) (usecase.Acc
 	stored, err := s.accounts.Archive(ctx, id)
 	if err != nil {
 		return usecase.Account{}, fmt.Errorf("archive account %s: %w", id, err)
+	}
+	return toAccount(stored), nil
+}
+
+// RenameAccount gives the account the name, once the model has trimmed and checked it.
+func (s *Service) RenameAccount(ctx context.Context, in usecase.RenameAccountInput) (usecase.Account, error) {
+	account, err := s.accounts.Get(ctx, in.ID)
+	if err != nil {
+		return usecase.Account{}, fmt.Errorf("account %s: %w", in.ID, err)
+	}
+	next, err := account.Renamed(in.Name)
+	if err != nil {
+		return usecase.Account{}, fmt.Errorf("account %q: %w", account.Name, err)
+	}
+	stored, err := s.accounts.Rename(ctx, next.ID, next.Name)
+	if err != nil {
+		return usecase.Account{}, fmt.Errorf("rename account %q to %q: %w", account.Name, next.Name, err)
 	}
 	return toAccount(stored), nil
 }
