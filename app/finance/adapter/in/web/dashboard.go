@@ -5,6 +5,7 @@ import (
 	"html/template"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 
 	"github.com/shopspring/decimal"
@@ -42,8 +43,18 @@ type dashboardView struct {
 
 	Chart, ChartNarrow             template.HTML
 	IncomeChart, IncomeChartNarrow template.HTML
-	StepLabel                      string
-	Steps                          []dashboardStep
+	SavedChart, SavedChartNarrow   template.HTML
+	// Worth is the net worth at the end of each of the last months, whatever the period is,
+	// and WorthNow what it is today; WorthHref is the page that says what it is made of.
+	Worth, WorthNarrow template.HTML
+	WorthNow           *amountView
+	WorthHref          string
+	// WorthMissing are the codes of what has no price today, which WorthNow is without, and
+	// WorthGaps tells that an earlier month is without something too.
+	WorthMissing []string
+	WorthGaps    bool
+	StepLabel    string
+	Steps        []dashboardStep
 
 	Bars       template.HTML
 	Categories []dashboardCategory
@@ -109,6 +120,22 @@ func (h *handlers) dashboard(r *http.Request) (webserver.Page, error) {
 	}
 	v.Chart, v.ChartNarrow = stepCharts(names, p, report, v.Steps, "dashboard-expense", "支出", func(s usecase.PeriodStep) decimal.Decimal { return s.Expense })
 	v.IncomeChart, v.IncomeChartNarrow = stepCharts(names, p, report, v.Steps, "dashboard-income", "收入", func(s usecase.PeriodStep) decimal.Decimal { return s.Income })
+	v.SavedChart, v.SavedChartNarrow = savedCharts(names, p, report, v.Steps)
+	v.WorthHref = webserver.Prefix + "/networth"
+	// The net worth asks for prices, which may be waited for: a period to come shows none of it.
+	if report.Begun {
+		worth, err := h.p.GetNetWorth.GetNetWorth(ctx, usecase.GetNetWorthInput{})
+		if err != nil {
+			return webserver.Page{}, fail(err)
+		}
+		v.Worth, v.WorthNarrow = worthCharts(names, worth.Months)
+		if n := len(worth.Months); n > 0 {
+			// It is an amount, not a change: it has a sign only when it is below nothing.
+			v.WorthNow = new(names.base(worth.Total))
+			v.WorthMissing = worth.Months[n-1].Missing
+			v.WorthGaps = slices.ContainsFunc(worth.Months[:n-1], func(m usecase.NetWorthMonth) bool { return len(m.Missing) > 0 })
+		}
+	}
 	for _, t := range listed.Transactions {
 		v.Rows = append(v.Rows, buildRow(names, t, h.location()))
 	}
@@ -188,6 +215,63 @@ func stepCharts(r *refs, p period, in usecase.PeriodReport, steps []dashboardSte
 	wide = svgchart.Columns(chart, bars)
 	chart.ID, chart.Width = id+"-narrow", narrowChart
 	return wide, svgchart.Columns(chart, bars)
+}
+
+// savedCharts draws what was left of each step, what came in less what was spent, which is
+// below nothing when more was spent: for a wide screen and for a phone. There is no chart of a
+// period of one step, nor of one in which nothing was left or missing in any step.
+func savedCharts(r *refs, p period, in usecase.PeriodReport, steps []dashboardStep) (wide, narrow template.HTML) {
+	if len(in.Steps) < 2 {
+		return "", ""
+	}
+	any := false
+	bars := make([]svgchart.Bar, len(in.Steps))
+	for i, s := range in.Steps {
+		any = any || !s.Saved.IsZero()
+		amount := r.signed(model.BaseCurrencyID, s.Saved)
+		bars[i] = svgchart.Bar{
+			Label: stepLabel(p.Span, model.Span(in.Step), model.Days(s.Days), i, len(in.Steps)), Value: s.Saved,
+			Text: amount.Text + " " + amount.Unit, Href: steps[i].Href, Highlight: steps[i].Current,
+		}
+	}
+	if !any {
+		return "", ""
+	}
+	chart := svgchart.Chart{ID: "dashboard-saved", Title: p.title() + " 存下來的錢"}
+	wide = svgchart.SignedColumns(chart, bars)
+	chart.ID, chart.Width = "dashboard-saved-narrow", narrowChart
+	return wide, svgchart.SignedColumns(chart, bars)
+}
+
+// worthCharts draws the net worth at the end of each month, the one today is in last, for a
+// wide screen and for a phone. A month that is without what had no price says so in what
+// is read of its column, in a word: that text is written on the chart too when the column
+// is the largest, where a list of codes would run off it; the codes are beside today's
+// figure and on the page of the net worth. When a month is below nothing the columns hang
+// from the line along zero.
+func worthCharts(r *refs, months []usecase.NetWorthMonth) (wide, narrow template.HTML) {
+	if len(months) == 0 {
+		return "", ""
+	}
+	below := false
+	bars := make([]svgchart.Bar, len(months))
+	for i, m := range months {
+		below = below || m.Total.IsNegative()
+		total := r.base(m.Total)
+		text := total.Text + " " + total.Unit
+		if len(m.Missing) > 0 {
+			text += "（不完整）"
+		}
+		bars[i] = svgchart.Bar{Label: strconv.Itoa(int(m.Month.Month())) + "月", Value: m.Total, Text: text, Highlight: i == len(months)-1}
+	}
+	draw := svgchart.Columns
+	if below {
+		draw = svgchart.SignedColumns
+	}
+	chart := svgchart.Chart{ID: "dashboard-worth", Title: "每個月底的淨資產", MarkMax: true, NumbersApart: true}
+	wide = draw(chart, bars)
+	chart.ID, chart.Width = "dashboard-worth-narrow", narrowChart
+	return wide, draw(chart, bars)
 }
 
 // stepLabel is what is written under a column: not under every one when there are too many for

@@ -118,7 +118,28 @@ func TestTheDashboardOfAMonth(t *testing.T) {
 	wantIn(t, text, "每日的收入")
 	wantIn(t, between(page, `id="income-steps-title"`, "</section>"), "2026-11 的收入", "20: 0.00 TWD; 21: 1,000.00 TWD")
 	wantIn(t, between(page, `id="steps-title"`, "</section>"), "2026-11 的支出", "20: 1,000.00 TWD; 21: 500.00 TWD")
-	for _, id := range []string{"steps-title", "income-steps-title", "dashboard-expense-title", "dashboard-income-title"} {
+	// What was left of each step is below nothing on the day more was spent, and marked so.
+	saved := between(page, `id="saved-steps-title"`, "</section>")
+	wantIn(t, saved, "2026-11 存下來的錢", "20: −1,000.00 TWD; 21: +510.00 TWD")
+	if n := strings.Count(saved, "chart-bar-below"); n != 2 {
+		t.Errorf("%d columns below nothing, want the one of the 20th in the wide chart and in the narrow one", n)
+	}
+	// The net worth has no chart until there is one, and is that of the months, not of the period.
+	wantIn(t, between(page, `id="worth-title"`, "</section>"), `href="/app/networth"`, "還沒有可以畫的淨資產")
+	f.worth = usecase.GetNetWorthOutput{Total: dec("1500"), Months: []usecase.NetWorthMonth{
+		{Month: date(2026, 10, 1), Total: dec("1000")}, {Month: date(2026, 11, 1), Total: dec("1500")},
+	}}
+	page = f.site(t).page("/app/dashboard")
+	wantIn(t, between(page, `id="worth-title"`, "</section>"), "10月: 1,000.00 TWD; 11月: 1,500.00 TWD", "今天", "1,500.00")
+	wantNotIn(t, between(page, `id="worth-title"`, "</section>"), "查不到價格")
+	// What has no price is not in the figure, and the page says which, today and of the months before.
+	f.worth.Months[0].Missing, f.worth.Months[1].Missing = []string{"ETH"}, []string{"BTC"}
+	// A month below nothing is drawn too, hanging from the line along zero.
+	f.worth.Months[0].Total = dec("-200")
+	gaps := between(f.site(t).page("/app/dashboard"), `id="worth-title"`, "</section>")
+	wantIn(t, textOf(gaps), "不含 BTC：查不到價格", "有的月份有標的查不到價格")
+	wantIn(t, gaps, "10月: −200.00 TWD（不完整）", "chart-bar-below")
+	for _, id := range []string{"steps-title", "income-steps-title", "saved-steps-title", "worth-title", "dashboard-expense-title", "dashboard-income-title", "dashboard-saved-title", "dashboard-worth-title"} {
 		if n := strings.Count(page, `id="`+id+`"`); n != 1 {
 			t.Errorf("id %s is on the page %d times, want once", id, n)
 		}
@@ -145,7 +166,12 @@ func TestADashboardOfOneDayHasNoStepsAndOneToComeNothing(t *testing.T) {
 	wantIn(t, page, "沒有已確認的支出", "2026-11-21（六） 沒有交易。")
 	wantNotIn(t, page, "每日的支出", "還沒過完")
 	f.report = usecase.PeriodReport{Days: day, Step: "day"}
+	clear(f.calls)
 	wantIn(t, s.page("/app/dashboard?view=day&on=2026-12-01"), "2026-12-01（二） 還沒開始。")
+	// The net worth, whose prices may be waited for, is not asked for a period that shows none of it.
+	if n := f.calls["GetNetWorth"]; n != 0 {
+		t.Errorf("the net worth was read %d times for a period to come", n)
+	}
 }
 
 func TestTheListOfACategory(t *testing.T) {

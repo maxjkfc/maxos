@@ -1054,6 +1054,11 @@ details > ul {
     transform-origin: center bottom;
     animation-name: grow-up;
   }
+
+  /* One that is below zero hangs from the line, and grows down from it. */
+  .chart-columns .chart-bar-below {
+    transform-origin: center top;
+  }
 }
 
 @keyframes grow-along {
@@ -1070,6 +1075,17 @@ details > ul {
 
 .chart-bar-hl {
   fill: var(--bar-hl);
+}
+
+/* Below zero: more went out than came in. The sign is in the number beside it too. */
+.chart-bar-below {
+  fill: var(--neg);
+}
+
+/* The one that is marked, below zero: it keeps the red, and has the edge of the mark. */
+.chart-bar-hl.chart-bar-below {
+  stroke: var(--bar-hl);
+  stroke-width: 1.5;
 }
 
 .chart-track {
@@ -2053,6 +2069,28 @@ table.wide {
 
 .card-details {
   margin: 0.25rem 0;
+}
+
+/* What says how a figure is worked out is folded away under it: the page is its figures, and
+   the words are there for who asks. */
+.why {
+  margin: 0.35rem 0 0;
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.why > summary {
+  width: fit-content;
+  padding: 0.35rem 0;
+  cursor: pointer;
+}
+
+.why > summary:hover {
+  color: var(--text);
+}
+
+.why > p {
+  margin-top: 0.25rem;
 }
 
 /* A table that is wider than its card scrolls in it. */
