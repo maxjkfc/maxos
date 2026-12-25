@@ -138,7 +138,7 @@ func TestTheDashboardOfAMonth(t *testing.T) {
 	f.worth.Months[0].Total = dec("-200")
 	gaps := between(f.site(t).page("/app/dashboard"), `id="worth-title"`, "</section>")
 	wantIn(t, textOf(gaps), "不含 BTC：查不到價格", "有的月份有標的查不到價格")
-	wantIn(t, gaps, "10月: −200.00 TWD（不含 ETH）", "chart-bar-below")
+	wantIn(t, gaps, "10月: −200.00 TWD（不完整）", "chart-bar-below")
 	for _, id := range []string{"steps-title", "income-steps-title", "saved-steps-title", "worth-title", "dashboard-expense-title", "dashboard-income-title", "dashboard-saved-title", "dashboard-worth-title"} {
 		if n := strings.Count(page, `id="`+id+`"`); n != 1 {
 			t.Errorf("id %s is on the page %d times, want once", id, n)
@@ -166,7 +166,12 @@ func TestADashboardOfOneDayHasNoStepsAndOneToComeNothing(t *testing.T) {
 	wantIn(t, page, "沒有已確認的支出", "2026-11-21（六） 沒有交易。")
 	wantNotIn(t, page, "每日的支出", "還沒過完")
 	f.report = usecase.PeriodReport{Days: day, Step: "day"}
+	clear(f.calls)
 	wantIn(t, s.page("/app/dashboard?view=day&on=2026-12-01"), "2026-12-01（二） 還沒開始。")
+	// The net worth, whose prices may be waited for, is not asked for a period that shows none of it.
+	if n := f.calls["GetNetWorth"]; n != 0 {
+		t.Errorf("the net worth was read %d times for a period to come", n)
+	}
 }
 
 func TestTheListOfACategory(t *testing.T) {

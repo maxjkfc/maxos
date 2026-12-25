@@ -7,7 +7,6 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
-	"strings"
 
 	"github.com/shopspring/decimal"
 
@@ -246,8 +245,10 @@ func savedCharts(r *refs, p period, in usecase.PeriodReport, steps []dashboardSt
 
 // worthCharts draws the net worth at the end of each month, the one today is in last, for a
 // wide screen and for a phone. A month that is without what had no price says so in what
-// is read of its column. When a month is below nothing the columns hang from the line
-// along zero.
+// is read of its column, in a word: that text is written on the chart too when the column
+// is the largest, where a list of codes would run off it; the codes are beside today's
+// figure and on the page of the net worth. When a month is below nothing the columns hang
+// from the line along zero.
 func worthCharts(r *refs, months []usecase.NetWorthMonth) (wide, narrow template.HTML) {
 	if len(months) == 0 {
 		return "", ""
@@ -259,7 +260,7 @@ func worthCharts(r *refs, months []usecase.NetWorthMonth) (wide, narrow template
 		total := r.base(m.Total)
 		text := total.Text + " " + total.Unit
 		if len(m.Missing) > 0 {
-			text += "（不含 " + strings.Join(m.Missing, "、") + "）"
+			text += "（不完整）"
 		}
 		bars[i] = svgchart.Bar{Label: strconv.Itoa(int(m.Month.Month())) + "月", Value: m.Total, Text: text, Highlight: i == len(months)-1}
 	}
