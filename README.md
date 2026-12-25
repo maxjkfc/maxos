@@ -105,6 +105,16 @@ Limits:
 - It needs Tailscale with a network interface of its own, as the macOS app has: `tailscale status --json | jq .TUN` must say `true`. `tailscaled --tun=userspace-networking` forwards connections from the tailnet to `127.0.0.1` itself, past `serve`, with whatever headers the sender writes.
 - Serve nothing else under the same name and port (`--set-path`): a script of another service there is of the same origin as the pages, and could read them in your browser.
 
+#### In a container, so that it stays up
+
+`make record-up` runs `view tailnet --record` as the `record` service of `compose.yaml` instead of in a terminal: Docker starts it again after a crash and when the machine starts. Run it again after an update (it builds the new version; run `make migrate` first when the update has a migration). `make record-down` stops and removes it. `tailscale serve --bg 8091` is the same, on the machine itself, and so is turning that off.
+
+What differs from running it on the machine, and has to stay as `compose.yaml` has it:
+
+- The port is published to `127.0.0.1` of the machine only. In a container the pages cannot tell `tailscale serve` from anything else that reaches them (`--container`: they listen on every address of the container, and take requests from the private addresses of its network), so a port published to every interface (`"8091:8091"`) would let anyone on the local network write the headers and the drafts.
+- The service is on a network of its own with the database. A container put on that network could do the same.
+- The first `make record-up` after this was added starts the database again, to put it on that network: connections to it are cut for a moment.
+
 ## Import from MOZE
 
 - `maxos import moze` brings a MOZE CSV export into the ledger, always as drafts first. `plan` works out what the export comes to, adds the entries the mapping file (`mapping.yaml`) lacks to it, each marked `# guessed`, and writes a report, without touching the database. `apply` creates the reference data and records every row as a draft; running it again adds nothing twice. `confirm --month YYYY-MM` confirms one month in order (MOZE's balance adjustments included) and compares the month-end balances with the export. `verify` compares every confirmed month, and `status` shows how far each month has got.

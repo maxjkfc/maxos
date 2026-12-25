@@ -8,6 +8,7 @@ services:
       POSTGRES_DB: maxos
     ports:
       - "127.0.0.1:55432:5432"
+    networks: [default, record]
     volumes:
       # PostgreSQL 18+ images keep PGDATA at /var/lib/postgresql/18/docker, so
       # the volume is mounted one level up.
@@ -37,6 +38,32 @@ services:
       postgres:
         condition: service_healthy
 
+  # The pages for the owner's Tailscale account, with the page that notes transactions
+  # (README, "Noting transactions from the phone"). `tailscale serve` on this machine
+  # forwards to the port.
+  #
+  # The port is published to 127.0.0.1 only, and it must stay so: in a container the
+  # pages take the word of whatever reaches them from their network for who the user is.
+  # For the same reason the service is on a network of its own with the database, and
+  # nothing else may be put on it.
+  record:
+    build: .
+    restart: unless-stopped
+    profiles: ["record"]
+    environment:
+      MAXOS_DATABASE_URL: postgres://maxos@postgres:5432/${MAXOS_DB_NAME:?set MAXOS_DB_NAME in .env, see .env.example}?sslmode=disable
+      PGPASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      MAXOS_TIMEZONE: ${MAXOS_TIMEZONE:-}
+      MAXOS_TAILSCALE_HOST: ${MAXOS_TAILSCALE_HOST:-}
+      MAXOS_TAILSCALE_LOGIN: ${MAXOS_TAILSCALE_LOGIN:-}
+    command: ["view", "tailnet", "--record", "--container"]
+    ports:
+      - "127.0.0.1:8091:8091"
+    networks: [record]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   cloudflared:
     image: cloudflare/cloudflared:2026.10.4
     restart: unless-stopped
@@ -46,6 +73,9 @@ services:
       TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
     depends_on:
       - maxos
+
+networks:
+  record:
 
 volumes:
   pgdata:

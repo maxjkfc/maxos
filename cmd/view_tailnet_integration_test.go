@@ -112,6 +112,50 @@ func TestViewTailnetAnswersOnlyTheOwner(t *testing.T) {
 	}
 }
 
+// TestViewTailnetInAContainerTakesItsOwnNetwork: what the machine passes on through a
+// published port comes from the network of the container, not from the container; the
+// name of the machine and the account of the owner are asked for all the same.
+func TestViewTailnetInAContainerTakesItsOwnNetwork(t *testing.T) {
+	inContainer := tailnetOwner
+	inContainer.Container = true
+	contained, _ := pagesHandler(t, testpg.New(t), cmd.TailnetViewModule(inContainer))
+	direct, _ := pagesHandler(t, testpg.New(t), cmd.TailnetViewModule(tailnetOwner))
+	for _, tt := range []struct {
+		name, from string
+		change     func(*http.Request)
+		want       int
+	}{
+		{"from the gateway of its network", "172.18.0.1:5000", nil, http.StatusOK},
+		{"from the gateway of Docker Desktop", "192.168.65.1:5000", nil, http.StatusOK},
+		{"from itself", "127.0.0.1:5000", nil, http.StatusOK},
+		{"from the tailnet, past tailscale serve", "100.64.0.2:5000", nil, http.StatusForbidden},
+		{"from elsewhere", "203.0.113.7:5000", nil, http.StatusForbidden},
+		{"with no address", "", nil, http.StatusForbidden},
+		{"of another account", "172.18.0.1:5000", func(r *http.Request) { r.Header.Set(loginHeader, otherLogin) }, http.StatusForbidden},
+		{"with no account", "172.18.0.1:5000", func(r *http.Request) { r.Header.Del(loginHeader) }, http.StatusForbidden},
+		{"by another name", "172.18.0.1:5000", func(r *http.Request) { r.Host = "evil.example" }, http.StatusForbidden},
+	} {
+		r := servedRequest("GET", "/app/")
+		r.RemoteAddr = tt.from
+		if tt.change != nil {
+			tt.change(r)
+		}
+		rec := httptest.NewRecorder()
+		contained.ServeHTTP(rec, r)
+		if rec.Code != tt.want {
+			t.Errorf("in a container, %s: %d, want %d", tt.name, rec.Code, tt.want)
+		}
+	}
+	// Not in a container, the network of one is not this machine.
+	r := servedRequest("GET", "/app/")
+	r.RemoteAddr = "172.18.0.1:5000"
+	rec := httptest.NewRecorder()
+	direct.ServeHTTP(rec, r)
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("not in a container, from a private address: %d, want 403", rec.Code)
+	}
+}
+
 // TestViewTailnetRefusesEveryRouteToAnotherAccount goes over every route the pages have.
 func TestViewTailnetRefusesEveryRouteToAnotherAccount(t *testing.T) {
 	handler, registry := pagesHandler(t, testpg.New(t), cmd.TailnetViewModule(tailnetOwner))

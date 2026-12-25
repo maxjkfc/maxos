@@ -12,7 +12,7 @@ SHELL := /bin/bash
 .SHELLFLAGS := -euo pipefail -c
 LOAD_ENV := set -a; [ -f .env ] && . ./.env; set +a; export PGPASSWORD="$$POSTGRES_PASSWORD";
 
-.PHONY: up down migrate view view-tailnet record-tailnet sqlc sqlc-check test-db trial-db backup backup-check restore check tunnel-up
+.PHONY: up down migrate view view-tailnet record-tailnet record-up record-down sqlc sqlc-check test-db trial-db backup backup-check restore check tunnel-up
 
 up:
 	docker compose up -d --wait postgres
@@ -37,6 +37,15 @@ view-tailnet: up
 # the pages write (see README). Run this or view-tailnet, not both: they share the port.
 record-tailnet: up
 	$(LOAD_ENV) MAXOS_DATABASE_URL="postgres://maxos@127.0.0.1:55432/$${MAXOS_DB_NAME:?set MAXOS_DB_NAME in .env}?sslmode=disable" go run . view tailnet --record
+
+# record-tailnet in a container that starts again by itself: after a crash, and when the
+# machine starts. Run it again after an update to build and start the new version. It
+# does not migrate: run `make migrate` first when the update has a migration.
+record-up: up
+	docker compose --profile record up -d --build record
+
+record-down:
+	docker compose --profile record rm -sf record
 
 sqlc:
 	docker run --rm -v "$(CURDIR):/src" -w /src $(SQLC_IMAGE) generate

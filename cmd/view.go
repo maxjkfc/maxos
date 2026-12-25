@@ -47,7 +47,7 @@ func newViewCmd() *cobra.Command {
 // machine, which it says on out once it listens. A test runs it as well, with more
 // options, so that what it checks is what the command starts.
 func ViewApp(cfg config.Config, port uint16, out io.Writer, more ...fx.Option) *fx.App {
-	return localApp(cfg, port, true, ViewModule(), func(addr string) string {
+	return localApp(cfg, viewHost, port, true, ViewModule(), func(addr string) string {
 		return fmt.Sprintf("\n  http://%s%s/\n\n  Ctrl-C to stop\n\n", addr, webserver.Prefix)
 	}, out, more...)
 }
@@ -56,8 +56,8 @@ func ViewApp(cfg config.Config, port uint16, out io.Writer, more ...fx.Option) *
 // handler that handler provides. With readOnly the connection cannot write, which is
 // how every app but that of `view tailnet --record` runs. Once it listens it says on out
 // what banner makes of the address.
-func localApp(cfg config.Config, port uint16, readOnly bool, handler fx.Option, banner func(addr string) string, out io.Writer, more ...fx.Option) *fx.App {
-	cfg.HTTPAddr = net.JoinHostPort(viewHost, strconv.Itoa(int(port)))
+func localApp(cfg config.Config, host string, port uint16, readOnly bool, handler fx.Option, banner func(addr string) string, out io.Writer, more ...fx.Option) *fx.App {
+	cfg.HTTPAddr = net.JoinHostPort(host, strconv.Itoa(int(port)))
 	cfg.ReadOnly = readOnly
 	return fx.New(
 		fx.Supply(cfg),

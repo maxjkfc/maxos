@@ -30,8 +30,9 @@ const (
 
 func newViewTailnetCmd() *cobra.Command {
 	var (
-		port   uint16
-		record bool
+		port      uint16
+		record    bool
+		container bool
 	)
 	cmd := &cobra.Command{
 		Use:   "tailnet",
@@ -49,6 +50,7 @@ func newViewTailnetCmd() *cobra.Command {
 			if port == 0 {
 				return errors.New("--port must be a port from 1 to 65535")
 			}
+			owner.Container = container
 			if record {
 				return runUntilStopped(TailnetRecordApp(cfg, owner, port, cmd.OutOrStdout()))
 			}
@@ -56,6 +58,7 @@ func newViewTailnetCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&record, "record", false, "also let the owner note expenses, incomes and transfers as drafts, and confirm or discard noted drafts")
+	cmd.Flags().BoolVar(&container, "container", false, "run in a container whose port is published to 127.0.0.1 of the machine that runs `tailscale serve`, and to nothing else: listen on every address of the container, and take requests from the private addresses of its network")
 	// Not the port of view, so that both can run.
 	cmd.Flags().Uint16Var(&port, "port", 8091, "port to listen on")
 	return cmd
@@ -64,7 +67,7 @@ func newViewTailnetCmd() *cobra.Command {
 // TailnetViewApp is the app that view tailnet runs: the app of view, on this machine
 // only as well, for what `tailscale serve` passes on for owner.
 func TailnetViewApp(cfg config.Config, owner config.Tailnet, port uint16, out io.Writer, more ...fx.Option) *fx.App {
-	return localApp(cfg, port, true, TailnetViewModule(owner), func(addr string) string {
+	return localApp(cfg, tailnetHost(owner), port, true, TailnetViewModule(owner), func(addr string) string {
 		return fmt.Sprintf("\n  listening on %s, for `tailscale serve` to forward to\n\n  Ctrl-C to stop\n\n", addr)
 	}, out, more...)
 }
@@ -73,7 +76,7 @@ func TailnetViewApp(cfg config.Config, owner config.Tailnet, port uint16, out io
 // with a connection that writes, and the page that notes a transaction as a draft and
 // confirms or discards the drafts that were noted. It is the only app whose pages write.
 func TailnetRecordApp(cfg config.Config, owner config.Tailnet, port uint16, out io.Writer, more ...fx.Option) *fx.App {
-	return localApp(cfg, port, false, TailnetRecordModule(owner), func(addr string) string {
+	return localApp(cfg, tailnetHost(owner), port, false, TailnetRecordModule(owner), func(addr string) string {
 		return fmt.Sprintf("\n  listening on %s, for `tailscale serve` to forward to\n  the owner can note transactions: these pages write\n\n  Ctrl-C to stop\n\n", addr)
 	}, out, more...)
 }
@@ -117,16 +120,46 @@ func TailnetViewModule(owner config.Tailnet) fx.Option {
 // The headers are the word of whoever connects to the port. That is `tailscale serve`,
 // or any program on this machine, which can write them as it likes: nothing here tells
 // the two apart.
+//
+// In a container (owner.Container) the request does not come from the container itself
+// but from the network of the container, through the port that the machine publishes: it
+// is taken from a private address. What keeps others out is then not here: the port has
+// to be published to 127.0.0.1 of the machine only, and nothing that is not trusted may
+// be on the network of the container.
 func onlyTheOwner(owner config.Tailnet) webserver.Guard {
+	from := fromLoopback
+	if owner.Container {
+		from = fromOwnNetwork
+	}
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if !fromLoopback(r.RemoteAddr) || !namesHost(r.Host, owner.Host) || !saysOwner(r.Header, owner.Login) {
+			if !from(r.RemoteAddr) || !namesHost(r.Host, owner.Host) || !saysOwner(r.Header, owner.Login) {
 				http.Error(w, "forbidden: only the owner, through tailscale serve", http.StatusForbidden)
 				return
 			}
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+// tailnetHost is the address that the pages for the tailnet listen on: this machine, or
+// in a container every address of it, which only its network reaches.
+func tailnetHost(owner config.Tailnet) string {
+	if owner.Container {
+		return "0.0.0.0"
+	}
+	return viewHost
+}
+
+// fromOwnNetwork reports whether a request comes from the container itself or from a
+// private address, as what the machine passes on through a published port does.
+func fromOwnNetwork(remoteAddr string) bool {
+	host, _, err := net.SplitHostPort(remoteAddr)
+	if err != nil {
+		return false
+	}
+	ip := net.ParseIP(host)
+	return ip.IsLoopback() || ip.IsPrivate()
 }
 
 // namesHost reports whether the Host of a request is name, with or without a port. A
