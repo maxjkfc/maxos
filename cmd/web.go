@@ -77,6 +77,8 @@ type financeWebPorts struct {
 	// page that notes an expense on a site: that is whether its pages take forms, which
 	// serve, that has these, does not.
 	NoteExpense        usecase.NoteExpense        `optional:"true"`
+	NoteIncome         usecase.NoteIncome         `optional:"true"`
+	NoteTransfer       usecase.NoteTransfer       `optional:"true"`
 	ListNotedDrafts    usecase.ListNotedDrafts    `optional:"true"`
 	ConfirmNotedDrafts usecase.ConfirmNotedDrafts `optional:"true"`
 	DiscardNotedDraft  usecase.DiscardNotedDraft  `optional:"true"`
@@ -116,6 +118,8 @@ func newFinanceWebRegistrar(p financeWebPorts) webserver.Registrar {
 		ListParties:           p.ListParties,
 		ListTags:              p.ListTags,
 		NoteExpense:           p.NoteExpense,
+		NoteIncome:            p.NoteIncome,
+		NoteTransfer:          p.NoteTransfer,
 		ListNotedDrafts:       p.ListNotedDrafts,
 		ConfirmNotedDrafts:    p.ConfirmNotedDrafts,
 		DiscardNotedDraft:     p.DiscardNotedDraft,

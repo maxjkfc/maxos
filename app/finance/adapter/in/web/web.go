@@ -70,6 +70,8 @@ type Ports struct {
 	// takes forms (webserver.Site.Writes), whether these are given or not; they may be
 	// nil in an app that has no bookkeeping use cases, as view.
 	NoteExpense        usecase.NoteExpense
+	NoteIncome         usecase.NoteIncome
+	NoteTransfer       usecase.NoteTransfer
 	ListNotedDrafts    usecase.ListNotedDrafts
 	ConfirmNotedDrafts usecase.ConfirmNotedDrafts
 	DiscardNotedDraft  usecase.DiscardNotedDraft
@@ -118,10 +120,10 @@ func NewRegistrar(p Ports) webserver.Registrar {
 		site.Get("/app/review", h.review)
 		site.Get("/app/investments", h.investments)
 
-		if site.Writes() && p.NoteExpense != nil && p.ListNotedDrafts != nil && p.ConfirmNotedDrafts != nil && p.DiscardNotedDraft != nil {
-			site.Nav(webserver.NavItem{Order: 1, Key: navExpense, Label: "記支出", Href: expenseHref})
+		if site.Writes() && p.NoteExpense != nil && p.NoteIncome != nil && p.NoteTransfer != nil && p.ListNotedDrafts != nil && p.ConfirmNotedDrafts != nil && p.DiscardNotedDraft != nil {
+			site.Nav(webserver.NavItem{Order: 1, Key: navExpense, Label: "記帳", Href: expenseHref})
 			site.Get(expenseHref, h.expenseForm)
-			site.Post("/app/expenses", h.noteExpense)
+			site.Post("/app/expenses", h.noteEntry)
 			site.Post("/app/expenses/{id}/confirm", h.confirmNoted)
 			site.Post("/app/expenses/{id}/discard", h.discardNoted)
 		}

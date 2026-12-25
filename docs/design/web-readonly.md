@@ -4,7 +4,7 @@
 
 ## 1. 範圍
 
-- 只讀，一個例外：`view tailnet --record` 多一頁「記支出」，把支出記成草稿並確認或丟掉記下來的草稿（第 5 節）。其他指令沒有任何寫入的路徑。
+- 只讀，一個例外：`view tailnet --record` 多一頁「記帳」，把支出、收入與轉帳記成草稿並確認或丟掉記下來的草稿（第 5 節）。其他指令沒有任何寫入的路徑。
 - `serve` 的網頁與 `/mcp` 同一個 Cloudflare Access，沒有關掉驗證的開關。不經 Cloudflare 的入口只有另外兩個指令：`view` 不用登入、只給這台機器自己看，`view tailnet` 只給本人的 Tailscale 帳號（第 3 節）。
 - 聊天式的查詢（MCP 的查詢工具）留給 M3，網頁與它無關。
 - 介面是繁體中文，詞彙照 `CONTEXT.md`（帳戶、餘額、交易、種類、草稿、類別、領域、專案、預算、分配、往來、對象、帳單、結帳日、繳款日、入帳日、未到期分期、未記錄……），不用它的 `_Avoid_` 欄列的詞：`glossary_test.go` 從 `CONTEXT.md` 讀出每個 `_Avoid_` 的詞（名字是別的詞條、或是種類的名字的除外），每個測試取得的每一頁都對照它，連 404 與 400 的頁面也是。
@@ -108,9 +108,9 @@ internal/webtest                  測試用的 Access 替身（自簽金鑰）
 
 ## 5. 寫入的動作
 
-**現在有的：手機記支出**（使用者決定，2026-12-25：用 Tailscale 就好）。只有 `maxos view tailnet --record`（`make record-tailnet`）有，`view`、不帶旗標的 `view tailnet` 與 `serve` 都沒有這一頁，送表單得到 405。
+**現在有的：手機記帳**（使用者決定，2026-12-25：用 Tailscale 就好）。只有 `maxos view tailnet --record`（`make record-tailnet`）有，`view`、不帶旗標的 `view tailnet` 與 `serve` 都沒有這一頁，送表單得到 405。
 
-- **範圍**：一頁 `/app/expenses/new`（導覽的第一項「記支出」）。表單是金額、幣別、類別、帳戶、日期、說明，送出後記成**草稿**（`NoteExpense`，與 AI 的 `record_expense` 同一個 use case，來源 `web`，身分是設定的 Tailscale 帳號）；同一頁列出最近 20 筆記下來的草稿（`ListNotedDrafts`：這裡記的與 AI 記的，不含匯入的），每筆有「確認」（`ConfirmNotedDrafts`）與「丟掉」（`DiscardNotedDraft`）。送出後回到同一頁，保留剛才選的帳戶、類別與幣別，方便連續記。
+- **範圍**：一頁 `/app/expenses/new`（導覽的第一項「記帳」），`?kind=expense|income|transfer` 切換支出、收入、轉帳（頁面上方的連結；不給是支出）。表單是金額、幣別、類別、帳戶、日期、說明，轉帳沒有類別、改成轉出與轉入兩個帳戶（任何種類的帳戶，所以繳卡費、還貸款也是它）；送出後記成**草稿**（`NoteExpense`／`NoteIncome`／`NoteTransfer`，與 AI 的 `record_expense` 等同一批 use case，來源 `web`，身分是設定的 Tailscale 帳號）；同一頁列出最近 20 筆記下來的草稿（`ListNotedDrafts`：這裡記的與 AI 記的，不含匯入的），每筆有「確認」（`ConfirmNotedDrafts`）與「丟掉」（`DiscardNotedDraft`）。送出後回到同一頁，保留剛才的種類與選的帳戶、類別、幣別，方便連續記。沒做的：換匯、買賣、多行、別人代付、轉帳的手續費、修改草稿。
 - **不做**：收入、轉帳等其他種類；多行、別人代付、分攤；修改草稿（丟掉再記）；作廢已確認的。那些交給 AI。
 - **怎麼開**：`webserver.Registry.PagesThatWrite(userOf, guard, key)` 建出的頁面才收表單；`Site.Writes()` 為真時 registrar 才登記那一頁與 `Site.Post`。`Pages(…)` 建的頁面上 `Site.Post` 是建置錯誤。`TailnetRecordModule` 另外帶進 `InboxModule` 與 `BookkeepingModule`，連線不是唯讀（`localApp` 的 `readOnly` 為假；價格因此也會存進 `fin_price`）。
 - **每個 POST 的檢查在一個地方**（`Site.methods` → `Site.form`，在守門與身分之後、任何 action 之前）：
@@ -119,8 +119,8 @@ internal/webtest                  測試用的 Access 替身（自簽金鑰）
   3. 表單欄位 `token`（不看網址上的）：`時間.HMAC-SHA256(key, 時間 ‖ 0 ‖ 使用者)`，12 小時內有效。key 是程式啟動時產生的 32 個隨機位元組，所以重新啟動之後開著的頁面要重新整理。
   不通過是 403 頁面。action 回傳下一頁的路徑（必須在 `/app/` 底下），回應是 303。
 - **重複送出**：表單渲染時產生冪等鍵（隱藏欄位 `key`），同一張表單送兩次只記一筆；第二次（不論內容有沒有改）頁面說「先前已經送過，這次沒有再記」，不說已記成草稿：那筆還是草稿時建議丟掉再記，已經確認或作廢時說要改請 AI；那筆草稿已經被丟掉時是 400。金額只收數字、千分位逗號與小數點，不收正負號、指數與當小數點用的逗號，最長 40 個字。收件匣存的原文固定是「（網頁表單）」：收件匣拒絕同一個鍵配不同的原文，固定的原文讓「被拒絕 → 回上一頁改 → 再送」能成功。
-- **錯誤**：使用者改得了的（金額、日期、選的東西已封存、查不到匯率）是 400 頁面，說明原因，回上一頁改；其餘是 500。沒有 JavaScript，CSP 不變（`form-action 'self'` 本來就允許）。
-- **已知限制**：守門的限制與 `view tailnet` 相同（第 3 節），但後果從「讀得到」變成「寫得進草稿、能確認與丟掉草稿」：這台機器上能連到這個埠的程式都做得到；同一個 Tailscale 帳號的所有裝置都能記。表單沒有記住上次的值以外的預設（沒有 cookie）。400 頁面沒有把填過的值帶回表單，靠瀏覽器的上一頁。
+- **錯誤**：使用者改得了的（金額、日期、沒選、轉出轉入同一個帳戶、選的東西已封存、查不到匯率）不是錯誤頁：303 回到表單，網址帶 `refused=<原因>` 與填過的值，表單照樣填好並用 `role="alert"` 說要改什麼（`refusal` 與 `refusedMessages`）。填過的值因此會出現在網址裡（頁面 `no-store`、`no-referrer`，只有自己的瀏覽器紀錄看得到）；超過 300 位元組的欄位不帶回去。回來的表單有新的冪等鍵：被拒絕的那次什麼都沒記。其餘是 500。沒有 JavaScript，CSP 不變（`form-action 'self'` 本來就允許）。
+- **已知限制**：守門的限制與 `view tailnet` 相同（第 3 節），但後果從「讀得到」變成「寫得進草稿、能確認與丟掉草稿」：這台機器上能連到這個埠的程式都做得到；同一個 Tailscale 帳號的所有裝置都能記。表單沒有記住上次的值以外的預設（沒有 cookie）。
 
 **之後要加別的動作**（例如作廢、記收入）：在 registrar 的 `site.Writes()` 區塊裡多一個 `site.Post`，action 呼叫既有的 use case（經 `Ports` 注入，身分用 `webserver.UserFrom`，要冪等的帶表單渲染時產生的鍵），表單帶 `{{$.Token}}`；來源與 token 的檢查不用再寫。`cmd/` 的測試走一遍真的動作。要在 `serve`（Cloudflare Access）開放時，把它的頁面改用 `PagesThatWrite` 並帶進需要的 use case。
 

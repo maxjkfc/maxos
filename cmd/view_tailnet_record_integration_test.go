@@ -17,6 +17,7 @@ import (
 
 	"go.uber.org/fx"
 
+	"github.com/maxjkfc/maxos/app/finance/usecase/port/in/usecase"
 	financerate "github.com/maxjkfc/maxos/app/finance/usecase/port/out/rate"
 	"github.com/maxjkfc/maxos/cmd"
 	"github.com/maxjkfc/maxos/pkg/config"
@@ -99,23 +100,23 @@ func TestAnExpenseIsNotedFromThePhoneAndConfirmedThere(t *testing.T) {
 			t.Errorf("a form %s: %d, want 403", name, rec.Code)
 		}
 	}
-	for field, value := range map[string]string{"amount": "0", "date": "tomorrow", "account": "", "key": "x"} {
+	// A form that does not read notes nothing and comes back, filled as it was, saying why.
+	for field, tt := range map[string][2]string{"amount": {"0", "amount"}, "date": {"tomorrow", "date"}, "account": {"", "choose"}, "key": {"x", "form"}, "category": {"沒有這個類別", "gone"}} {
 		bad := url.Values{}
 		for name, values := range filled {
 			bad[name] = values
 		}
-		bad.Set(field, value)
-		if rec := served(pages, sentForm("/app/expenses", bad)); rec.Code != http.StatusBadRequest {
-			t.Errorf("an expense whose %s is %q: %d, want 400", field, value, rec.Code)
+		bad.Set(field, tt[0])
+		rec := served(pages, sentForm("/app/expenses", bad))
+		next, err := url.Parse(rec.Header().Get("Location"))
+		if rec.Code != http.StatusSeeOther || err != nil || next.Path != "/app/expenses/new" || next.Query().Get("refused") != tt[1] || next.Query().Get("description") != "便當 <b>" {
+			t.Errorf("an expense whose %s is %q: %d to %q, want the form again, refused for %s", field, tt[0], rec.Code, rec.Header().Get("Location"), tt[1])
+			continue
 		}
-	}
-	gone := url.Values{}
-	for name, values := range filled {
-		gone[name] = values
-	}
-	gone.Set("account", "沒有這個帳戶")
-	if rec := served(pages, sentForm("/app/expenses", gone)); rec.Code != http.StatusBadRequest || strings.Contains(rec.Body.String(), "沒有這個帳戶") {
-		t.Errorf("an expense of an account that is not there: %d", rec.Code)
+		again := served(pages, servedRequest("GET", next.String())).Body.String()
+		if !strings.Contains(again, `role="alert"`) || !strings.Contains(again, `value="便當 &lt;b&gt;"`) {
+			t.Errorf("the form that comes back for %s does not say why, or lost what was filled", field)
+		}
 	}
 	if n := b.count(`SELECT count(*) FROM fin_transaction`); n != 0 {
 		t.Fatalf("%d transactions were written by forms that were refused", n)
@@ -190,6 +191,78 @@ func TestAnExpenseIsNotedFromThePhoneAndConfirmedThere(t *testing.T) {
 	}
 	if rec := served(pages, sentForm("/app/expenses/not-an-id/confirm", url.Values{"token": {again}})); rec.Code != http.StatusNotFound {
 		t.Errorf("confirming what is no id: %d, want 404", rec.Code)
+	}
+}
+
+// TestAnIncomeAndATransferAreNotedFromThePhone: the same form notes the two other kinds
+// that are routine, through the real use cases, and they count once confirmed.
+func TestAnIncomeAndATransferAreNotedFromThePhone(t *testing.T) {
+	b := newBooks(t)
+	if _, err := b.ledger.CreateAccount.CreateAccount(t.Context(), usecase.CreateAccountInput{Name: "玉山銀行", Kind: "bank"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.ledger.CreateCategory.CreateCategory(t.Context(), usecase.CreateCategoryInput{Direction: "income", Name: "薪資"}); err != nil {
+		t.Fatal(err)
+	}
+	pages := recordPages(t, b)
+
+	income := served(pages, servedRequest("GET", "/app/expenses/new?kind=income")).Body.String()
+	transfer := served(pages, servedRequest("GET", "/app/expenses/new?kind=transfer")).Body.String()
+	for _, want := range []string{`name="kind" value="income"`, `<option value="薪資"`, `<option value="玉山銀行"`} {
+		if !strings.Contains(income, want) {
+			t.Errorf("the form of an income lacks %s", want)
+		}
+	}
+	if strings.Contains(income, `<option value="飲食/午餐"`) {
+		t.Error("the form of an income offers a category of expenses")
+	}
+	for _, want := range []string{`name="kind" value="transfer"`, `name="to"`, `<option value="國泰Cube 信用卡"`} {
+		if !strings.Contains(transfer, want) {
+			t.Errorf("the form of a transfer lacks %s", want)
+		}
+	}
+	send := func(page string, form url.Values) string {
+		t.Helper()
+		form.Set("token", formToken.FindStringSubmatch(page)[1])
+		form.Set("key", formKey.FindStringSubmatch(page)[1])
+		rec := served(pages, sentForm("/app/expenses", form))
+		next, err := url.Parse(rec.Header().Get("Location"))
+		if rec.Code != http.StatusSeeOther || err != nil || next.Query().Get("done") != "noted" {
+			t.Fatalf("%s: %d to %q\n%s", form.Get("kind"), rec.Code, rec.Header().Get("Location"), rec.Body)
+		}
+		return next.String()
+	}
+	send(income, url.Values{"kind": {"income"}, "amount": {"50,000"}, "currency": {"TWD"}, "category": {"薪資"}, "account": {"玉山銀行"}, "date": {"2026-11-05"}})
+	after := send(transfer, url.Values{"kind": {"transfer"}, "amount": {"3,000"}, "currency": {"TWD"}, "account": {"玉山銀行"}, "to": {"國泰Cube 信用卡"}, "date": {"2026-11-06"}, "description": {"繳卡費"}})
+	if next, _ := url.Parse(after); next.Query().Get("kind") != "transfer" || next.Query().Get("to") != "國泰Cube 信用卡" {
+		t.Errorf("after the transfer the form is %q, want it to keep the kind and the two accounts", after)
+	}
+	// A transfer to the account it is from is refused, and notes nothing.
+	same := url.Values{"kind": {"transfer"}, "amount": {"1"}, "currency": {"TWD"}, "account": {"玉山銀行"}, "to": {"玉山銀行"},
+		"token": {formToken.FindStringSubmatch(transfer)[1]}, "key": {"0198f1a0-0000-7000-8000-00000000abcd"}}
+	if rec := served(pages, sentForm("/app/expenses", same)); !strings.Contains(rec.Header().Get("Location"), "refused=same") {
+		t.Errorf("a transfer to the same account: %d to %q", rec.Code, rec.Header().Get("Location"))
+	}
+	if got := b.balances(); len(got) != 0 {
+		t.Errorf("drafts are counted before they are confirmed: %v", got)
+	}
+
+	listed := served(pages, servedRequest("GET", "/app/expenses/new")).Body.String()
+	ids := draftForm.FindAllStringSubmatch(listed, -1)
+	if len(ids) != 2 {
+		t.Fatalf("the page lists %d drafts, want the income and the transfer:\n%s", len(ids), listed)
+	}
+	for _, id := range ids {
+		if rec := served(pages, sentForm("/app/expenses/"+id[1]+"/confirm", url.Values{"token": {formToken.FindStringSubmatch(listed)[1]}})); rec.Code != http.StatusSeeOther {
+			t.Fatalf("confirm: %d %s", rec.Code, rec.Body)
+		}
+	}
+	if got, want := b.balances(), []string{"國泰Cube 信用卡 3000 TWD", "玉山銀行 47000 TWD"}; !slices.Equal(got, want) {
+		t.Errorf("the accounts hold %v, want %v", got, want)
+	}
+	var kinds string
+	if err := b.pool.QueryRow(t.Context(), `SELECT string_agg(kind, ',' ORDER BY occurred_on) FROM fin_transaction WHERE status = 'confirmed'`).Scan(&kinds); err != nil || kinds != "income,transfer" {
+		t.Errorf("the transactions are of kinds %q (%v), want an income and a transfer", kinds, err)
 	}
 }
 

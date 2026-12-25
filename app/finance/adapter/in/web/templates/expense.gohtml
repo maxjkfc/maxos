@@ -4,22 +4,30 @@
 {{end}}{{end}}
 
 {{define "content"}}{{with .Data}}
-{{with .Done}}<p class="notice" role="status">{{.}}</p>
+<nav class="spans" aria-label="切換要記的種類">{{range .Kinds}}<a href="{{.Href}}"{{if .Selected}} aria-current="true"{{end}}>{{.Label}}</a>{{end}}</nav>
+{{with .Refused}}<p class="notice notice-refused" role="alert">{{.}}</p>
+{{end}}{{with .Done}}<p class="notice" role="status">{{.}}</p>
 {{end}}<form class="entry" method="post" action="/app/expenses">
 <input type="hidden" name="token" value="{{$.Token}}">
 <input type="hidden" name="key" value="{{.Key}}">
+<input type="hidden" name="kind" value="{{.Kind}}">
 <div class="entry-amount">
-<label>金額<input type="text" name="amount" inputmode="decimal" autocomplete="off" required autofocus></label>
+<label>金額<input type="text" name="amount" value="{{.Amount}}" inputmode="decimal" autocomplete="off" required autofocus></label>
 <label>幣別<select name="currency">
 {{range .Currencies}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>
 {{end}}</select></label>
 </div>
-<label>類別<select name="category" required>
+{{if eq .Kind "transfer"}}<label>轉出帳戶<select name="account" required>
+{{template "choices" .Accounts}}</select></label>
+<label>轉入帳戶<select name="to" required>
+<option value="">請選擇</option>
+{{template "choices" .ToAccounts}}</select></label>
+{{else}}<label>類別<select name="category" required>
 {{template "choices" .Categories}}</select></label>
 <label>帳戶<select name="account" required>
 {{template "choices" .Accounts}}</select></label>
-<label>日期<input type="date" name="date" value="{{.Today}}" required></label>
-<label>說明<input type="text" name="description" maxlength="200" autocomplete="off"></label>
+{{end}}<label>日期<input type="date" name="date" value="{{.Day}}" required></label>
+<label>說明<input type="text" name="description" value="{{.Description}}" maxlength="200" autocomplete="off"></label>
 <button class="button-primary" type="submit">記成草稿</button>
 </form>
 
