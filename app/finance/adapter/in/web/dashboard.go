@@ -40,9 +40,10 @@ type dashboardView struct {
 
 	Expense, Income, Rewards, Saved dashboardFigure
 
-	Chart, ChartNarrow template.HTML
-	StepLabel          string
-	Steps              []dashboardStep
+	Chart, ChartNarrow             template.HTML
+	IncomeChart, IncomeChartNarrow template.HTML
+	StepLabel                      string
+	Steps                          []dashboardStep
 
 	Bars       template.HTML
 	Categories []dashboardCategory
@@ -106,7 +107,8 @@ func (h *handlers) dashboard(r *http.Request) (webserver.Page, error) {
 			v.Steps[i].Current = true
 		}
 	}
-	v.Chart, v.ChartNarrow = stepCharts(names, p, report, v.Steps)
+	v.Chart, v.ChartNarrow = stepCharts(names, p, report, v.Steps, "steps", "支出", func(s usecase.PeriodStep) decimal.Decimal { return s.Expense })
+	v.IncomeChart, v.IncomeChartNarrow = stepCharts(names, p, report, v.Steps, "income-steps", "收入", func(s usecase.PeriodStep) decimal.Decimal { return s.Income })
 	for _, t := range listed.Transactions {
 		v.Rows = append(v.Rows, buildRow(names, t, h.location()))
 	}
@@ -160,29 +162,30 @@ func buildDashboard(r *refs, p, counted period, in usecase.PeriodReport) dashboa
 	return v
 }
 
-// stepCharts draws what was spent in each step, for a wide screen and for a phone. There is no
-// chart of a period of one step, nor of one in which nothing was spent.
-func stepCharts(r *refs, p period, in usecase.PeriodReport, steps []dashboardStep) (wide, narrow template.HTML) {
+// stepCharts draws one amount of each step, what was spent or what came in, for a wide screen
+// and for a phone. id names the chart on the page and what says what the amount is. There is
+// no chart of a period of one step, nor of one in which there was none of it.
+func stepCharts(r *refs, p period, in usecase.PeriodReport, steps []dashboardStep, id, what string, of func(usecase.PeriodStep) decimal.Decimal) (wide, narrow template.HTML) {
 	if len(in.Steps) < 2 {
 		return "", ""
 	}
 	any := false
 	bars := make([]svgchart.Bar, len(in.Steps))
 	for i, s := range in.Steps {
-		any = any || s.Expense.IsPositive()
-		amount := r.base(s.Expense)
+		value := of(s)
+		any = any || value.IsPositive()
+		amount := r.base(value)
 		bars[i] = svgchart.Bar{
-			Label: stepLabel(p.Span, model.Span(in.Step), model.Days(s.Days), i, len(in.Steps)), Value: s.Expense,
+			Label: stepLabel(p.Span, model.Span(in.Step), model.Days(s.Days), i, len(in.Steps)), Value: value,
 			Text: amount.Text + " " + amount.Unit, Href: steps[i].Href, Highlight: steps[i].Current,
 		}
 	}
 	if !any {
 		return "", ""
 	}
-	title := p.title() + " 的支出"
-	chart := svgchart.Chart{ID: "steps", Title: title, MarkMax: true, NumbersApart: true}
+	chart := svgchart.Chart{ID: id, Title: p.title() + " 的" + what, MarkMax: true, NumbersApart: true}
 	wide = svgchart.Columns(chart, bars)
-	chart.ID, chart.Width = "steps-narrow", narrowChart
+	chart.ID, chart.Width = id+"-narrow", narrowChart
 	return wide, svgchart.Columns(chart, bars)
 }
 

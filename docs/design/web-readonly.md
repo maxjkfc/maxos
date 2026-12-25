@@ -15,7 +15,7 @@
 
 | 路徑 | 頁面 | 參數 | 呼叫的 use case（另外每頁讀一次需要的參考清單） |
 |---|---|---|---|
-| `/app/dashboard` | 儀表板：一天、一週、一個月、一年或指定區間的支出、收入、回饋與存下來的錢，和之前一段比；分段的支出圖、支出的類別、最近 20 筆交易 | 期間（見下） | `GetPeriodReport`、`ListTransactions` |
+| `/app/dashboard` | 儀表板：一天、一週、一個月、一年或指定區間的支出、收入、回饋與存下來的錢，和之前一段比；分段的支出圖與收入圖、支出的類別、最近 20 筆交易 | 期間（見下） | `GetPeriodReport`、`ListTransactions` |
 | `/app/` | 總覽（首頁）：帳戶餘額（各標的的合計，有草稿等著確認時是預覽）、一排卡片（本月支出、等著確認的草稿、往來）、信用卡的繳款日（自成一張與頁面一樣寬的卡片）、兩張支出的圖、帳戶依種類的餘額、未到期分期 | | `GetPreviewBalances`、`GetDealings`、`GetLastReconciled`、`ListInstalmentPlans`、`GetDraftSummary`、`GetSpending`、`GetSpendingTrend`、`ListCardStatements`（每張使用中、設了結帳日的卡一次） |
 | `/app/transactions` | 一段期間的交易，可篩帳戶、類別、狀態、種類 | 期間（見下）、`category`（含它的子類別）、`instrument`（非幣別標的，含它的股利）、`account`（帳戶 id，或 `none`：沒有帳戶的交易）、`status`、`kind`、`periods`（只能是 `none`：分期計畫只列起點，不列各期）、`page` | `ListTransactions`（一頁 100 筆） |
 | `/app/transactions/{id}` | 一筆交易的所有部分、標籤、所屬的分期計畫 | | `GetTransaction`、`GetInstalmentPlan`（屬於計畫時） |

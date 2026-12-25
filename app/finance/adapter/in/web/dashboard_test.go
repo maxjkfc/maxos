@@ -114,6 +114,9 @@ func TestTheDashboardOfAMonth(t *testing.T) {
 		"「之前」是 2026-10-01 到 2026-10-21，這段時間還沒過完，所以只比到同樣的進度",
 		"每日的支出", "2026-11-21（六） 1,000.00 500.00 +510.00", "房租 0.00 0.0% −200.00", "只列最近的 1 筆。",
 	)
+	// What came in has a chart beside that of what was spent, of the same steps.
+	wantIn(t, text, "每日的收入")
+	wantIn(t, between(page, `id="income-steps-title"`, "</section>"), `id="income-steps-title"`, "2026-11 的收入", "1,000.00 TWD")
 	wantIn(t, page,
 		`href="/app/transactions?category=`+food.String()+`&amp;from=2026-11-01&amp;status=confirmed&amp;to=2026-11-21&amp;view=range">飲食`,
 		`href="/app/transactions?month=2026-11">查看全部交易`, `href="/app/dashboard?on=2026-11-21&amp;view=day"`,
