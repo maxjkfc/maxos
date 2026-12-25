@@ -5,3 +5,10 @@
 *.out
 .DS_Store
 .omp/
+
+# Personal data that must never be committed: MOZE backups and exports, bank statements.
+MOZE_*.zip
+MOZE_*.csv
+*.realm
+*.pdf
+/statements/
