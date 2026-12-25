@@ -212,5 +212,10 @@ func (c *Client) List(ctx context.Context, term string, page int) (invoices.Page
 			Number: number, At: at, Amount: amount, Currency: currency, Seller: strings.TrimSpace(inv.Seller.Name), Items: items,
 		})
 	}
+	// A page of which nothing can be read is not a page with a few bad invoices: the
+	// server writes them another way now, and that is said.
+	if out.Unread > 0 && len(out.Invoices) == 0 {
+		return invoices.Page{}, fmt.Errorf("read the invoices: none of the %d of a page can be read as an invoice", out.Unread)
+	}
 	return out, nil
 }

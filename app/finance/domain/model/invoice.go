@@ -35,8 +35,9 @@ type InvoiceFetch struct {
 	ID      uuid.UUID
 	Status  AnalysisStatus
 	Failure AnalysisFailure
-	// Found is how many invoices it found that were not fetched before.
-	Found int
+	// Found is how many invoices it found that were not fetched before, and Unread how
+	// many the source had that could not be read as invoices and were left out.
+	Found, Unread int
 	// Model is the model that was asked for the categories; empty when none was asked.
 	Model        string
 	InputTokens  int
@@ -76,4 +77,6 @@ type Invoice struct {
 	// Attempts is how often it was tried and left waiting.
 	Attempts int
 	FetchID  uuid.UUID
+	// FirstSeen is when it was first seen: one that waits is tried for so long after it.
+	FirstSeen time.Time
 }

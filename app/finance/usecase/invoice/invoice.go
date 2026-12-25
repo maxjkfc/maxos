@@ -209,7 +209,7 @@ func (s *Service) GetInvoiceFetch(ctx context.Context) (*usecase.InvoiceFetch, e
 		return nil, nil
 	}
 	out := &usecase.InvoiceFetch{
-		ID: last.ID, Status: string(last.Status), Failure: string(last.Failure), Found: last.Found,
+		ID: last.ID, Status: string(last.Status), Failure: string(last.Failure), Found: last.Found, Unread: last.Unread,
 		Model: last.Model, InputTokens: last.InputTokens, OutputTokens: last.OutputTokens,
 		Actor: last.Actor, RequestedAt: last.RequestedAt, FinishedAt: last.FinishedAt,
 	}

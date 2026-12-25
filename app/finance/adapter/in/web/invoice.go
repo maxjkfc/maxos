@@ -28,15 +28,15 @@ var invoiceFailures = map[string]string{
 	"invoice-key": "發票存摺不收這把金鑰：可能到期了（最長 180 天）、被刪了，或貼錯了。請在發票存摺 App 的「個人設定 › 隱私與通知 › 我的金鑰」建一把新的，換掉 MAXOS_INVOS_KEY 之後重新啟動。",
 	"invoices":    "發票存摺那邊讀不到發票，可能是它暫時連不上，或回的格式變了。過一會兒再抓；一直這樣的話，原因在伺服器的 log 裡。",
 	"account":     "設定要記的帳戶（MAXOS_INVOS_ACCOUNT）不是現在能付支出的帳戶。請改成現有帳戶的名稱，一字不差。",
-	"unread":      "模型判斷類別的回答讀不出來。已經記下的草稿留著，剩下的下次抓的時候再試。",
-	"refused":     "模型拒絕判斷這一批發票的類別。已經記下的草稿留著，剩下的下次抓的時候再試。",
+	"unread":      "問了模型，但它對每一張的回答都讀不出來，這次沒有新的草稿。那幾張發票會等著，下次抓的時候再問。",
+	"refused":     "問了模型，但它每一張都拒絕判斷，這次沒有新的草稿。那幾張發票會等著，下次抓的時候再問。",
 	"interrupted": "抓到一半程式停了，例如剛好重新啟動。已經記下的草稿留著，剩下的下次抓的時候接著做。",
 }
 
 // Why an invoice was not noted, as the page says it.
 var invoiceSkipped = map[string]string{
-	"waiting":  "這次沒有記成（判斷不出類別、查不到匯率，或記的時候出錯），下次抓的時候再試",
-	"rate":     "試了幾次都查不到那一天的匯率",
+	"waiting":  "這次沒有記成（模型沒有回答類別、查不到匯率，或記的時候出錯），下次抓的時候再試",
+	"rate":     "等了兩個星期都查不到那一天的匯率",
 	"twice":    "同一天、同金額的支出已經有一筆了",
 	"category": "判斷不出類別",
 	"currency": "幣別不是用過的那幾種",
@@ -59,8 +59,9 @@ type invoicesView struct {
 	Refresh         int
 	// Failure is why the last fetch failed, as a sentence.
 	Failure string
-	// Found is how many new invoices the last fetch found, as text.
-	Found         string
+	// Found is how many new invoices the last fetch found, as text, and Unread how many
+	// it could not read, which is empty when there was none.
+	Found, Unread string
 	Model         string
 	Input, Output string
 	// Noted are the invoices that were noted as drafts, and Skipped those that were not.
@@ -101,6 +102,9 @@ func (h *handlers) invoices(r *http.Request) (webserver.Page, error) {
 	if last := got.Last; last != nil {
 		v.Asked = webserver.FormatMoment(last.RequestedAt, h.location())
 		v.Found = countText(last.Found)
+		if last.Unread > 0 {
+			v.Unread = countText(last.Unread)
+		}
 		if last.Model != "" {
 			v.Model, v.Input, v.Output = last.Model, countText(last.InputTokens), countText(last.OutputTokens)
 		}

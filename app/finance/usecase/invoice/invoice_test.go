@@ -61,7 +61,9 @@ type desk struct {
 	text     string
 	cut      bool
 	fails    error
-	asked    []advisor.Question
+	// busyAt, when set, is which time it is asked that it is busy: the first is 1.
+	busyAt int
+	asked  []advisor.Question
 
 	// there are the transactions that are in the ledger already, and notes what
 	// NoteExpense was asked; refuses makes it fail for a description. inbox are the words
@@ -186,6 +188,8 @@ func (d *desk) Put(_ context.Context, inv model.Invoice) error {
 	case i < 0:
 		d.stored = append(d.stored, inv)
 	case d.stored[i].Skipped == model.InvoiceWaiting:
+		// When it was first seen stays.
+		inv.FirstSeen = d.stored[i].FirstSeen
 		d.stored[i] = inv
 	}
 	return nil
@@ -195,7 +199,7 @@ func (d *desk) OfTerm(_ context.Context, term string) (map[string]model.Invoice,
 	out := map[string]model.Invoice{}
 	for _, s := range d.stored {
 		if s.Term == term {
-			out[s.Number] = model.Invoice{Term: term, Number: s.Number, Skipped: s.Skipped, Category: s.Category, Attempts: s.Attempts}
+			out[s.Number] = s
 		}
 	}
 	return out, nil
@@ -244,6 +248,9 @@ func (d *desk) Ask(_ context.Context, q advisor.Question) (advisor.Answer, error
 	d.asked = append(d.asked, q)
 	if d.fails != nil {
 		return advisor.Answer{}, d.fails
+	}
+	if d.busyAt == len(d.asked) {
+		return advisor.Answer{}, advisor.ErrBusy
 	}
 	text := d.text
 	if text == "" {
@@ -468,6 +475,8 @@ func TestWhatCannotBeNotedSaysWhyAndIsNotAskedAgain(t *testing.T) {
 		issued("DD00000006", time.December, 2, "90", "封存的店"),
 		issued("DD00000007", time.December, 2, "95", "壞掉的店"),
 	}
+	// Of one the model says that nothing tells its category (it chooses none), and of
+	// another it names a category that is none, which is a slip.
 	d.choose = map[string]string{"編的店": "寵物", "Anthropic": "個人/服務訂閱", "封存的店": "交通", "壞掉的店": "交通", "歐洲的店": "交通", "贈品店": "交通"}
 	d.refuses["封存的店"] = model.ErrArchived
 	d.refuses["壞掉的店"] = errors.New("boom")
@@ -475,9 +484,10 @@ func TestWhatCannotBeNotedSaysWhyAndIsNotAskedAgain(t *testing.T) {
 	d.refuses["Anthropic Claude Pro"] = &usecase.RateUnavailableError{Currency: "USD", Day: date(2026, 12, 1), Err: errors.New("none")}
 	s := d.service()
 	got := fetched(t, s)
-	// What may pass waits: no rate of the day, and what failed for a reason nobody knows.
+	// What may pass waits: a slip of the model, no rate of the day, and what failed for a
+	// reason nobody knows.
 	want := []string{
-		"DD00000001: amount", "DD00000002: category", "DD00000003: waiting", "DD00000004: currency", "DD00000005: category",
+		"DD00000001: amount", "DD00000002: category", "DD00000003: waiting", "DD00000004: currency", "DD00000005: waiting",
 		"DD00000006: name", "DD00000007: waiting",
 	}
 	if !reflect.DeepEqual(outcomes(got), want) {
@@ -492,27 +502,37 @@ func TestWhatCannotBeNotedSaysWhyAndIsNotAskedAgain(t *testing.T) {
 	}
 
 	// The one without a rate is noted by the next fetch once there is one, in the
-	// category it waited with: the model is not asked again, of it or of any other.
+	// category it waited with. The model is asked again only of the one it slipped on,
+	// and this time it does not.
 	delete(d.refuses, "Anthropic Claude Pro")
+	d.choose["編的店"] = "飲食"
 	got = fetched(t, s)
-	if got.Last.Found != 0 || !slices.Contains(outcomes(got), "DD00000003: noted in 個人/服務訂閱") || len(got.Entries) != 7 || len(d.asked) != 1 {
-		t.Errorf("the next fetch: %+v, %v, asked %d times", got.Last, outcomes(got), len(d.asked))
+	if got.Last.Found != 0 || !slices.Contains(outcomes(got), "DD00000003: noted in 個人/服務訂閱") || !slices.Contains(outcomes(got), "DD00000005: noted in 飲食") || len(got.Entries) != 7 {
+		t.Errorf("the next fetch: %+v, %v", got.Last, outcomes(got))
 	}
-	if n := d.notes[len(d.notes)-1]; n.Currency != "USD" || !n.Lines[0].Amount.Equal(dec("14")) {
-		t.Errorf("what was paid in dollars is noted as %+v", n)
+	if last := d.asked[len(d.asked)-1].Prompt; len(d.asked) != 2 || !strings.Contains(last, "1｜編的店｜｜80 TWD") || strings.Contains(last, "Anthropic") || strings.Contains(last, "不知道的店") || strings.Contains(last, "壞掉的店") {
+		t.Errorf("the model was asked %d times, last of:\n%s", len(d.asked), last)
+	}
+	for _, n := range d.notes {
+		if n.Description == "Anthropic Claude Pro" && (n.Currency != "USD" || !n.Lines[0].Amount.Equal(dec("14"))) {
+			t.Errorf("what was paid in dollars is noted as %+v", n)
+		}
 	}
 
-	// What keeps failing is tried as often as an invoice is, and then left, with why.
-	for range usecase.MaxInvoiceAttempts - 3 {
+	// What keeps failing is tried however often, for as long as an invoice waits: a few
+	// days of it lose nothing.
+	for range 10 {
 		got = fetched(t, s)
 	}
-	if !slices.Contains(outcomes(got), "DD00000007: waiting") {
-		t.Errorf("before the last attempt: %v", outcomes(got))
+	d.now = d.now.Add(usecase.MaxInvoiceWait - time.Hour)
+	if got = fetched(t, s); !slices.Contains(outcomes(got), "DD00000007: waiting") {
+		t.Errorf("before it waited as long as one does: %v", outcomes(got))
 	}
-	if got = fetched(t, s); !slices.Contains(outcomes(got), "DD00000007: other") || len(d.asked) != 1 {
-		t.Errorf("after the last attempt: %v, asked %d times", outcomes(got), len(d.asked))
+	// Then it is left, with why, and tried no more.
+	d.now = d.now.Add(time.Hour)
+	if got = fetched(t, s); !slices.Contains(outcomes(got), "DD00000007: other") || len(d.asked) != 2 {
+		t.Errorf("after it waited as long as one does: %v, asked %d times", outcomes(got), len(d.asked))
 	}
-	// And is tried no more.
 	delete(d.refuses, "壞掉的店")
 	if got = fetched(t, s); !slices.Contains(outcomes(got), "DD00000007: other") {
 		t.Errorf("after it was left: %v", outcomes(got))
@@ -557,27 +577,116 @@ func TestAnInvoiceTheModelDoesNotAnswerDoesNotKeepTheOthersBack(t *testing.T) {
 	if !slices.Contains(outcomes(got), "JJ00000002: noted in 飲食") || !slices.Contains(outcomes(got), "JJ00000006: waiting") || len(d.asked) == before || strings.Contains(last, "店0") {
 		t.Errorf("the next fetch: %v, asked\n%s", outcomes(got), last)
 	}
-	// The other is asked of as often as an invoice is tried, and then told as one whose
-	// category nothing tells.
-	for range usecase.MaxInvoiceAttempts - 2 {
-		got = fetched(t, s)
+	// Of the other alone it declines again: a fetch in which it told nothing of anything
+	// says so, and the invoice waits on.
+	if got = fetched(t, s); got.Last.Status != "failed" || got.Last.Failure != "refused" || !slices.Contains(outcomes(got), "JJ00000006: waiting") {
+		t.Errorf("a fetch in which the model told nothing: %+v, %v", got.Last, outcomes(got))
 	}
-	if !slices.Contains(outcomes(got), "JJ00000006: category") {
-		t.Errorf("after every attempt: %v", outcomes(got))
+	// It is asked of for as long as an invoice waits, and then told as one whose
+	// category nothing tells, and asked of no more.
+	d.now = d.now.Add(usecase.MaxInvoiceWait)
+	if got = fetched(t, s); !slices.Contains(outcomes(got), "JJ00000006: category") {
+		t.Errorf("after it waited as long as one does: %v", outcomes(got))
 	}
 	before = len(d.asked)
 	if fetched(t, s); len(d.asked) != before {
 		t.Error("the model is asked of an invoice that was left")
 	}
+}
 
-	// A model that answers nothing that can be read is not asked without end.
-	d = newDesk()
+// A model that is out for some days, answering nothing that can be read, is not asked
+// without end in a fetch, each fetch says that it failed, and nothing is lost by it: once
+// it answers again, every invoice is noted.
+func TestAModelThatIsOutForDaysLosesNothing(t *testing.T) {
+	d := newDesk()
 	for i := range 120 {
 		d.terms["11512"] = append(d.terms["11512"], issued(fmt.Sprintf("KK%08d", i), time.November, 1+i%28, fmt.Sprint(100+i), "店"))
 	}
+	d.choose = map[string]string{"店": "飲食"}
 	d.text = "好的，以下是分類"
-	if got := fetched(t, d.service()); got.Last.Status != "done" || len(d.asked) != 3+moreAsks || len(d.notes) != 0 {
-		t.Errorf("a model that cannot be read: %+v, asked %d times, want %d", got.Last, len(d.asked), 3+moreAsks)
+	s := d.service()
+	got := fetched(t, s)
+	if got.Last.Status != "failed" || got.Last.Failure != "unread" || len(d.asked) != 3+moreAsks || len(d.notes) != 0 {
+		t.Fatalf("a model that cannot be read: %+v, asked %d times, want %d", got.Last, len(d.asked), 3+moreAsks)
+	}
+	// Those it was not asked of, having been asked as often as a fetch asks, are not
+	// stored as tried: they are as new.
+	if len(got.Entries) == 0 || len(got.Entries) >= 120 {
+		t.Errorf("%d invoices are stored as waiting, want those that were asked of alone and not the rest", len(got.Entries))
+	}
+	for range 9 {
+		d.now = d.now.Add(6 * time.Hour)
+		if got = fetched(t, s); got.Last.Failure != "unread" {
+			t.Fatalf("while it is out: %+v", got.Last)
+		}
+	}
+	d.text = ""
+	got = fetched(t, s)
+	if got.Last.Status != "done" || len(d.notes) != 120 {
+		t.Errorf("once it answers again: %+v, %d drafts, want all 120", got.Last, len(d.notes))
+	}
+}
+
+// The model declines a list, answers the first half of it, and is busy at the second: what
+// it chose by then is noted before the fetch stops, and the next goes on with the rest.
+func TestWhatTheModelChoseBeforeItFailedIsNoted(t *testing.T) {
+	d := newDesk()
+	for i := range 4 {
+		d.terms["11512"] = append(d.terms["11512"], issued(fmt.Sprintf("PP%08d", i), time.December, 1+i, fmt.Sprint(100+i), fmt.Sprintf("店%d", i)))
+		d.choose[fmt.Sprintf("店%d", i)] = "飲食"
+	}
+	d.declines["店3"] = true
+	d.busyAt = 3
+	s := d.service()
+	got := fetched(t, s)
+	if got.Last.Status != "failed" || got.Last.Failure != "busy" || len(d.asked) != 3 {
+		t.Fatalf("busy at the second half: %+v, asked %d times", got.Last, len(d.asked))
+	}
+	if want := []string{"PP00000000: noted in 飲食", "PP00000001: noted in 飲食"}; !reflect.DeepEqual(outcomes(got), want) {
+		t.Errorf("what was chosen before it was busy: %v, want %v", outcomes(got), want)
+	}
+	d.busyAt = 0
+	got = fetched(t, s)
+	if want := []string{"PP00000000: noted in 飲食", "PP00000001: noted in 飲食", "PP00000002: noted in 飲食", "PP00000003: waiting"}; !reflect.DeepEqual(outcomes(got), want) {
+		t.Errorf("the next fetch: %v, want %v", outcomes(got), want)
+	}
+}
+
+// An invoice whose noting was begun is noted as it was stored then: what the source says of
+// it since, as more of what was bought, changes nothing, and the inbox, which holds the
+// words of the first time by its key, takes it. One that the source has no longer is noted
+// all the same; one that only waited for the model is left once it waited long enough.
+func TestAnInvoiceWhoseNotingWasBegunIsNotedAsItWasThen(t *testing.T) {
+	d := newDesk()
+	usd := issued("QQ00000001", time.December, 1, "14", "Anthropic")
+	usd.Currency = "USD"
+	gone := issued("QQ00000002", time.December, 2, "20", "Gone Inc")
+	gone.Currency = "USD"
+	silent := issued("QQ00000003", time.December, 3, "30", "不回答的店")
+	d.terms["11512"] = []invoices.Invoice{usd, gone, silent}
+	d.choose = map[string]string{"Anthropic": "個人/服務訂閱", "Gone Inc": "個人/服務訂閱"}
+	d.silent["不回答的店"] = true
+	noRate := &usecase.RateUnavailableError{Currency: "USD", Day: date(2026, 12, 1), Err: errors.New("none")}
+	d.refuses["Anthropic"], d.refuses["Gone Inc"] = noRate, noRate
+	s := d.service()
+	if got, want := outcomes(fetched(t, s)), []string{"QQ00000001: waiting", "QQ00000002: waiting", "QQ00000003: waiting"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("the invoices are %v, want %v", got, want)
+	}
+
+	// The source now names what was bought of the first, and has the others no longer.
+	usd.Items = []string{"Claude Pro"}
+	d.terms["11512"] = []invoices.Invoice{usd}
+	d.refuses = map[string]error{}
+	got := fetched(t, s)
+	if want := []string{"QQ00000001: noted in 個人/服務訂閱", "QQ00000002: noted in 個人/服務訂閱", "QQ00000003: waiting"}; !reflect.DeepEqual(outcomes(got), want) {
+		t.Fatalf("the next fetch: %v, want %v", outcomes(got), want)
+	}
+	if len(d.notes) != 2 || d.notes[0].Description != "Anthropic" || d.notes[1].Description != "Gone Inc" || !d.notes[1].Lines[0].Amount.Equal(dec("20")) || d.notes[1].Currency != "USD" || !d.notes[1].OccurredOn.Equal(date(2026, 12, 2)) {
+		t.Errorf("noted as %+v", d.notes)
+	}
+	d.now = d.now.Add(usecase.MaxInvoiceWait)
+	if got = fetched(t, s); !slices.Contains(outcomes(got), "QQ00000003: other") {
+		t.Errorf("one that the source has no longer, after it waited as long as one does: %v", outcomes(got))
 	}
 }
 
@@ -664,13 +773,17 @@ func TestAFetchThatFailsSaysWhyAndKeepsWhatWasNoted(t *testing.T) {
 		"the model has no credit":            {func(d *desk) { d.fails = advisor.ErrCredit }, "credit", 0},
 		// A wait for the invoices that ran out is of them, not of a model that is busy.
 		"the invoices do not come in time": {func(d *desk) { d.listFails = fmt.Errorf("ask: %w", context.DeadlineExceeded) }, "invoices", 0},
+		// A model that tells nothing of the one invoice it is asked of is said to have failed.
+		"the answer is cut short": {func(d *desk) { d.cut = true }, "unread", 0},
+		"the answer is no JSON":   {func(d *desk) { d.text = "好的，以下是分類" }, "unread", 0},
+		"the model declines":      {func(d *desk) { d.fails = advisor.ErrRefused }, "refused", 0},
 	} {
 		d := newDesk()
 		d.terms["11512"] = []invoices.Invoice{issued("EE00000001", time.December, 1, "50", "早餐店")}
 		d.choose = map[string]string{"早餐店": "飲食"}
 		tt.set(d)
 		got := fetched(t, d.service())
-		if got.Last.Status != "failed" || got.Last.Failure != tt.want || len(d.notes) != tt.noted || len(got.Entries) != tt.noted {
+		if got.Last.Status != "failed" || got.Last.Failure != tt.want || len(d.notes) != tt.noted {
 			t.Errorf("%s: the fetch is %+v with %d drafts, want failed as %q", name, got.Last, len(d.notes), tt.want)
 		}
 	}

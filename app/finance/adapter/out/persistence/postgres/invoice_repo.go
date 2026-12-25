@@ -39,7 +39,7 @@ func (r *InvoiceRepo) CreateFetch(ctx context.Context, f model.InvoiceFetch) err
 // FinishFetch implements repo.InvoiceRepo.
 func (r *InvoiceRepo) FinishFetch(ctx context.Context, id uuid.UUID, result repo.InvoiceFetchResult, at time.Time) (bool, error) {
 	n, err := r.q.FinishInvoiceFetch(ctx, dbgen.FinishInvoiceFetchParams{
-		ID: id, Found: int32(result.Found), Model: result.Model, //nolint:gosec // A fetch deals with at most usecase.MaxInvoicesAFetch.
+		ID: id, Found: int32(result.Found), Unread: int32(result.Unread), Model: result.Model, //nolint:gosec // A fetch reads a few thousand invoices at the most.
 		InputTokens: int32(result.InputTokens), OutputTokens: int32(result.OutputTokens), FinishedAt: &at, //nolint:gosec // The counts of a few answers are far below what an int32 holds.
 	})
 	return n > 0, err
@@ -48,7 +48,7 @@ func (r *InvoiceRepo) FinishFetch(ctx context.Context, id uuid.UUID, result repo
 // FailFetch implements repo.InvoiceRepo.
 func (r *InvoiceRepo) FailFetch(ctx context.Context, id uuid.UUID, why model.AnalysisFailure, result repo.InvoiceFetchResult, at time.Time) (bool, error) {
 	n, err := r.q.FailInvoiceFetch(ctx, dbgen.FailInvoiceFetchParams{
-		ID: id, Failure: string(why), Found: int32(result.Found), Model: result.Model, //nolint:gosec // As in FinishFetch.
+		ID: id, Failure: string(why), Found: int32(result.Found), Unread: int32(result.Unread), Model: result.Model, //nolint:gosec // As in FinishFetch.
 		InputTokens: int32(result.InputTokens), OutputTokens: int32(result.OutputTokens), FinishedAt: &at, //nolint:gosec // As in FinishFetch.
 	})
 	return n > 0, err
@@ -65,7 +65,7 @@ func (r *InvoiceRepo) LastFetch(ctx context.Context) (*model.InvoiceFetch, error
 	}
 	return &model.InvoiceFetch{
 		ID: row.ID, Status: model.AnalysisStatus(row.Status), Failure: model.AnalysisFailure(row.Failure),
-		Found: int(row.Found), Model: row.Model, InputTokens: int(row.InputTokens), OutputTokens: int(row.OutputTokens),
+		Found: int(row.Found), Unread: int(row.Unread), Model: row.Model, InputTokens: int(row.InputTokens), OutputTokens: int(row.OutputTokens),
 		Actor: row.Actor, Scheduled: row.Scheduled, RequestedAt: row.RequestedAt, FinishedAt: row.FinishedAt,
 	}, nil
 }
@@ -93,7 +93,7 @@ func (r *InvoiceRepo) Put(ctx context.Context, inv model.Invoice) error {
 	p := dbgen.PutInvoiceParams{
 		Term: inv.Term, Number: inv.Number, Day: inv.Day, Amount: inv.Amount, Currency: inv.Currency,
 		Seller: inv.Seller, Description: inv.Description, Category: inv.Category,
-		Skipped: string(inv.Skipped), Attempts: int32(inv.Attempts), FetchID: inv.FetchID, //nolint:gosec // An invoice is tried a few times.
+		Skipped: string(inv.Skipped), Attempts: int32(inv.Attempts), FetchID: inv.FetchID, FirstSeenAt: inv.FirstSeen, //nolint:gosec // An invoice is tried for some days.
 	}
 	if inv.TransactionID != nil {
 		p.TransactionID = uuid.NullUUID{UUID: *inv.TransactionID, Valid: true}
@@ -109,11 +109,22 @@ func (r *InvoiceRepo) OfTerm(ctx context.Context, term string) (map[string]model
 	}
 	out := make(map[string]model.Invoice, len(rows))
 	for _, row := range rows {
-		out[row.Number] = model.Invoice{
-			Term: term, Number: row.Number, Skipped: model.ScanSkipped(row.Skipped), Category: row.Category, Attempts: int(row.Attempts),
-		}
+		out[row.Number] = invoiceOf(row)
 	}
 	return out, nil
+}
+
+func invoiceOf(row dbgen.FinInvoice) model.Invoice {
+	inv := model.Invoice{
+		Term: row.Term, Number: row.Number, Day: row.Day, Amount: row.Amount, Currency: row.Currency,
+		Seller: row.Seller, Description: row.Description, Category: row.Category,
+		Skipped: model.ScanSkipped(row.Skipped), Attempts: int(row.Attempts), FetchID: row.FetchID, FirstSeen: row.FirstSeenAt,
+	}
+	if row.TransactionID.Valid {
+		id := row.TransactionID.UUID
+		inv.TransactionID = &id
+	}
+	return inv
 }
 
 // DraftsSince implements repo.InvoiceRepo.
@@ -145,15 +156,7 @@ func (r *InvoiceRepo) Recent(ctx context.Context, limit int) ([]model.Invoice, e
 	}
 	out := make([]model.Invoice, len(rows))
 	for i, row := range rows {
-		out[i] = model.Invoice{
-			Term: row.Term, Number: row.Number, Day: row.Day, Amount: row.Amount, Currency: row.Currency,
-			Seller: row.Seller, Description: row.Description, Category: row.Category,
-			Skipped: model.ScanSkipped(row.Skipped), Attempts: int(row.Attempts), FetchID: row.FetchID,
-		}
-		if row.TransactionID.Valid {
-			id := row.TransactionID.UUID
-			out[i].TransactionID = &id
-		}
+		out[i] = invoiceOf(row)
 	}
 	return out, nil
 }

@@ -43,7 +43,7 @@ func (f *fakeInvoices) List(_ context.Context, term string, _ int) (financeinvoi
 func TestTheInvoicesFetchedOnThePagesBecomeDrafts(t *testing.T) {
 	b := newBooks(t)
 	// The invoices are told the earliest first.
-	model := &fakeModel{chosen: `{"entries": [{"n": 2, "category": "飲食/午餐"}, {"n": 1, "category": "沒有的類別"}]}`}
+	model := &fakeModel{chosen: `{"entries": [{"n": 2, "category": "飲食/午餐"}, {"n": 1, "category": ""}]}`}
 	without, _ := pagesHandler(t, b.pool, fx.Options(
 		cmd.TailnetRecordModule(tailnetOwner),
 		fx.Provide(func() financerate.Source { return b.rates }),

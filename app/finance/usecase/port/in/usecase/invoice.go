@@ -14,10 +14,12 @@ const (
 	// the other may.
 	MaxInvoiceFetchesADay          = 24
 	MaxScheduledInvoiceFetchesADay = 12
-	// MaxInvoiceAttempts is how often an invoice is tried before it is left: the model
-	// did not tell its category, the rate of its day was not to be had, or noting it
-	// failed for a reason that may pass.
-	MaxInvoiceAttempts = 8
+	// MaxInvoiceWait is how long after it was first seen an invoice is tried again before
+	// it is left: the model did not tell its category, the rate of its day was not to be
+	// had, or noting it failed for a reason that may pass. It is by time and not by how
+	// often it was tried, so that a model or a source of rates that is out for a day or
+	// two loses nothing.
+	MaxInvoiceWait = 14 * 24 * time.Hour
 	// MaxInvoicesAFetch is how many invoices one fetch deals with; what there is beyond
 	// them is left to the next.
 	MaxInvoicesAFetch = 150
@@ -35,7 +37,7 @@ const (
 // leave this machine for it, with the names of the categories of expenses. An invoice
 // whose day and amount an expense that is there already has, in any account, is not
 // noted, and nothing of it is sent. One that cannot be noted for a reason that may pass
-// waits, and is tried again by later fetches, MaxInvoiceAttempts times at the most.
+// waits, and is tried again by later fetches, for MaxInvoiceWait at the most.
 //
 // While a fetch is pending no other is begun: the one that is pending is returned
 // (Already). One more in a day than the one who asks may have is
@@ -85,19 +87,20 @@ type InvoiceFetch struct {
 	ID uuid.UUID
 	// Status is "pending", "done" or "failed", as that of an Analysis.
 	Status string
-	// Failure is that of an Analysis, "unread" (the model answered, and not with what it
-	// was asked for), "invoice-key" (the key of the invoices was refused), "invoices" (they
-	// could not be read) or "account" (the account to charge is none that can pay). What
-	// was noted before a fetch failed stays noted.
+	// Failure is that of an Analysis, "unread" (the model answered nothing that could be
+	// read, of any invoice), "invoice-key" (the key of the invoices was refused),
+	// "invoices" (they could not be read) or "account" (the account to charge is none that
+	// can pay). What was noted before a fetch failed stays noted.
 	Failure string
-	// Found is how many invoices it found that were not fetched before.
-	Found        int
-	Model        string
-	InputTokens  int
-	OutputTokens int
-	Actor        string
-	RequestedAt  time.Time
-	FinishedAt   *time.Time
+	// Found is how many invoices it found that were not fetched before, and Unread how
+	// many the source had that could not be read as invoices and were left out.
+	Found, Unread int
+	Model         string
+	InputTokens   int
+	OutputTokens  int
+	Actor         string
+	RequestedAt   time.Time
+	FinishedAt    *time.Time
 }
 
 // InvoiceEntry is an invoice that was dealt with.
@@ -108,8 +111,8 @@ type InvoiceEntry struct {
 	TransactionID *uuid.UUID
 	// Skipped is why it was not noted, and empty when it was: "twice" (an expense of the
 	// same day and amount is there already), "category", "currency", "amount", "name",
-	// "rate" (no exchange rate of its day, after every attempt), "other", or "waiting":
-	// it is tried again by the next fetch.
+	// "rate" (no exchange rate of its day, for as long as it waited), "other", or
+	// "waiting": it is tried again by the next fetch.
 	Skipped     string
 	Day         time.Time
 	Amount      decimal.Decimal

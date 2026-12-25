@@ -1153,7 +1153,7 @@ func TestMigration0021GoesDownUnlessInvoicesWereFetched(t *testing.T) {
 			t.Errorf("a row that %s refuses: %v", name, err)
 		}
 	}
-	invoice := `INSERT INTO fin_invoice (term, number, day, amount, currency, fetch_id) VALUES ($1, 'AB12345678', '2026-12-01', 100, 'TWD', $2)`
+	invoice := `INSERT INTO fin_invoice (term, number, day, amount, currency, fetch_id, first_seen_at) VALUES ($1, 'AB12345678', '2026-12-01', 100, 'TWD', $2, now())`
 	if _, err := pool.Exec(ctx, invoice, "11512", id); err != nil {
 		t.Fatalf("keep an invoice: %v", err)
 	}

@@ -163,7 +163,7 @@ With the same key, the pages get 圖片記帳 (`/app/scans/new`): give it a phot
 
 #### Fetching invoices
 
-With a key of [發票存摺](https://invos.com.tw) as well, the pages get 發票 (`/app/invoices`): the e-invoices of your carrier (載具) are fetched every few hours, and when you press the button, and each new one becomes a **draft** of an expense, which you confirm or discard on the page that notes transactions. `make record-migrate` once more for it (migration 0021).
+With a key of [發票存摺](https://invos.com.tw) as well, the pages get 發票 (`/app/invoices`): the e-invoices of your carrier (載具) are fetched every few hours, and when you press the button, and each new one becomes a **draft** of an expense, which you confirm or discard on the page that notes transactions. `make record-migrate` once more for it (migration 0021), before `make record-up`: with the key and without the migration the app does not start, and says so.
 
 ```sh
 MAXOS_INVOS_KEY=inv_...            # 發票存摺 App: 個人設定 › 隱私與通知 › 我的金鑰
@@ -176,7 +176,7 @@ MAXOS_INVOS_SINCE=2026-11-01       # only invoices of this day or later are note
 - **The account is a guess**: an invoice does not say what paid it, so every draft charges `MAXOS_INVOS_ACCOUNT`. Change the account of a draft before you confirm it when another paid.
 - **Twice**: an invoice whose day and amount an expense that is there already has, in any account, is not noted. One that you noted with another day or amount (a discount, two receipts as one) is not told as the same, and becomes a draft you discard.
 - **From abroad**: an invoice in another currency is noted in that currency, at the rate of its day.
-- **Waiting**: an invoice whose category the model did not tell, or whose rate was not to be had, waits and is tried again by the next fetches, eight times at the most; the page lists it as not noted yet.
+- **Waiting**: an invoice whose category the model did not tell, or whose rate was not to be had, waits and is tried again by the next fetches, for two weeks at the most; the page lists it as not noted yet. An invoice the source gives and that cannot be read is left out, and the page says how many there were.
 - An invoice is dealt with once: discarding its draft does not bring it back. The owner may fetch 24 times a day, and the clock 12.
 
 ## Import from MOZE

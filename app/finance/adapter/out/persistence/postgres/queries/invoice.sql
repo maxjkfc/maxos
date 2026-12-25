@@ -9,18 +9,18 @@ VALUES ($1, $2, $3, $4);
 
 -- name: FinishInvoiceFetch :execrows
 UPDATE fin_invoice_fetch
-SET status = 'done', found = $2, model = $3, input_tokens = $4, output_tokens = $5, finished_at = $6
+SET status = 'done', found = $2, unread = $3, model = $4, input_tokens = $5, output_tokens = $6, finished_at = $7
 WHERE id = $1 AND status = 'pending';
 
 -- name: FailInvoiceFetch :execrows
 -- What it found and what the model took before it failed are kept with it.
 UPDATE fin_invoice_fetch
-SET status = 'failed', failure = $2, found = $3, model = $4, input_tokens = $5, output_tokens = $6, finished_at = $7
+SET status = 'failed', failure = $2, found = $3, unread = $4, model = $5, input_tokens = $6, output_tokens = $7, finished_at = $8
 WHERE id = $1 AND status = 'pending';
 
 -- name: GetLastInvoiceFetch :one
 -- The ids are made in the order of time, which tells two of the same moment apart.
-SELECT id, status, failure, found, model, input_tokens, output_tokens, actor, scheduled, requested_at, finished_at
+SELECT id, status, failure, found, unread, model, input_tokens, output_tokens, actor, scheduled, requested_at, finished_at
 FROM fin_invoice_fetch
 ORDER BY requested_at DESC, id DESC
 LIMIT 1;
@@ -36,9 +36,10 @@ ORDER BY requested_at DESC, id DESC
 LIMIT 1;
 
 -- name: PutInvoice :exec
--- An invoice that is waiting is stored anew; one that was dealt with stays as it is.
-INSERT INTO fin_invoice (term, number, day, amount, currency, seller, description, category, transaction_id, skipped, attempts, fetch_id)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+-- An invoice that is waiting is stored anew, but for when it was first seen; one that was
+-- dealt with stays as it is.
+INSERT INTO fin_invoice (term, number, day, amount, currency, seller, description, category, transaction_id, skipped, attempts, fetch_id, first_seen_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
 ON CONFLICT (term, number) DO UPDATE
 SET day = EXCLUDED.day, amount = EXCLUDED.amount, currency = EXCLUDED.currency, seller = EXCLUDED.seller,
     description = EXCLUDED.description, category = EXCLUDED.category, transaction_id = EXCLUDED.transaction_id,
@@ -46,8 +47,9 @@ SET day = EXCLUDED.day, amount = EXCLUDED.amount, currency = EXCLUDED.currency, 
 WHERE fin_invoice.skipped = 'waiting';
 
 -- name: ListInvoicesOfTerm :many
--- What is stored of each invoice of a term that tells whether it is dealt with.
-SELECT number, skipped, category, attempts FROM fin_invoice WHERE term = $1;
+-- The invoices of a term that are stored, dealt with or waiting.
+SELECT term, number, day, amount, currency, seller, description, category, transaction_id, skipped, attempts, fetch_id, first_seen_at
+FROM fin_invoice WHERE term = $1;
 
 -- name: ListInvoiceDraftsSince :many
 -- The transactions that invoices of a day at or after the one given were noted as.
@@ -64,7 +66,7 @@ WHERE day = $1 AND currency = $2 AND amount = $3
   AND (skipped = 'twice' OR (skipped = '' AND transaction_id IS NULL));
 
 -- name: ListRecentInvoices :many
-SELECT term, number, day, amount, currency, seller, description, category, transaction_id, skipped, attempts, fetch_id, created_at
+SELECT term, number, day, amount, currency, seller, description, category, transaction_id, skipped, attempts, fetch_id, first_seen_at
 FROM fin_invoice
 ORDER BY day DESC, term DESC, number DESC
 LIMIT $1;

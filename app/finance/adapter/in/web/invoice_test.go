@@ -69,7 +69,7 @@ func (s *site) fetch() response {
 
 func asked(status, failure string) *usecase.InvoiceFetch {
 	return &usecase.InvoiceFetch{
-		ID: seqID(1), Status: status, Failure: failure, Found: 3, Model: "claude-test", InputTokens: 1234, OutputTokens: 56,
+		ID: seqID(1), Status: status, Failure: failure, Found: 3, Unread: 2, Model: "claude-test", InputTokens: 1234, OutputTokens: 56,
 		RequestedAt: time.Date(2026, 11, 21, 1, 59, 0, 0, time.UTC),
 	}
 }
@@ -108,7 +108,7 @@ func TestThePageOfTheInvoicesSaysWhatIsSentAndWhatCameOfEach(t *testing.T) {
 	wantIn(t, page,
 		`<a href="/app/invoices" aria-current="page">發票</a>`,
 		`<form class="entry" method="post" action="/app/invoices/fetch" aria-labelledby="fetch-title">`,
-		"上一次是 2026-11-21 09:59 抓的，找到 3 張新發票。", "只抓 2026-11-01 以後的發票", "記成「聯邦 &lt;卡&gt;」的支出草稿", "發票上看不出是用哪個帳戶付的",
+		"上一次是 2026-11-21 09:59 抓的，找到 3 張新發票。另有 2 張發票存摺給的資料讀不出來，沒有處理", "只抓 2026-11-01 以後的發票", "記成「聯邦 &lt;卡&gt;」的支出草稿", "發票上看不出是用哪個帳戶付的",
 		// What is sent is said.
 		"它的店家、買的東西、金額與幣別，連同支出類別的名稱，會送到 Anthropic 的 Claude API", "已經有同日同額的支出而不記的不會送", "發票號碼、開立時間、帳戶與其他交易不會送",
 		"用了 1,234 個輸入 token、56 個輸出 token（claude-test）",
@@ -128,7 +128,7 @@ func TestThePageOfTheInvoicesSaysWhatIsSentAndWhatCameOfEach(t *testing.T) {
 	// Why one failed is said, in the words of the invoices where they have some.
 	for failure, want := range map[string]string{
 		"invoice-key": "發票存摺不收這把金鑰", "invoices": "發票存摺那邊讀不到發票", "account": "設定要記的帳戶（MAXOS_INVOS_ACCOUNT）",
-		"unread": "模型判斷類別的回答讀不出來", "interrupted": "抓到一半程式停了", "credit": "API 的額度用完了", "what": "這次沒有抓成",
+		"unread": "問了模型，但它對每一張的回答都讀不出來", "refused": "問了模型，但它每一張都拒絕判斷", "interrupted": "抓到一半程式停了", "credit": "API 的額度用完了", "what": "這次沒有抓成",
 	} {
 		b.got.Last = asked("failed", failure)
 		page = s.page(invoicesHref)

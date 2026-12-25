@@ -9,6 +9,8 @@ CREATE TABLE fin_invoice_fetch (
     failure       text NOT NULL DEFAULT '',
     -- How many invoices it found that were not fetched before.
     found         integer NOT NULL DEFAULT 0,
+    -- How many the source had that could not be read as invoices, and were left out.
+    unread        integer NOT NULL DEFAULT 0,
     -- The model that was asked for the categories, and what it took; nothing when there
     -- was no new invoice to ask of.
     model         text NOT NULL DEFAULT '',
@@ -21,7 +23,7 @@ CREATE TABLE fin_invoice_fetch (
     finished_at   timestamptz,
     CONSTRAINT fin_invoice_fetch_status_check CHECK (status IN ('pending', 'done', 'failed')),
     CONSTRAINT fin_invoice_fetch_finished_check CHECK ((status = 'pending') = (finished_at IS NULL)),
-    CONSTRAINT fin_invoice_fetch_counts_check CHECK (found >= 0 AND input_tokens >= 0 AND output_tokens >= 0)
+    CONSTRAINT fin_invoice_fetch_counts_check CHECK (found >= 0 AND unread >= 0 AND input_tokens >= 0 AND output_tokens >= 0)
 );
 
 CREATE INDEX fin_invoice_fetch_requested_at_idx ON fin_invoice_fetch (requested_at DESC);
@@ -47,7 +49,8 @@ CREATE TABLE fin_invoice (
     -- How often it was tried and left waiting.
     attempts       integer NOT NULL DEFAULT 0,
     fetch_id       uuid NOT NULL REFERENCES fin_invoice_fetch (id),
-    created_at     timestamptz NOT NULL DEFAULT now(),
+    -- When it was first seen: one that waits is tried for so long after it, and no longer.
+    first_seen_at  timestamptz NOT NULL,
     PRIMARY KEY (term, number),
     CONSTRAINT fin_invoice_noted_check CHECK (transaction_id IS NULL OR skipped = ''),
     CONSTRAINT fin_invoice_attempts_check CHECK (attempts >= 0)

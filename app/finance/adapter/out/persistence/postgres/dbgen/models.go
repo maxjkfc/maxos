@@ -90,7 +90,7 @@ type FinInvoice struct {
 	Skipped       string
 	Attempts      int32
 	FetchID       uuid.UUID
-	CreatedAt     time.Time
+	FirstSeenAt   time.Time
 }
 
 type FinInvoiceFetch struct {
@@ -98,6 +98,7 @@ type FinInvoiceFetch struct {
 	Status       string
 	Failure      string
 	Found        int32
+	Unread       int32
 	Model        string
 	InputTokens  int32
 	OutputTokens int32

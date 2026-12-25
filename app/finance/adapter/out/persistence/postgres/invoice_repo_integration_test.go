@@ -43,7 +43,7 @@ func TestAFetchOfTheInvoicesAndWhatItDealtWithAreKept(t *testing.T) {
 		t.Errorf("PendingFetchSince after it: %v, %v", id, err)
 	}
 	done := asked.Add(20 * time.Second)
-	result := repo.InvoiceFetchResult{Found: 74, Model: "claude-sonnet-5-6", InputTokens: 6984, OutputTokens: 2723}
+	result := repo.InvoiceFetchResult{Found: 74, Unread: 3, Model: "claude-sonnet-5-6", InputTokens: 6984, OutputTokens: 2723}
 	if ok, err := invoices.FinishFetch(ctx, first.ID, result, done); err != nil || !ok {
 		t.Fatalf("FinishFetch: %v, %v", ok, err)
 	}
@@ -52,7 +52,7 @@ func TestAFetchOfTheInvoicesAndWhatItDealtWithAreKept(t *testing.T) {
 		t.Errorf("FailFetch of what is done: %v, %v", ok, err)
 	}
 	want := model.InvoiceFetch{
-		ID: first.ID, Status: model.AnalysisDone, Found: 74, Model: "claude-sonnet-5-6", InputTokens: 6984, OutputTokens: 2723,
+		ID: first.ID, Status: model.AnalysisDone, Found: 74, Unread: 3, Model: "claude-sonnet-5-6", InputTokens: 6984, OutputTokens: 2723,
 		Actor: "schedule", Scheduled: true, RequestedAt: asked, FinishedAt: &done,
 	}
 	got, err := invoices.LastFetch(ctx)
@@ -101,20 +101,24 @@ func TestAFetchOfTheInvoicesAndWhatItDealtWithAreKept(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("a draft to point at: %v", err)
 	}
+	seen := asked.Add(2 * time.Hour)
 	noted := model.Invoice{
 		Term: "11512", Number: "BB00000001", Day: day, Amount: decimal.RequireFromString("14.5"), Currency: "USD",
 		Seller: "Anthropic", Description: `Anthropic "Claude" <b>`, Category: "個人/服務訂閱", TransactionID: &draft, FetchID: first.ID,
+		// Stored again later: when it was first seen stays what it was.
+		FirstSeen: seen.Add(24 * time.Hour),
 	}
-	twice := model.Invoice{Term: "11512", Number: "BB00000002", Day: day, Amount: decimal.RequireFromString("60"), Currency: "TWD", Skipped: model.ScanSkippedTwice, FetchID: first.ID}
+	twice := model.Invoice{Term: "11512", Number: "BB00000002", Day: day, Amount: decimal.RequireFromString("60"), Currency: "TWD", Skipped: model.ScanSkippedTwice, FetchID: first.ID, FirstSeen: seen}
 	// The same number in another term is another invoice.
-	older := model.Invoice{Term: "11510", Number: "BB00000001", Day: day.AddDate(0, -2, 0), Amount: decimal.RequireFromString("60"), Currency: "TWD", Skipped: model.ScanSkippedCategory, FetchID: first.ID}
+	older := model.Invoice{Term: "11510", Number: "BB00000001", Day: day.AddDate(0, -2, 0), Amount: decimal.RequireFromString("60"), Currency: "TWD", Skipped: model.ScanSkippedCategory, FetchID: first.ID, FirstSeen: seen}
 	waiting := noted
-	waiting.TransactionID, waiting.Skipped, waiting.Category, waiting.Attempts = nil, model.InvoiceWaiting, "交通", 2
+	waiting.TransactionID, waiting.Skipped, waiting.Category, waiting.Attempts, waiting.FirstSeen = nil, model.InvoiceWaiting, "交通", 2, seen
 	if err := invoices.Put(ctx, waiting); err != nil {
 		t.Fatalf("Put one that waits: %v", err)
 	}
 	stored, err := invoices.OfTerm(ctx, "11512")
-	if got := stored["BB00000001"]; err != nil || len(stored) != 1 || got.Skipped != model.InvoiceWaiting || got.Category != "交通" || got.Attempts != 2 {
+	if got := stored["BB00000001"]; err != nil || len(stored) != 1 || got.Skipped != model.InvoiceWaiting || got.Category != "交通" || got.Attempts != 2 ||
+		!got.FirstSeen.Equal(seen) || !got.Day.Equal(day) || !got.Amount.Equal(noted.Amount) || got.Currency != "USD" || got.Description != noted.Description || got.Seller != "Anthropic" {
 		t.Fatalf("OfTerm while it waits: %+v, %v", stored, err)
 	}
 	changed := noted
@@ -125,7 +129,7 @@ func TestAFetchOfTheInvoicesAndWhatItDealtWithAreKept(t *testing.T) {
 		}
 	}
 	stored, err = invoices.OfTerm(ctx, "11512")
-	if err != nil || len(stored) != 2 || stored["BB00000001"].Skipped != "" || stored["BB00000002"].Skipped != model.ScanSkippedTwice {
+	if err != nil || len(stored) != 2 || stored["BB00000001"].Skipped != "" || stored["BB00000002"].Skipped != model.ScanSkippedTwice || !stored["BB00000001"].FirstSeen.Equal(seen) {
 		t.Errorf("OfTerm of 11512: %+v, %v", stored, err)
 	}
 	recent, err := invoices.Recent(ctx, 2)

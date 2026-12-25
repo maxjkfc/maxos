@@ -55,7 +55,7 @@ func (q *Queries) CountInvoicesStandingFor(ctx context.Context, arg CountInvoice
 
 const failInvoiceFetch = `-- name: FailInvoiceFetch :execrows
 UPDATE fin_invoice_fetch
-SET status = 'failed', failure = $2, found = $3, model = $4, input_tokens = $5, output_tokens = $6, finished_at = $7
+SET status = 'failed', failure = $2, found = $3, unread = $4, model = $5, input_tokens = $6, output_tokens = $7, finished_at = $8
 WHERE id = $1 AND status = 'pending'
 `
 
@@ -63,6 +63,7 @@ type FailInvoiceFetchParams struct {
 	ID           uuid.UUID
 	Failure      string
 	Found        int32
+	Unread       int32
 	Model        string
 	InputTokens  int32
 	OutputTokens int32
@@ -75,6 +76,7 @@ func (q *Queries) FailInvoiceFetch(ctx context.Context, arg FailInvoiceFetchPara
 		arg.ID,
 		arg.Failure,
 		arg.Found,
+		arg.Unread,
 		arg.Model,
 		arg.InputTokens,
 		arg.OutputTokens,
@@ -88,13 +90,14 @@ func (q *Queries) FailInvoiceFetch(ctx context.Context, arg FailInvoiceFetchPara
 
 const finishInvoiceFetch = `-- name: FinishInvoiceFetch :execrows
 UPDATE fin_invoice_fetch
-SET status = 'done', found = $2, model = $3, input_tokens = $4, output_tokens = $5, finished_at = $6
+SET status = 'done', found = $2, unread = $3, model = $4, input_tokens = $5, output_tokens = $6, finished_at = $7
 WHERE id = $1 AND status = 'pending'
 `
 
 type FinishInvoiceFetchParams struct {
 	ID           uuid.UUID
 	Found        int32
+	Unread       int32
 	Model        string
 	InputTokens  int32
 	OutputTokens int32
@@ -105,6 +108,7 @@ func (q *Queries) FinishInvoiceFetch(ctx context.Context, arg FinishInvoiceFetch
 	result, err := q.db.Exec(ctx, finishInvoiceFetch,
 		arg.ID,
 		arg.Found,
+		arg.Unread,
 		arg.Model,
 		arg.InputTokens,
 		arg.OutputTokens,
@@ -117,7 +121,7 @@ func (q *Queries) FinishInvoiceFetch(ctx context.Context, arg FinishInvoiceFetch
 }
 
 const getLastInvoiceFetch = `-- name: GetLastInvoiceFetch :one
-SELECT id, status, failure, found, model, input_tokens, output_tokens, actor, scheduled, requested_at, finished_at
+SELECT id, status, failure, found, unread, model, input_tokens, output_tokens, actor, scheduled, requested_at, finished_at
 FROM fin_invoice_fetch
 ORDER BY requested_at DESC, id DESC
 LIMIT 1
@@ -132,6 +136,7 @@ func (q *Queries) GetLastInvoiceFetch(ctx context.Context) (FinInvoiceFetch, err
 		&i.Status,
 		&i.Failure,
 		&i.Found,
+		&i.Unread,
 		&i.Model,
 		&i.InputTokens,
 		&i.OutputTokens,
@@ -206,31 +211,34 @@ func (q *Queries) ListInvoiceDraftsSince(ctx context.Context, day time.Time) ([]
 }
 
 const listInvoicesOfTerm = `-- name: ListInvoicesOfTerm :many
-SELECT number, skipped, category, attempts FROM fin_invoice WHERE term = $1
+SELECT term, number, day, amount, currency, seller, description, category, transaction_id, skipped, attempts, fetch_id, first_seen_at
+FROM fin_invoice WHERE term = $1
 `
 
-type ListInvoicesOfTermRow struct {
-	Number   string
-	Skipped  string
-	Category string
-	Attempts int32
-}
-
-// What is stored of each invoice of a term that tells whether it is dealt with.
-func (q *Queries) ListInvoicesOfTerm(ctx context.Context, term string) ([]ListInvoicesOfTermRow, error) {
+// The invoices of a term that are stored, dealt with or waiting.
+func (q *Queries) ListInvoicesOfTerm(ctx context.Context, term string) ([]FinInvoice, error) {
 	rows, err := q.db.Query(ctx, listInvoicesOfTerm, term)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ListInvoicesOfTermRow
+	var items []FinInvoice
 	for rows.Next() {
-		var i ListInvoicesOfTermRow
+		var i FinInvoice
 		if err := rows.Scan(
+			&i.Term,
 			&i.Number,
-			&i.Skipped,
+			&i.Day,
+			&i.Amount,
+			&i.Currency,
+			&i.Seller,
+			&i.Description,
 			&i.Category,
+			&i.TransactionID,
+			&i.Skipped,
 			&i.Attempts,
+			&i.FetchID,
+			&i.FirstSeenAt,
 		); err != nil {
 			return nil, err
 		}
@@ -243,7 +251,7 @@ func (q *Queries) ListInvoicesOfTerm(ctx context.Context, term string) ([]ListIn
 }
 
 const listRecentInvoices = `-- name: ListRecentInvoices :many
-SELECT term, number, day, amount, currency, seller, description, category, transaction_id, skipped, attempts, fetch_id, created_at
+SELECT term, number, day, amount, currency, seller, description, category, transaction_id, skipped, attempts, fetch_id, first_seen_at
 FROM fin_invoice
 ORDER BY day DESC, term DESC, number DESC
 LIMIT $1
@@ -271,7 +279,7 @@ func (q *Queries) ListRecentInvoices(ctx context.Context, limit int32) ([]FinInv
 			&i.Skipped,
 			&i.Attempts,
 			&i.FetchID,
-			&i.CreatedAt,
+			&i.FirstSeenAt,
 		); err != nil {
 			return nil, err
 		}
@@ -295,8 +303,8 @@ func (q *Queries) LockInvoiceFetches(ctx context.Context) error {
 }
 
 const putInvoice = `-- name: PutInvoice :exec
-INSERT INTO fin_invoice (term, number, day, amount, currency, seller, description, category, transaction_id, skipped, attempts, fetch_id)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+INSERT INTO fin_invoice (term, number, day, amount, currency, seller, description, category, transaction_id, skipped, attempts, fetch_id, first_seen_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
 ON CONFLICT (term, number) DO UPDATE
 SET day = EXCLUDED.day, amount = EXCLUDED.amount, currency = EXCLUDED.currency, seller = EXCLUDED.seller,
     description = EXCLUDED.description, category = EXCLUDED.category, transaction_id = EXCLUDED.transaction_id,
@@ -317,9 +325,11 @@ type PutInvoiceParams struct {
 	Skipped       string
 	Attempts      int32
 	FetchID       uuid.UUID
+	FirstSeenAt   time.Time
 }
 
-// An invoice that is waiting is stored anew; one that was dealt with stays as it is.
+// An invoice that is waiting is stored anew, but for when it was first seen; one that was
+// dealt with stays as it is.
 func (q *Queries) PutInvoice(ctx context.Context, arg PutInvoiceParams) error {
 	_, err := q.db.Exec(ctx, putInvoice,
 		arg.Term,
@@ -334,6 +344,7 @@ func (q *Queries) PutInvoice(ctx context.Context, arg PutInvoiceParams) error {
 		arg.Skipped,
 		arg.Attempts,
 		arg.FetchID,
+		arg.FirstSeenAt,
 	)
 	return err
 }

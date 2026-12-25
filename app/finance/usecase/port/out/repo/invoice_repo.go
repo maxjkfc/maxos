@@ -10,9 +10,11 @@ import (
 	"github.com/maxjkfc/maxos/app/finance/domain/model"
 )
 
-// InvoiceFetchResult is what a fetch found and what the model it asked took.
+// InvoiceFetchResult is what a fetch found, how many invoices it could not read, and what
+// the model it asked took.
 type InvoiceFetchResult struct {
 	Found        int
+	Unread       int
 	Model        string
 	InputTokens  int
 	OutputTokens int
@@ -38,11 +40,10 @@ type InvoiceRepo interface {
 	// still pending, or nil when there is none.
 	PendingFetchSince(ctx context.Context, since time.Time) (*uuid.UUID, error)
 
-	// Put stores an invoice, anew when the one that is stored is waiting. One that was
-	// dealt with stays as it is.
+	// Put stores an invoice, anew when the one that is stored is waiting, but for when it
+	// was first seen, which stays. One that was dealt with stays as it is.
 	Put(ctx context.Context, inv model.Invoice) error
-	// OfTerm returns what is stored of the invoices of a term, by number: of each whether
-	// it waits (Skipped), and then the category it waits with and how often it was tried.
+	// OfTerm returns the invoices of a term that are stored, by number.
 	OfTerm(ctx context.Context, term string) (map[string]model.Invoice, error)
 	// DraftsSince returns the transactions that invoices of since or a later day were
 	// noted as.

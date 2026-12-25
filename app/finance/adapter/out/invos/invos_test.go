@@ -114,6 +114,11 @@ func TestWhatIsNoPageOfInvoicesIsAnErrorWithoutTheKey(t *testing.T) {
 		"a list that is none":           {http.StatusOK, "application/json", structured(`{"invoices":null,"paging":{"total_pages":1}}`), false},
 		"an answer that is nothing":     {http.StatusOK, "application/json", `{"jsonrpc":"2.0","id":1,"result":{"content":[],"structuredContent":null}}`, false},
 		"more invoices than a page has": {http.StatusOK, "application/json", structured(`{"invoices":[` + strings.Repeat(`{},`, 500) + `{}],"paging":{"total_pages":1}}`), false},
+		// Every invoice of the page is written another way than is known: that is no
+		// page with nothing new on it.
+		"invoices that are all written another way": {http.StatusOK, "application/json", structured(`{"invoices":[
+			{"invoice_number":"AB12345678","invoice_datetime":"2026-12-01T03:00:00+08:00","currency":"TWD","price":"99"},
+			{"invoice_number":"AB12345679","invoice_datetime":"2026-12-02T03:00:00+08:00","currency":"TWD","price":"10"}],"paging":{"total_pages":1}}`), false},
 	} {
 		s := server(t, tt.status, tt.contentType, tt.body, nil, nil)
 		_, err := invos.New(s.URL, "inv_secret").List(t.Context(), "11512", 1)

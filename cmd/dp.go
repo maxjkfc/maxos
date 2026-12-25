@@ -234,7 +234,15 @@ var invoicesByTheClock = invoiceTimes{first: time.Minute, every: 6 * time.Hour, 
 func InvoiceModule(source config.Invoices) fx.Option {
 	return fx.Options(
 		InvoiceModuleWith(financeinvos.New(financeinvos.URL, source.Key), financeinvoice.Settings{Account: source.Account, Since: source.Since}),
-		fx.Invoke(func(lc fx.Lifecycle, fetch financeusecase.FetchInvoices, logger *slog.Logger) {
+		fx.Invoke(func(lc fx.Lifecycle, fetch financeusecase.FetchInvoices, last financeusecase.GetInvoiceFetch, logger *slog.Logger) {
+			// An app whose database has no place for the invoices does not start: every
+			// overview would fail for it, and every fetch.
+			lc.Append(fx.Hook{OnStart: func(ctx context.Context) error {
+				if _, err := last.GetInvoiceFetch(ctx); err != nil {
+					return fmt.Errorf("the invoices are set to be fetched and cannot be read; when the migration that makes their tables was not applied, apply it (`make record-migrate`): %w", err)
+				}
+				return nil
+			}})
 			fetchInvoicesByTheClock(lc, fetch, invoicesByTheClock, logger)
 		}),
 	)
