@@ -430,10 +430,18 @@ func TestTodayIsWhatTheClockSays(t *testing.T) {
 	}
 	wantIn(t, s.page("/app/spending"), "<strong>2026-12</strong>")
 	wantIn(t, s.page("/app/"), "到今天（2026-12-01）為止")
+	// The month of the notices is the month it is for the user, and not the one it is in UTC; the
+	// net worth is read for it and the one before.
+	if in := f.reportIn; in.Span != "month" || !in.From.Equal(date(2026, time.December, 1)) || !in.To.Equal(date(2026, time.December, 31)) {
+		t.Errorf("the notices asked for the report of %+v, want the month of December", in)
+	}
+	if f.worthIn.Months != 2 {
+		t.Errorf("the notices asked for %d months of the net worth, want this one and the one before", f.worthIn.Months)
+	}
 	wantIn(t, s.page("/app/accounts"), "資料截至今天（2026-12-01）")
-	// The month of the overview is the month it is for the user, and not the one it is in UTC.
+	// The month of the accounts is the month it is for the user, and not the one it is in UTC.
 	if !f.spentIn.Month.Equal(date(2026, time.December, 1)) {
-		t.Errorf("the overview asked for the spending of %v, want December", f.spentIn.Month)
+		t.Errorf("the accounts asked for the spending of %v, want December", f.spentIn.Month)
 	}
 	if !f.trendIn.To.Equal(date(2026, time.December, 1)) {
 		t.Errorf("the overview asked for the trend up to %v, want December", f.trendIn.To)

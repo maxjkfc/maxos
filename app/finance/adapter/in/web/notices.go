@@ -84,11 +84,13 @@ func (h *handlers) overview(r *http.Request) (webserver.Page, error) {
 	if err != nil {
 		return webserver.Page{}, fail(err)
 	}
-	worth, err := h.p.GetNetWorth.GetNetWorth(ctx, usecase.GetNetWorthInput{Months: noticeMonths})
+	// The investments first: they ask for the prices of every day they were held, and the
+	// net worth, which asks for those of two months, then finds them kept.
+	invested, err := h.p.GetInvestments.GetInvestments(ctx)
 	if err != nil {
 		return webserver.Page{}, fail(err)
 	}
-	invested, err := h.p.GetInvestments.GetInvestments(ctx)
+	worth, err := h.p.GetNetWorth.GetNetWorth(ctx, usecase.GetNetWorthInput{Months: noticeMonths})
 	if err != nil {
 		return webserver.Page{}, fail(err)
 	}
@@ -106,7 +108,7 @@ func (h *handlers) overview(r *http.Request) (webserver.Page, error) {
 		dueNotice(names, today, cards),
 		draftsNotice(drafts),
 		spendingNotice(names, report),
-		savedNotice(names, worth.Months),
+		savedNotice(names, worth.Savings),
 		worthNotice(names, worth),
 		investedNotice(names, invested),
 	} {
@@ -191,21 +193,19 @@ func spendingNotice(r *refs, in usecase.PeriodReport) *notice {
 }
 
 // savedNotice says what was left of the month before this one, the last that is over: what
-// was earned less what was spent. A month in which nothing was earned or spent has none.
-func savedNotice(r *refs, months []usecase.NetWorthMonth) *notice {
-	if len(months) < 2 {
+// was earned less what was spent. It is what the use case says was saved in the months that
+// are read, which is that month alone, and nothing when nothing was earned or spent in it or
+// the ledger began in the middle of it: half a month is not judged as a whole one.
+func savedNotice(r *refs, m *usecase.NetWorthSavings) *notice {
+	if m == nil || m.Months != 1 {
 		return nil
 	}
-	m := months[len(months)-2]
-	if m.Income.IsZero() && m.Rewards.IsZero() && m.Expense.IsZero() {
-		return nil
-	}
-	name := strconv.Itoa(int(m.Month.Month())) + " 月"
+	name := strconv.Itoa(int(m.To.Month())) + " 月"
 	income, rewards, expense := r.base(m.Income), r.base(m.Rewards), r.base(m.Expense)
 	n := notice{
 		Topic: "存下來的錢", Figure: new(r.signed(model.BaseCurrencyID, m.Saved)),
 		Sub:  "收入 " + income.Text + " " + income.Unit + "，回饋 " + rewards.Text + " " + rewards.Unit + "，支出 " + expense.Text + " " + expense.Unit + "。",
-		Href: monthLink(reviewHref, m.Month), Link: "查看月回顧",
+		Href: monthLink(reviewHref, m.To), Link: "查看月回顧",
 	}
 	switch m.Saved.Sign() {
 	case 1:
@@ -215,15 +215,16 @@ func savedNotice(r *refs, months []usecase.NetWorthMonth) *notice {
 	default:
 		n.Say = name + "賺的剛好花完。"
 	}
-	if m.SavingRate != nil && m.Saved.IsPositive() {
-		n.Sub += "存下收入的 " + webserver.FormatAmount(*m.SavingRate, 1) + "%。"
+	if m.Rate != nil && m.Saved.IsPositive() {
+		n.Sub += "儲蓄率 " + webserver.FormatAmount(*m.Rate, 1) + "%。"
 	}
 	return &n
 }
 
 // worthNotice says how the net worth moved since the end of last month, and how much of
-// that the investments and the exchange rates made. There is none when that cannot be
-// worked out, or when it did not move.
+// that the investments and the exchange rates made, and what was only recorded: an account
+// that is entered with what it held is no gain. There is none when that cannot be worked
+// out, which is when a price is missing, or when it did not move.
 func worthNotice(r *refs, in usecase.GetNetWorthOutput) *notice {
 	if len(in.Months) == 0 {
 		return nil
@@ -246,16 +247,13 @@ func worthNotice(r *refs, in usecase.GetNetWorthOutput) *notice {
 	for _, part := range []struct {
 		name   string
 		amount decimal.Decimal
-	}{{"投資的漲跌", m.Change.Investment}, {"匯率的漲跌", m.Change.FX}} {
+	}{{"投資的漲跌", m.Change.Investment}, {"匯率的漲跌", m.Change.FX}, {"期初餘額與數量修正", m.Change.Other}} {
 		if !part.amount.IsZero() {
 			n.Lines = append(n.Lines, noticeLine{Name: part.name, Amount: r.changed(model.BaseCurrencyID, part.amount)})
 		}
 	}
 	if len(n.Lines) > 0 {
 		n.Lead = "其中"
-	}
-	if len(m.Missing) > 0 {
-		n.Sub += "有標的查不到價格，沒有算進去。"
 	}
 	return &n
 }
@@ -276,15 +274,16 @@ func investedNotice(r *refs, in usecase.GetInvestmentsOutput) *notice {
 	} else {
 		n.Say = "投資目前是賠的。"
 	}
-	if in.Incomplete {
-		n.Sub += "有標的缺少價格或匯率，沒有算進去。"
-	}
 	var best, worst *usecase.Investment
+	left, estimated := false, false
 	for i := range in.Investments {
 		held := &in.Investments[i]
 		if held.Unrealised == nil {
+			// Something that is held and has no gain to tell is not in the figure.
+			left = left || !held.Quantity.IsZero()
 			continue
 		}
+		estimated = estimated || held.Estimated
 		if held.Unrealised.IsPositive() && (best == nil || held.Unrealised.GreaterThan(*best.Unrealised)) {
 			best = held
 		}
@@ -297,10 +296,22 @@ func investedNotice(r *refs, in usecase.GetInvestmentsOutput) *notice {
 		held *usecase.Investment
 	}{{"賺最多", best}, {"賠最多", worst}} {
 		if pick.held != nil {
-			n.Lines = append(n.Lines, noticeLine{
+			line := noticeLine{
 				Name: pick.word + "：" + pick.held.Code, Amount: r.signed(model.BaseCurrencyID, *pick.held.Unrealised), Up: pick.held.Unrealised.IsPositive(),
-			})
+			}
+			if pick.held.Estimated {
+				line.Note = "含估計"
+			}
+			n.Lines = append(n.Lines, line)
 		}
+	}
+	// A cost that is in part the price of the day a holding was first recorded makes the gain
+	// one since that day, and not since it was bought.
+	if estimated {
+		n.Sub += "有的成本含估計，那一部分是記下那天以來的漲跌。"
+	}
+	if left {
+		n.Sub += "有持有的標的缺少價格或匯率，沒有算進去。"
 	}
 	return &n
 }

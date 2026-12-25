@@ -50,23 +50,34 @@ func TestTheOverviewIsTheNoticesOfToday(t *testing.T) {
 			{CategoryID: food, Amount: dec("1400"), Previous: dec("700"), Since: dec("700")},
 		},
 	}
-	f.worth = usecase.GetNetWorthOutput{Total: dec("50000"), Months: []usecase.NetWorthMonth{
-		{Month: date(2026, 10, 1), Total: dec("48000"), Income: dec("3000"), Rewards: dec("10"), Expense: dec("2000"), Saved: dec("1010"), SavingRate: new(dec("33.6"))},
-		{Month: date(2026, 11, 1), Total: dec("50000"), Change: &usecase.NetWorthChange{Total: dec("2000"), Investment: dec("2500"), FX: dec("-120")}},
-	}}
+	f.worth = usecase.GetNetWorthOutput{
+		Total: dec("50000"),
+		Months: []usecase.NetWorthMonth{
+			{Month: date(2026, 10, 1), Total: dec("48000")},
+			// An account that was entered this month with what it held is said as that, not as a gain.
+			{Month: date(2026, 11, 1), Total: dec("50000"), Change: &usecase.NetWorthChange{Total: dec("2000"), Investment: dec("2500"), FX: dec("-120"), Other: dec("300")}},
+		},
+		Savings: &usecase.NetWorthSavings{
+			Months: 1, From: date(2026, 10, 1), To: date(2026, 10, 1),
+			Income: dec("3000"), Rewards: dec("10"), Earned: dec("3010"), Expense: dec("2000"), Saved: dec("1010"), Rate: new(dec("33.6")),
+		},
+	}
 	gain, loss, small := dec("900"), dec("-300"), dec("20")
-	f.invested = usecase.GetInvestmentsOutput{Unrealised: new(dec("620")), Investments: []usecase.Investment{
-		{InstrumentID: seqID(50), Code: "0050", Unrealised: &gain}, {InstrumentID: seqID(51), Code: "BTC", Unrealised: &loss},
-		{InstrumentID: seqID(52), Code: "2330", Unrealised: &small}, {InstrumentID: seqID(53), Code: "ETH"},
+	f.invested = usecase.GetInvestmentsOutput{Unrealised: new(dec("620")), Incomplete: true, Investments: []usecase.Investment{
+		{InstrumentID: seqID(50), Code: "0050", Quantity: dec("10"), Unrealised: &gain, Estimated: true},
+		{InstrumentID: seqID(51), Code: "BTC", Quantity: dec("1"), Unrealised: &loss},
+		{InstrumentID: seqID(52), Code: "2330", Quantity: dec("3"), Unrealised: &small},
+		// Sold out, with a gain that cannot be told: it is in no figure of what is held.
+		{InstrumentID: seqID(53), Code: "ETH"},
 	}}
 	page := f.site(t).page("/app/")
 	want := []string{
 		"信用卡 查看帳單 有信用卡快到繳款日了。 金額是結帳時欠的，已經繳了的也還列著。 信用卡 −8,000.00 TWD 1 天後（2026-11-22）",
 		"草稿 查看草稿 有 1,200 筆草稿等著確認，確認之後才算進餘額與支出。",
 		"支出 查看儀表板 這個月花得比上個月同期多。 +500.00 TWD 這個月到今天 1,500.00 TWD，上個月同期 1,000.00 TWD。 主要多在 飲食 +700.00 TWD",
-		"存下來的錢 查看月回顧 10 月有存下錢。 +1,010.00 TWD 收入 3,000.00 TWD，回饋 10.00 TWD，支出 2,000.00 TWD。存下收入的 33.6%。",
-		"淨資產 查看淨資產 淨資產這個月多了。 +2,000.00 TWD 現在 50,000.00 TWD。 其中 投資的漲跌 +2,500.00 TWD 匯率的漲跌 −120.00 TWD",
-		"投資 查看投資 投資目前是賺的。 +620.00 TWD 到今天的未實現損益，還沒賣的。 賺最多：0050 +900.00 TWD 賠最多：BTC −300.00 TWD",
+		"存下來的錢 查看月回顧 10 月有存下錢。 +1,010.00 TWD 收入 3,000.00 TWD，回饋 10.00 TWD，支出 2,000.00 TWD。儲蓄率 33.6%。",
+		"淨資產 查看淨資產 淨資產這個月多了。 +2,000.00 TWD 現在 50,000.00 TWD。 其中 投資的漲跌 +2,500.00 TWD 匯率的漲跌 −120.00 TWD 期初餘額與數量修正 +300.00 TWD",
+		"投資 查看投資 投資目前是賺的。 +620.00 TWD 到今天的未實現損益，還沒賣的。有的成本含估計，那一部分是記下那天以來的漲跌。 賺最多：0050 +900.00 TWD 含估計 賠最多：BTC −300.00 TWD",
 	}
 	said := noticesOf(t, page)
 	if len(said) != len(want) {
@@ -100,10 +111,14 @@ func TestTheNoticesSayLessAndNothing(t *testing.T) {
 			{CategoryID: food, Since: dec("-100")}, {CategoryID: rent, Since: dec("-350")}, {CategoryID: seqID(900), Since: dec("50")},
 		},
 	}
-	f.worth = usecase.GetNetWorthOutput{Total: dec("50000"), Months: []usecase.NetWorthMonth{
-		{Month: date(2026, 10, 1), Expense: dec("900"), Saved: dec("-900")},
-		{Month: date(2026, 11, 1), Total: dec("50000"), Change: &usecase.NetWorthChange{}},
-	}}
+	f.worth = usecase.GetNetWorthOutput{
+		Total: dec("50000"),
+		Months: []usecase.NetWorthMonth{
+			{Month: date(2026, 10, 1), Expense: dec("900"), Saved: dec("-900")},
+			{Month: date(2026, 11, 1), Total: dec("50000"), Change: &usecase.NetWorthChange{}},
+		},
+		Savings: &usecase.NetWorthSavings{Months: 1, From: date(2026, 10, 1), To: date(2026, 10, 1), Expense: dec("900"), Saved: dec("-900")},
+	}
 	f.invested = usecase.GetInvestmentsOutput{Incomplete: true}
 	said := noticesOf(t, f.site(t).page("/app/"))
 	want := []string{
@@ -118,5 +133,17 @@ func TestTheNoticesSayLessAndNothing(t *testing.T) {
 		if said[i] != want[i] {
 			t.Errorf("notice %d says\n%q, want\n%q", i, said[i], want[i])
 		}
+	}
+
+	// A month that the ledger began in the middle of is in no savings of the use case, and is not
+	// judged; something held that has no gain to tell is said to be left out of the figure.
+	f.worth.Savings = nil
+	held := dec("5")
+	f.invested = usecase.GetInvestmentsOutput{Unrealised: &held, Incomplete: true, Investments: []usecase.Investment{
+		{InstrumentID: seqID(50), Code: "0050", Quantity: dec("10"), Unrealised: &held}, {InstrumentID: seqID(53), Code: "ETH", Quantity: dec("2")},
+	}}
+	said = noticesOf(t, f.site(t).page("/app/"))
+	if len(said) != 2 || !strings.HasPrefix(said[0], "支出 ") || !strings.Contains(said[1], "有持有的標的缺少價格或匯率，沒有算進去。") {
+		t.Errorf("with a month that is not whole and a holding with no price:\n%s", strings.Join(said, "\n"))
 	}
 }

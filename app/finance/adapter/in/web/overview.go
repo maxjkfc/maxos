@@ -18,7 +18,8 @@ import (
 	"github.com/maxjkfc/maxos/pkg/webserver"
 )
 
-// overviewView is the overview page, which is the home screen: what the accounts hold
+// overviewView is the page of the accounts, which was the overview until that became the
+// notices (notices.go), and keeps the names it had: what the accounts hold
 // (or would, once the drafts that wait are confirmed: see Preview) as one headline
 // figure for each instrument, a card for each of the things worth a look (what was
 // spent this month, the drafts that wait, what the parties owe me and I them, the
@@ -197,7 +198,7 @@ type overviewAnswers struct {
 	cards []cardStatements
 }
 
-// overview reads the balances with the drafts that wait counted in, the dealings, the
+// accounts reads the balances with the drafts that wait counted in, the dealings, the
 // plans that still have something to charge, the summary of the drafts, what was spent
 // this month and in the months of the last year, the statements of each card that has
 // a closing day, and the lists that name them. The number of calls is fixed but for the

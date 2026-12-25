@@ -37,7 +37,7 @@ func hasCard(page, id string) bool {
 // accountsOf is the part of the page that lists the accounts: the groups by kind and the folded list
 // of those that hold nothing.
 func accountsOf(page string) string {
-	return between(page, "<h2>帳戶</h2>", "<h2>未到期分期</h2>")
+	return between(page, "<h2>各帳戶的餘額</h2>", "<h2>未到期分期</h2>")
 }
 
 var groupHeading = regexp.MustCompile(`<h3 class="group-name">([^ <]+) <span class="muted small">(\d+) 個帳戶</span></h3>`)
