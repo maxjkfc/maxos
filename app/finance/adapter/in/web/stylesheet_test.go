@@ -4,6 +4,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/maxjkfc/maxos/app/finance/usecase/port/in/usecase"
 )
 
 // ruleHas is whether the stylesheet has a rule for the selector, whatever else the rule selects, with the declaration:
@@ -37,5 +39,23 @@ func TestTheNamesBesideAmountsMayBeBrokenAnywhere(t *testing.T) {
 		if !ruleHas(css, selector, "overflow-wrap", "anywhere") {
 			t.Errorf("the stylesheet does not let %s be broken anywhere, so a name that has no place to break widens its card", selector)
 		}
+	}
+}
+
+// On the page of the investments a gain is red and a loss is green, as the market of Taiwan writes them: the page is in
+// .gains, and in it the two colours of the sign change places.
+func TestAGainIsRedOnThePageOfTheInvestments(t *testing.T) {
+	f := newFake()
+	stock := seqID(50)
+	f.instruments = append(f.instruments, usecase.Instrument{ID: stock, Code: "0050", Name: "元大台灣50", Kind: "stock"})
+	f.invested = usecase.GetInvestmentsOutput{Day: date(2026, 11, 21), Investments: []usecase.Investment{
+		{InstrumentID: stock, Quantity: dec("450"), Since: date(2025, 3, 4)},
+	}}
+	s := f.site(t)
+	wantIn(t, s.page("/app/investments"), `<div class="gains"><section class="card hero"`)
+
+	css := s.get("/app/static/app.css").Body
+	if !ruleHas(css, ".gains .pos", "color", "var(--neg)") || !ruleHas(css, ".gains .neg", "color", "var(--pos)") {
+		t.Error("in .gains a gain does not have the red and a loss the green")
 	}
 }
