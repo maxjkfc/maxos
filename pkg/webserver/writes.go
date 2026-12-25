@@ -22,7 +22,8 @@ const maxForm = 64 << 10
 
 // uploadTime is how long a form that sends files may take to arrive: a photograph over
 // the connection of a phone. Any other request has the time the server gives every one.
-const uploadTime = 3 * time.Minute
+// It is a variable so that a test need not wait as long.
+var uploadTime = 3 * time.Minute
 
 // tokenAge is how long the token of a form is good for: a page left open over a day
 // has to be loaded again.
@@ -96,8 +97,12 @@ func (s *Site) form(w http.ResponseWriter, r *http.Request) error {
 	}
 	if most, files := s.files[r.URL.Path]; files {
 		// More time than a request has, now that a page of this site is known to send it.
-		// A server that cannot give it leaves the form the time of any request.
-		_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(uploadTime))
+		// A writer that cannot give it, as one that wraps the server's and does not say
+		// so (Unwrap), leaves the form the time of any request: that is said, for a slow
+		// phone then fails where it should not.
+		if err := http.NewResponseController(w).SetReadDeadline(time.Now().Add(uploadTime)); err != nil {
+			s.logger.Warn("web: a form with files was not given more time to arrive", "path", r.URL.Path, "err", err)
+		}
 		// The fields beside the files are a few short ones.
 		r.Body = http.MaxBytesReader(w, r.Body, most+maxForm)
 		// All of it in memory: nothing of a form is written to a disk.
