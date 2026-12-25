@@ -92,6 +92,7 @@ func NewRegistrar(p Ports) webserver.Registrar {
 
 		site.Nav(webserver.NavItem{Order: 5, Key: navDashboard, Label: "儀表板", Href: dashboardHref})
 		site.Nav(webserver.NavItem{Order: 10, Key: navOverview, Label: "總覽", Href: "/app/"})
+		site.Nav(webserver.NavItem{Order: 11, Key: navAccounts, Label: "帳戶", Href: accountsHref})
 		site.Nav(webserver.NavItem{Order: 12, Key: navReview, Label: "月回顧", Href: "/app/review"})
 		site.Nav(webserver.NavItem{Order: 15, Key: navNetWorth, Label: "淨資產", Href: "/app/networth"})
 		site.Nav(webserver.NavItem{Order: 16, Key: navCashFlow, Label: "現金流", Href: "/app/cashflow"})
@@ -105,6 +106,7 @@ func NewRegistrar(p Ports) webserver.Registrar {
 		site.Nav(webserver.NavItem{Order: 70, Key: navRewards, Label: "回饋", Href: "/app/rewards"})
 
 		site.Get("/app/{$}", h.overview)
+		site.Get(accountsHref, h.accounts)
 		site.Get(dashboardHref, h.dashboard)
 		site.Get("/app/transactions", h.transactions)
 		site.Get("/app/transactions/{id}", h.transaction)
@@ -134,6 +136,7 @@ func NewRegistrar(p Ports) webserver.Registrar {
 const (
 	navDashboard    = "dashboard"
 	navOverview     = "overview"
+	navAccounts     = "accounts"
 	navTransactions = "transactions"
 	navDrafts       = "drafts"
 	navCards        = "cards"

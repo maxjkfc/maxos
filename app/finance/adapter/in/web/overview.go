@@ -203,7 +203,7 @@ type overviewAnswers struct {
 // a closing day, and the lists that name them. The number of calls is fixed but for the
 // cards, which have one call each: that is the number of cards, and not of
 // transactions.
-func (h *handlers) overview(r *http.Request) (webserver.Page, error) {
+func (h *handlers) accounts(r *http.Request) (webserver.Page, error) {
 	ctx := r.Context()
 	today := h.today()
 	month := model.MonthOf(today)
@@ -246,9 +246,9 @@ func (h *handlers) overview(r *http.Request) (webserver.Page, error) {
 		return webserver.Page{}, err
 	}
 	return webserver.Page{
-		Name:  "overview",
-		Title: "總覽",
-		Nav:   navOverview,
+		Name:  "accounts",
+		Title: "帳戶",
+		Nav:   navAccounts,
 		Data: buildOverview(names, overviewAnswers{
 			today: today, preview: preview, reconciled: reconciled, dealings: dealings.Dealings, plans: plans.Plans, drafts: drafts,
 			spent: spent, trend: trend.Months, cards: cards,
