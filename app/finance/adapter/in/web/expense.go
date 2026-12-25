@@ -54,9 +54,14 @@ const (
 
 var entryKinds = []string{entryExpense, entryIncome, entryTransfer}
 
-// maxFieldLength is the longest a field that is filled may be for the form to be shown
-// again with it: what was filled goes back in the address.
-const maxFieldLength = 300
+// maxFieldLength is the longest a field that is filled may be, in bytes, for the form to
+// be shown again with it: what was filled goes back in the address. It is more than the
+// 200 characters the form takes for a description.
+const maxFieldLength = 800
+
+// sharedFields are the fields that every kind of the form has: the links to the other
+// kinds keep them.
+var sharedFields = []string{fieldAccount, fieldCurrency, fieldAmount, fieldDate, fieldDescription, fieldKey}
 
 // refusal is a form that noted nothing for a reason the one who filled it can put right:
 // the form is shown again, filled as it was, and says which.
@@ -107,8 +112,12 @@ type expenseView struct {
 	Accounts   []choiceGroup
 	// ToAccounts are the accounts a transfer goes to.
 	ToAccounts []choiceGroup
-	Drafts     []notedDraftRow
-	MoreDrafts bool
+	// CurrencyGone, CategoryGone and AccountGone say that what the form came back with is
+	// not offered any more: nothing is chosen then, so that the browser does not choose
+	// the first that is offered in its place.
+	CurrencyGone, CategoryGone, AccountGone bool
+	Drafts                                  []notedDraftRow
+	MoreDrafts                              bool
 }
 
 type notedDraftRow struct {
@@ -152,7 +161,7 @@ func entryKind(value string) (string, bool) {
 
 func (h *handlers) expenseForm(r *http.Request) (webserver.Page, error) {
 	ctx := r.Context()
-	q, err := queryOf(r, fieldKind, fieldAccount, fieldTo, fieldCategory, fieldCurrency, fieldAmount, fieldDate, fieldDescription, "done", "refused")
+	q, err := queryOf(r, fieldKind, fieldKey, fieldAccount, fieldTo, fieldCategory, fieldCurrency, fieldAmount, fieldDate, fieldDescription, "done", "refused")
 	if err != nil {
 		return webserver.Page{}, err
 	}
@@ -168,9 +177,14 @@ func (h *handlers) expenseForm(r *http.Request) (webserver.Page, error) {
 	if err != nil {
 		return webserver.Page{}, fail(err)
 	}
-	key, err := uuid.NewV7()
+	// A form that was refused comes back with its key: had the key noted something before
+	// (the form sent, the answer lost, and then sent again changed), putting the form right
+	// notes nothing more and says so.
+	key, err := uuid.Parse(q.Get(fieldKey))
 	if err != nil {
-		return webserver.Page{}, fail(err)
+		if key, err = uuid.NewV7(); err != nil {
+			return webserver.Page{}, fail(err)
+		}
 	}
 	// The day that was filled, when the form comes back; today otherwise.
 	day := h.today().Format(time.DateOnly)
@@ -192,13 +206,26 @@ func (h *handlers) expenseForm(r *http.Request) (webserver.Page, error) {
 	default:
 		v.Categories = categoryChoices(names, model.DirectionExpense, q.Get(fieldCategory))
 	}
+	v.CurrencyGone = q.Get(fieldCurrency) != "" && !slices.ContainsFunc(v.Currencies, func(c choice) bool { return c.Value == q.Get(fieldCurrency) })
+	v.CategoryGone = kind != entryTransfer && q.Get(fieldCategory) != "" && !anyChosen(v.Categories)
+	v.AccountGone = q.Get(fieldAccount) != "" && !anyChosen(v.Accounts)
 	for _, k := range entryKinds {
-		v.Kinds = append(v.Kinds, spanLink{Label: kindLabel(k), Href: link(expenseHref, url.Values{fieldKind: {k}}), Selected: k == kind})
+		keep := url.Values{fieldKind: {k}}
+		for _, name := range sharedFields {
+			keep.Set(name, q.Get(name))
+		}
+		v.Kinds = append(v.Kinds, spanLink{Label: kindLabel(k), Href: link(expenseHref, keep), Selected: k == kind})
 	}
 	for _, t := range drafts.Drafts {
 		v.Drafts = append(v.Drafts, notedDraft(names, t))
 	}
 	return webserver.Page{Name: "expense", Title: "記帳", Nav: navExpense, Data: v}, nil
+}
+
+func anyChosen(groups []choiceGroup) bool {
+	return slices.ContainsFunc(groups, func(g choiceGroup) bool {
+		return slices.ContainsFunc(g.Choices, func(c choice) bool { return c.Selected })
+	})
 }
 
 // currencyChoices are the currencies in use, the base currency first and chosen unless
@@ -326,6 +353,11 @@ func (h *handlers) noteEntry(r *http.Request) (string, error) {
 		return next, err
 	}
 	back := url.Values{fieldKind: {kind}, "refused": {string(why)}}
+	// The key goes back too, unless it is what was refused: a key that noted before then
+	// notes nothing more when the form is put right.
+	if _, err := uuid.Parse(f.Get(fieldKey)); err == nil && why != "form" && why != "sent" {
+		back.Set(fieldKey, f.Get(fieldKey))
+	}
 	for _, name := range []string{fieldAccount, fieldTo, fieldCategory, fieldCurrency, fieldAmount, fieldDate, fieldDescription} {
 		if value := f.Get(name); len(value) <= maxFieldLength {
 			back.Set(name, value)
@@ -450,7 +482,7 @@ func (h *handlers) confirmNoted(r *http.Request) (string, error) {
 	if _, err := h.p.ConfirmNotedDrafts.ConfirmNotedDrafts(r.Context(), []uuid.UUID{id}); err != nil {
 		return "", draftRefused(err)
 	}
-	return link(expenseHref, url.Values{"done": {"confirmed"}}), nil
+	return link(expenseHref, url.Values{fieldKind: {kindOfForm(r)}, "done": {"confirmed"}}), nil
 }
 
 // discardNoted discards the draft of the path. One that is gone already was discarded.
@@ -462,7 +494,16 @@ func (h *handlers) discardNoted(r *http.Request) (string, error) {
 	if _, err := h.p.DiscardNotedDraft.DiscardNotedDraft(r.Context(), id); err != nil {
 		return "", draftRefused(err)
 	}
-	return link(expenseHref, url.Values{"done": {"discarded"}}), nil
+	return link(expenseHref, url.Values{fieldKind: {kindOfForm(r)}, "done": {"discarded"}}), nil
+}
+
+// kindOfForm is the kind of the form that the page of a draft's button showed, which the
+// page goes back to; nothing when it is none.
+func kindOfForm(r *http.Request) string {
+	if kind, ok := entryKind(r.PostForm.Get(fieldKind)); ok {
+		return kind
+	}
+	return ""
 }
 
 func draftRefused(err error) error {

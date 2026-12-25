@@ -13,19 +13,23 @@
 <input type="hidden" name="kind" value="{{.Kind}}">
 <div class="entry-amount">
 <label>金額<input type="text" name="amount" value="{{.Amount}}" inputmode="decimal" autocomplete="off" required autofocus></label>
-<label>幣別<select name="currency">
-{{range .Currencies}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>
+<label>幣別<select name="currency" required>
+{{if .CurrencyGone}}<option value="" selected>請選擇</option>
+{{end}}{{range .Currencies}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>
 {{end}}</select></label>
 </div>
 {{if eq .Kind "transfer"}}<label>轉出帳戶<select name="account" required>
-{{template "choices" .Accounts}}</select></label>
+{{if .AccountGone}}<option value="" selected>請選擇</option>
+{{end}}{{template "choices" .Accounts}}</select></label>
 <label>轉入帳戶<select name="to" required>
 <option value="">請選擇</option>
 {{template "choices" .ToAccounts}}</select></label>
 {{else}}<label>類別<select name="category" required>
-{{template "choices" .Categories}}</select></label>
+{{if .CategoryGone}}<option value="" selected>請選擇</option>
+{{end}}{{template "choices" .Categories}}</select></label>
 <label>帳戶<select name="account" required>
-{{template "choices" .Accounts}}</select></label>
+{{if .AccountGone}}<option value="" selected>請選擇</option>
+{{end}}{{template "choices" .Accounts}}</select></label>
 {{end}}<label>日期<input type="date" name="date" value="{{.Day}}" required></label>
 <label>說明<input type="text" name="description" value="{{.Description}}" maxlength="200" autocomplete="off"></label>
 <button class="button-primary" type="submit">記成草稿</button>
@@ -40,8 +44,8 @@
 {{end}}
 {{range .Lines}}<div class="noted-head"><span class="muted small">{{.Account}}</span>{{template "amount" .Amount}}</div>
 {{end}}<div class="noted-actions">
-<form method="post" action="/app/expenses/{{.ID}}/confirm"><input type="hidden" name="token" value="{{$.Token}}"><button class="button-primary" type="submit" aria-label="確認 {{.Title}}">確認</button></form>
-<form method="post" action="/app/expenses/{{.ID}}/discard"><input type="hidden" name="token" value="{{$.Token}}"><button type="submit" aria-label="丟掉 {{.Title}}">丟掉</button></form>
+<form method="post" action="/app/expenses/{{.ID}}/confirm"><input type="hidden" name="token" value="{{$.Token}}"><input type="hidden" name="kind" value="{{$.Data.Kind}}"><button class="button-primary" type="submit" aria-label="確認 {{.Title}}">確認</button></form>
+<form method="post" action="/app/expenses/{{.ID}}/discard"><input type="hidden" name="token" value="{{$.Token}}"><input type="hidden" name="kind" value="{{$.Data.Kind}}"><button type="submit" aria-label="丟掉 {{.Title}}">丟掉</button></form>
 </div>
 </li>
 {{end}}</ul>

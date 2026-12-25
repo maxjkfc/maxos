@@ -110,19 +110,19 @@ internal/webtest                  測試用的 Access 替身（自簽金鑰）
 
 **現在有的：手機記帳**（使用者決定，2026-12-25：用 Tailscale 就好）。只有 `maxos view tailnet --record`（`make record-tailnet`）有，`view`、不帶旗標的 `view tailnet` 與 `serve` 都沒有這一頁，送表單得到 405。
 
-- **範圍**：一頁 `/app/expenses/new`（導覽的第一項「記帳」），`?kind=expense|income|transfer` 切換支出、收入、轉帳（頁面上方的連結；不給是支出）。表單是金額、幣別、類別、帳戶、日期、說明，轉帳沒有類別、改成轉出與轉入兩個帳戶（任何種類的帳戶，所以繳卡費、還貸款也是它）；送出後記成**草稿**（`NoteExpense`／`NoteIncome`／`NoteTransfer`，與 AI 的 `record_expense` 等同一批 use case，來源 `web`，身分是設定的 Tailscale 帳號）；同一頁列出最近 20 筆記下來的草稿（`ListNotedDrafts`：這裡記的與 AI 記的，不含匯入的），每筆有「確認」（`ConfirmNotedDrafts`）與「丟掉」（`DiscardNotedDraft`）。送出後回到同一頁，保留剛才的種類與選的帳戶、類別、幣別，方便連續記。沒做的：換匯、買賣、多行、別人代付、轉帳的手續費、修改草稿。
-- **不做**：收入、轉帳等其他種類；多行、別人代付、分攤；修改草稿（丟掉再記）；作廢已確認的。那些交給 AI。
+- **範圍**：一頁 `/app/expenses/new`（導覽的第一項「記帳」），`?kind=expense|income|transfer` 切換支出、收入、轉帳（頁面上方的連結；不給是支出）。表單是金額、幣別、類別、帳戶、日期、說明，轉帳沒有類別、改成轉出與轉入兩個帳戶（任何種類的帳戶，所以繳卡費、還貸款也是它）；送出後記成**草稿**（`NoteExpense`／`NoteIncome`／`NoteTransfer`，與 AI 的 `record_expense` 等同一批 use case，來源 `web`，身分是設定的 Tailscale 帳號）；同一頁列出最近 20 筆記下來的草稿（`ListNotedDrafts`：這裡記的與 AI 記的，不含匯入的），每筆有「確認」（`ConfirmNotedDrafts`）與「丟掉」（`DiscardNotedDraft`）。送出後回到同一頁，保留剛才的種類與選的帳戶、類別、幣別，方便連續記；確認或丟掉草稿後也回到原本的種類。切換種類的連結保留各種類都有的欄位（帳戶、幣別、金額、日期、說明）。
+- **不做**：換匯、買賣等其他種類；多行、別人代付、分攤、轉帳的手續費；修改草稿（丟掉再記）；作廢已確認的。那些交給 AI。
 - **怎麼開**：`webserver.Registry.PagesThatWrite(userOf, guard, key)` 建出的頁面才收表單；`Site.Writes()` 為真時 registrar 才登記那一頁與 `Site.Post`。`Pages(…)` 建的頁面上 `Site.Post` 是建置錯誤。`TailnetRecordModule` 另外帶進 `InboxModule` 與 `BookkeepingModule`，連線不是唯讀（`localApp` 的 `readOnly` 為假；價格因此也會存進 `fin_price`）。
 - **每個 POST 的檢查在一個地方**（`Site.methods` → `Site.form`，在守門與身分之後、任何 action 之前）：
   1. 來自本站：`Sec-Fetch-Site` 必須恰好是 `same-origin`，沒有這個標頭就拒絕（Safari 與 iOS 上的瀏覽器 16.4 起、Chrome 76 起、Firefox 90 起才有；更舊的得到一頁說明瀏覽器太舊的 403）。不拿 `Origin` 當備案：頁面帶 `Referrer-Policy: no-referrer`，照 Fetch 標準這種頁面送出的表單 `Origin` 是 `null`，比對不出來。
   2. 表單不超過 64 KiB。
   3. 表單欄位 `token`（不看網址上的）：`時間.HMAC-SHA256(key, 時間 ‖ 0 ‖ 使用者)`，12 小時內有效。key 是程式啟動時產生的 32 個隨機位元組，所以重新啟動之後開著的頁面要重新整理。
   不通過是 403 頁面。action 回傳下一頁的路徑（必須在 `/app/` 底下），回應是 303。
-- **重複送出**：表單渲染時產生冪等鍵（隱藏欄位 `key`），同一張表單送兩次只記一筆；第二次（不論內容有沒有改）頁面說「先前已經送過，這次沒有再記」，不說已記成草稿：那筆還是草稿時建議丟掉再記，已經確認或作廢時說要改請 AI；那筆草稿已經被丟掉時是 400。金額只收數字、千分位逗號與小數點，不收正負號、指數與當小數點用的逗號，最長 40 個字。收件匣存的原文固定是「（網頁表單）」：收件匣拒絕同一個鍵配不同的原文，固定的原文讓「被拒絕 → 回上一頁改 → 再送」能成功。
-- **錯誤**：使用者改得了的（金額、日期、沒選、轉出轉入同一個帳戶、選的東西已封存、查不到匯率）不是錯誤頁：303 回到表單，網址帶 `refused=<原因>` 與填過的值，表單照樣填好並用 `role="alert"` 說要改什麼（`refusal` 與 `refusedMessages`）。填過的值因此會出現在網址裡（頁面 `no-store`、`no-referrer`，只有自己的瀏覽器紀錄看得到）；超過 300 位元組的欄位不帶回去。回來的表單有新的冪等鍵：被拒絕的那次什麼都沒記。其餘是 500。沒有 JavaScript，CSP 不變（`form-action 'self'` 本來就允許）。
+- **重複送出**：表單渲染時產生冪等鍵（隱藏欄位 `key`），同一張表單送兩次只記一筆；第二次（不論內容有沒有改）頁面說「先前已經送過，這次沒有再記」，不說已記成草稿：那筆還是草稿時建議丟掉再記，已經確認或作廢時說要改請 AI；那筆草稿已經被丟掉時表單回來說「已經送過」，帶新的鍵。金額只收數字、千分位逗號與小數點，不收正負號、指數與當小數點用的逗號，最長 40 個字。收件匣存的原文固定是「（網頁表單）」：收件匣拒絕同一個鍵配不同的原文，固定的原文讓同一個鍵改過內容再送時不被收件匣拒絕。
+- **錯誤**：使用者改得了的（金額、日期、沒選、轉出轉入同一個帳戶、選的東西已封存、查不到匯率）不是錯誤頁：303 回到表單，網址帶 `refused=<原因>` 與填過的值，表單照樣填好並用 `role="alert"` 說要改什麼（`refusal` 與 `refusedMessages`）。填過的值因此會出現在網址裡（頁面 `no-store`、`no-referrer`，只有自己的瀏覽器紀錄看得到）；超過 800 位元組的欄位不帶回去（表單的說明最多 200 個字，帶得回去）。回來的表單帶著**同一個冪等鍵**（原因是表單不完整或已經送過時除外）：那個鍵要是先前已經記過一筆（送出、沒看到結果、改了再送），改對之後不會記第二筆，頁面說先前已經送過。帶回來的帳戶、類別或幣別已經不能選時，那一欄是「請選擇」，不讓瀏覽器自己選第一個。其餘是 500。沒有 JavaScript，CSP 不變（`form-action 'self'` 本來就允許）。
 - **已知限制**：守門的限制與 `view tailnet` 相同（第 3 節），但後果從「讀得到」變成「寫得進草稿、能確認與丟掉草稿」：這台機器上能連到這個埠的程式都做得到；同一個 Tailscale 帳號的所有裝置都能記。表單沒有記住上次的值以外的預設（沒有 cookie）。
 
-**之後要加別的動作**（例如作廢、記收入）：在 registrar 的 `site.Writes()` 區塊裡多一個 `site.Post`，action 呼叫既有的 use case（經 `Ports` 注入，身分用 `webserver.UserFrom`，要冪等的帶表單渲染時產生的鍵），表單帶 `{{$.Token}}`；來源與 token 的檢查不用再寫。`cmd/` 的測試走一遍真的動作。要在 `serve`（Cloudflare Access）開放時，把它的頁面改用 `PagesThatWrite` 並帶進需要的 use case。
+**之後要加別的動作**（例如作廢、換匯）：在 registrar 的 `site.Writes()` 區塊裡多一個 `site.Post`，action 呼叫既有的 use case（經 `Ports` 注入，身分用 `webserver.UserFrom`，要冪等的帶表單渲染時產生的鍵），表單帶 `{{$.Token}}`；來源與 token 的檢查不用再寫。`cmd/` 的測試走一遍真的動作。要在 `serve`（Cloudflare Access）開放時，把它的頁面改用 `PagesThatWrite` 並帶進需要的 use case。
 
 ## 6. 刻意不顯示的
 

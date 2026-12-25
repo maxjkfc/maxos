@@ -205,8 +205,29 @@ func TestThePageThatNotesAnExpense(t *testing.T) {
 	again := s.page(back.Header.Get("Location"))
 	wantIn(t, again, `role="alert"`, "金額要是大於 0 的數字", `name="amount" value="85,5"`, `name="date" value="2026-11-02"`,
 		`value="&#34;&gt;&lt;b&gt;便當"`, `<option value="信用卡" selected`, `<option value="飲食" selected`)
-	if long := s.send("/app/expenses", anExpense(fieldAmount, "x", fieldDescription, strings.Repeat("字", 200))); strings.Contains(long.Header.Get("Location"), "description=") {
-		t.Errorf("a description of 600 bytes went back in the address: %q", long.Header.Get("Location"))
+	// All that the form takes for a description comes back; what is longer than a form
+	// sends does not.
+	whole := strings.Repeat("字", 200)
+	if long := s.send("/app/expenses", anExpense(fieldAmount, "x", fieldDescription, whole)); !strings.Contains(s.page(long.Header.Get("Location")), `value="`+whole+`"`) {
+		t.Error("a description of 200 characters did not come back with the form")
+	}
+	if long := s.send("/app/expenses", anExpense(fieldAmount, "x", fieldDescription, strings.Repeat("字", 300))); strings.Contains(long.Header.Get("Location"), "description=") {
+		t.Errorf("a description of 900 bytes went back in the address: %q", long.Header.Get("Location"))
+	}
+	// The form comes back with its key, so that a key which noted before notes nothing
+	// more once the form is put right; a key that is none is not kept.
+	wantIn(t, again, `name="key" value="`+seqID(77).String()+`"`)
+	if res := s.send("/app/expenses", anExpense(fieldKey, "x")); strings.Contains(res.Header.Get("Location"), "key=") {
+		t.Errorf("a key that is none went back: %q", res.Header.Get("Location"))
+	}
+	// What the form came back with and is not offered any more is not replaced by the
+	// first that is: nothing is chosen.
+	gone := s.page(expenseHref + "?refused=gone&account=" + url.QueryEscape("舊存摺") + "&category=" + url.QueryEscape("沒有的") + "&currency=XXX")
+	if n := strings.Count(gone, `<option value="" selected>請選擇</option>`); n != 3 {
+		t.Errorf("%d of the three fields that are not offered any more have nothing chosen", n)
+	}
+	if strings.Contains(s.page(expenseHref), `<option value="" selected>`) {
+		t.Error("a form that is new has a field with nothing chosen")
 	}
 	for why := range refusedMessages {
 		said := s.page(expenseHref + "?refused=" + string(why))
@@ -224,6 +245,13 @@ func TestThePageThatNotesAnExpense(t *testing.T) {
 	if strings.Contains(transferPage, `name="category"`) {
 		t.Error("the form of a transfer asks for a category")
 	}
+	// A transfer goes to no account until one is chosen, and the links to the other kinds
+	// keep what every kind has.
+	if !strings.Contains(transferPage, `<option value="">請選擇</option>`) || strings.Count(transferPage, " selected>") != 1 {
+		t.Errorf("a new transfer has an account chosen to go to:\n%s", transferPage)
+	}
+	wantIn(t, s.page(expenseHref+"?kind=transfer&amount=500&to="+url.QueryEscape("信用卡")+"&refused=same"),
+		`href="/app/expenses/new?amount=500&amp;kind=income"`, `<option value="信用卡" selected`, `name="amount" value="500"`)
 	if res := s.get(expenseHref + "?kind=trade"); res.Code != http.StatusBadRequest {
 		t.Errorf("the form of a kind that is none: %d, want 400", res.Code)
 	}
@@ -271,6 +299,7 @@ func TestThePageThatNotesAnExpense(t *testing.T) {
 		{usecase.ErrWorthTooLittle, "太小"},
 		{model.ErrWordsDiffer, "已經送過"},
 		{model.ErrDiscarded, "已經送過"},
+		{model.ErrKindDiffers, "已經送過"},
 		{model.ErrArchived, "封存"},
 		{model.ErrTextHasNUL, "字元"},
 		{model.ErrSameAccount, "兩個不同的帳戶"},
@@ -292,6 +321,13 @@ func TestThePageThatNotesAnExpense(t *testing.T) {
 		path := "/app/expenses/" + seqID(5).String() + "/" + action
 		if res := s.send(path, url.Values{}); res.Code != http.StatusSeeOther || !strings.HasPrefix(res.Header.Get("Location"), expenseHref+"?done=") {
 			t.Errorf("%s: %d to %q", action, res.Code, res.Header.Get("Location"))
+		}
+		// The page goes back to the form of the kind it was of.
+		if res := s.send(path, url.Values{fieldKind: {"transfer"}}); !strings.Contains(res.Header.Get("Location"), "kind=transfer") {
+			t.Errorf("%s from the form of a transfer goes to %q", action, res.Header.Get("Location"))
+		}
+		if res := s.send(path, url.Values{fieldKind: {"x"}}); strings.Contains(res.Header.Get("Location"), "kind=") {
+			t.Errorf("%s with a kind that is none goes to %q", action, res.Header.Get("Location"))
 		}
 		for _, tt := range []struct {
 			err  error

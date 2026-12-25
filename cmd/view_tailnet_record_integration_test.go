@@ -146,8 +146,23 @@ func TestAnExpenseIsNotedFromThePhoneAndConfirmedThere(t *testing.T) {
 	if status != "draft" || source != "web" || actor != ownerLogin || description != "便當 <b>" || quantity != "-1250.5" {
 		t.Errorf("the draft is %s from %s by %s, %q, %s", status, source, actor, description, quantity)
 	}
+	// Sent again with an amount that does not read, the form comes back with its key, and
+	// put right it still notes nothing more.
+	filled.Set("amount", "85,5")
+	refused := served(pages, sentForm("/app/expenses", filled))
+	back, err := url.Parse(refused.Header().Get("Location"))
+	if err != nil || back.Query().Get("refused") != "amount" || back.Query().Get("key") != key[1] {
+		t.Fatalf("the form sent again with an amount that does not read goes to %q, want it refused with its key", refused.Header().Get("Location"))
+	}
+	if again := formKey.FindStringSubmatch(served(pages, servedRequest("GET", back.String())).Body.String()); again == nil || again[1] != key[1] {
+		t.Errorf("the form that comes back has the key %v, want that of the form that was sent", again)
+	}
+	filled.Set("amount", "85.5")
+	if rec := served(pages, sentForm("/app/expenses", filled)); !strings.Contains(rec.Header().Get("Location"), "done=already") {
+		t.Errorf("the form put right goes to %q, want it to say that nothing more was noted", rec.Header().Get("Location"))
+	}
 	if n := b.count(`SELECT count(*) FROM fin_transaction`); n != 1 {
-		t.Fatalf("%d transactions after the form was sent twice, want one", n)
+		t.Fatalf("%d transactions after the form was sent four times, want one", n)
 	}
 
 	// The page lists it, with what was chosen kept, and confirms it.
