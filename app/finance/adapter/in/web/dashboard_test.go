@@ -116,7 +116,13 @@ func TestTheDashboardOfAMonth(t *testing.T) {
 	)
 	// What came in has a chart beside that of what was spent, of the same steps.
 	wantIn(t, text, "每日的收入")
-	wantIn(t, between(page, `id="income-steps-title"`, "</section>"), `id="income-steps-title"`, "2026-11 的收入", "1,000.00 TWD")
+	wantIn(t, between(page, `id="income-steps-title"`, "</section>"), "2026-11 的收入", "20: 0.00 TWD; 21: 1,000.00 TWD")
+	wantIn(t, between(page, `id="steps-title"`, "</section>"), "2026-11 的支出", "20: 1,000.00 TWD; 21: 500.00 TWD")
+	for _, id := range []string{"steps-title", "income-steps-title", "dashboard-expense-title", "dashboard-income-title"} {
+		if n := strings.Count(page, `id="`+id+`"`); n != 1 {
+			t.Errorf("id %s is on the page %d times, want once", id, n)
+		}
+	}
 	wantIn(t, page,
 		`href="/app/transactions?category=`+food.String()+`&amp;from=2026-11-01&amp;status=confirmed&amp;to=2026-11-21&amp;view=range">飲食`,
 		`href="/app/transactions?month=2026-11">查看全部交易`, `href="/app/dashboard?on=2026-11-21&amp;view=day"`,

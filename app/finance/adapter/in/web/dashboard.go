@@ -107,8 +107,8 @@ func (h *handlers) dashboard(r *http.Request) (webserver.Page, error) {
 			v.Steps[i].Current = true
 		}
 	}
-	v.Chart, v.ChartNarrow = stepCharts(names, p, report, v.Steps, "steps", "支出", func(s usecase.PeriodStep) decimal.Decimal { return s.Expense })
-	v.IncomeChart, v.IncomeChartNarrow = stepCharts(names, p, report, v.Steps, "income-steps", "收入", func(s usecase.PeriodStep) decimal.Decimal { return s.Income })
+	v.Chart, v.ChartNarrow = stepCharts(names, p, report, v.Steps, "dashboard-expense", "支出", func(s usecase.PeriodStep) decimal.Decimal { return s.Expense })
+	v.IncomeChart, v.IncomeChartNarrow = stepCharts(names, p, report, v.Steps, "dashboard-income", "收入", func(s usecase.PeriodStep) decimal.Decimal { return s.Income })
 	for _, t := range listed.Transactions {
 		v.Rows = append(v.Rows, buildRow(names, t, h.location()))
 	}
@@ -163,7 +163,8 @@ func buildDashboard(r *refs, p, counted period, in usecase.PeriodReport) dashboa
 }
 
 // stepCharts draws one amount of each step, what was spent or what came in, for a wide screen
-// and for a phone. id names the chart on the page and what says what the amount is. There is
+// and for a phone. id names the chart on the page, apart from the heading of its card, whose id
+// ends in -title as those of the chart do, and what says what the amount is. There is
 // no chart of a period of one step, nor of one in which there was none of it.
 func stepCharts(r *refs, p period, in usecase.PeriodReport, steps []dashboardStep, id, what string, of func(usecase.PeriodStep) decimal.Decimal) (wide, narrow template.HTML) {
 	if len(in.Steps) < 2 {
