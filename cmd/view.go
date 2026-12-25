@@ -52,8 +52,8 @@ func ViewApp(cfg config.Config, port uint16, out io.Writer, more ...fx.Option) *
 	}, out, more...)
 }
 
-// localApp is the pages of the database of cfg, served on port of this machine by the
-// handler that handler provides. With readOnly the connection cannot write, which is
+// localApp is the pages of the database of cfg, served on port of host (this machine, but
+// for `view tailnet --container`) by the handler that handler provides. With readOnly the connection cannot write, which is
 // how every app but that of `view tailnet --record` runs. Once it listens it says on out
 // what banner makes of the address.
 func localApp(cfg config.Config, host string, port uint16, readOnly bool, handler fx.Option, banner func(addr string) string, out io.Writer, more ...fx.Option) *fx.App {

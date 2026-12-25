@@ -59,6 +59,12 @@ services:
     command: ["view", "tailnet", "--record", "--container"]
     ports:
       - "127.0.0.1:8091:8091"
+    # Whether it listens: a page would answer 403 to what does not say who it is.
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 8091"]
+      interval: 5s
+      timeout: 3s
+      retries: 6
     networks: [record]
     depends_on:
       postgres:

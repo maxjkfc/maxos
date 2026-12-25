@@ -12,13 +12,13 @@ SHELL := /bin/bash
 .SHELLFLAGS := -euo pipefail -c
 LOAD_ENV := set -a; [ -f .env ] && . ./.env; set +a; export PGPASSWORD="$$POSTGRES_PASSWORD";
 
-.PHONY: up down migrate view view-tailnet record-tailnet record-up record-down sqlc sqlc-check test-db trial-db backup backup-check restore check tunnel-up
+.PHONY: up down migrate view view-tailnet record-tailnet record-up record-down record-migrate sqlc sqlc-check test-db trial-db backup backup-check restore check tunnel-up
 
 up:
 	docker compose up -d --wait postgres
 
 down:
-	docker compose --profile tunnel down
+	docker compose --profile tunnel --profile record down
 
 migrate:
 	$(LOAD_ENV) MAXOS_DATABASE_URL="$(DEV_DB_URL)" go run . migrate
@@ -38,14 +38,22 @@ view-tailnet: up
 record-tailnet: up
 	$(LOAD_ENV) MAXOS_DATABASE_URL="postgres://maxos@127.0.0.1:55432/$${MAXOS_DB_NAME:?set MAXOS_DB_NAME in .env}?sslmode=disable" go run . view tailnet --record
 
-# record-tailnet in a container that starts again by itself: after a crash, and when the
-# machine starts. Run it again after an update to build and start the new version. It
-# does not migrate: run `make migrate` first when the update has a migration.
+# record-tailnet in a container that starts again by itself: after a crash, and when
+# Docker starts. Run it again after an update to build and start the new version. It
+# does not migrate: run `make record-migrate` first when the update has a migration.
+# It waits until the pages listen, and fails when they do not: `docker compose logs
+# record` says why.
 record-up: up
-	docker compose --profile record up -d --build record
+	@$(LOAD_ENV) : "$${MAXOS_TAILSCALE_HOST:?set MAXOS_TAILSCALE_HOST in .env}" "$${MAXOS_TAILSCALE_LOGIN:?set MAXOS_TAILSCALE_LOGIN in .env}"
+	docker compose --profile record up -d --build --wait record
 
 record-down:
 	docker compose --profile record rm -sf record
+
+# Migrates the database that the record service uses, which MAXOS_DB_NAME names: `make
+# migrate` is of the database maxos whatever that says.
+record-migrate: up
+	docker compose --profile record run --rm --build record migrate
 
 sqlc:
 	docker run --rm -v "$(CURDIR):/src" -w /src $(SQLC_IMAGE) generate

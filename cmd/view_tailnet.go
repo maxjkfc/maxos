@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -50,6 +51,11 @@ func newViewTailnetCmd() *cobra.Command {
 			if port == 0 {
 				return errors.New("--port must be a port from 1 to 65535")
 			}
+			// A mistake, not an attack, is what this stops: with the option on a machine
+			// the pages would listen on every interface of it, for anyone near.
+			if container && !inContainer() {
+				return errors.New("--container is for a container: on a machine, run without it, and the pages listen on 127.0.0.1 only")
+			}
 			owner.Container = container
 			if record {
 				return runUntilStopped(TailnetRecordApp(cfg, owner, port, cmd.OutOrStdout()))
@@ -65,7 +71,8 @@ func newViewTailnetCmd() *cobra.Command {
 }
 
 // TailnetViewApp is the app that view tailnet runs: the app of view, on this machine
-// only as well, for what `tailscale serve` passes on for owner.
+// only as well (in a container: on every address of the container, see onlyTheOwner),
+// for what `tailscale serve` passes on for owner.
 func TailnetViewApp(cfg config.Config, owner config.Tailnet, port uint16, out io.Writer, more ...fx.Option) *fx.App {
 	return localApp(cfg, tailnetHost(owner), port, true, TailnetViewModule(owner), func(addr string) string {
 		return fmt.Sprintf("\n  listening on %s, for `tailscale serve` to forward to\n\n  Ctrl-C to stop\n\n", addr)
@@ -152,14 +159,26 @@ func tailnetHost(owner config.Tailnet) string {
 }
 
 // fromOwnNetwork reports whether a request comes from the container itself or from a
-// private address, as what the machine passes on through a published port does.
+// private IPv4 address, as what the machine passes on through a published port does. No
+// IPv6 address but loopback is taken: the addresses of a tailnet are private ones.
 func fromOwnNetwork(remoteAddr string) bool {
 	host, _, err := net.SplitHostPort(remoteAddr)
 	if err != nil {
 		return false
 	}
 	ip := net.ParseIP(host)
-	return ip.IsLoopback() || ip.IsPrivate()
+	return ip.IsLoopback() || ip.To4() != nil && ip.IsPrivate()
+}
+
+// inContainer reports whether the program runs in a container, by the file that Docker
+// or Podman leaves in one.
+func inContainer() bool {
+	for _, mark := range []string{"/.dockerenv", "/run/.containerenv"} {
+		if _, err := os.Stat(mark); err == nil {
+			return true
+		}
+	}
+	return false
 }
 
 // namesHost reports whether the Host of a request is name, with or without a port. A

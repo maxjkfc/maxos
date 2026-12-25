@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"go.uber.org/fx"
 
+	financerate "github.com/maxjkfc/maxos/app/finance/usecase/port/out/rate"
 	"github.com/maxjkfc/maxos/cmd"
 	"github.com/maxjkfc/maxos/internal/testpg"
 	"github.com/maxjkfc/maxos/pkg/config"
@@ -128,7 +129,14 @@ func TestViewTailnetInAContainerTakesItsOwnNetwork(t *testing.T) {
 		{"from the gateway of its network", "172.18.0.1:5000", nil, http.StatusOK},
 		{"from the gateway of Docker Desktop", "192.168.65.1:5000", nil, http.StatusOK},
 		{"from itself", "127.0.0.1:5000", nil, http.StatusOK},
+		{"from a private address written as one of IPv6", "[::ffff:172.18.0.1]:5000", nil, http.StatusOK},
 		{"from the tailnet, past tailscale serve", "100.64.0.2:5000", nil, http.StatusForbidden},
+		{"from the tailnet over IPv6, which is a private address", "[fd7a:115c:a1e0::1]:5000", nil, http.StatusForbidden},
+		{"from a private address of IPv6", "[fd00::1]:5000", nil, http.StatusForbidden},
+		{"from a link-local address", "169.254.1.1:5000", nil, http.StatusForbidden},
+		{"from what is no address", "gateway:5000", nil, http.StatusForbidden},
+		{"through a funnel", "172.18.0.1:5000", func(r *http.Request) { r.Header.Set(funnelHeader, "?1") }, http.StatusForbidden},
+		{"through a tunnel", "172.18.0.1:5000", func(r *http.Request) { r.Header.Set("Cf-Connecting-Ip", "203.0.113.7") }, http.StatusForbidden},
 		{"from elsewhere", "203.0.113.7:5000", nil, http.StatusForbidden},
 		{"with no address", "", nil, http.StatusForbidden},
 		{"of another account", "172.18.0.1:5000", func(r *http.Request) { r.Header.Set(loginHeader, otherLogin) }, http.StatusForbidden},
@@ -144,6 +152,18 @@ func TestViewTailnetInAContainerTakesItsOwnNetwork(t *testing.T) {
 		contained.ServeHTTP(rec, r)
 		if rec.Code != tt.want {
 			t.Errorf("in a container, %s: %d, want %d", tt.name, rec.Code, tt.want)
+		}
+	}
+	// The pages that write are behind the same guard.
+	b := newBooks(t)
+	writing, _ := pagesHandler(t, b.pool, fx.Options(cmd.TailnetRecordModule(inContainer), fx.Provide(func() financerate.Source { return b.rates })))
+	for from, want := range map[string]int{"172.18.0.1:5000": http.StatusOK, "203.0.113.7:5000": http.StatusForbidden, "[fd7a:115c:a1e0::1]:5000": http.StatusForbidden} {
+		r := servedRequest("GET", "/app/expenses/new")
+		r.RemoteAddr = from
+		rec := httptest.NewRecorder()
+		writing.ServeHTTP(rec, r)
+		if rec.Code != want {
+			t.Errorf("the page that writes, in a container, from %s: %d, want %d", from, rec.Code, want)
 		}
 	}
 	// Not in a container, the network of one is not this machine.
