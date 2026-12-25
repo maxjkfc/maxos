@@ -33,7 +33,10 @@ func TestTheOverviewOfNothingSaysThatNothingNeedsALook(t *testing.T) {
 	page := newFake().site(t).page("/app/")
 	wantIn(t, page, "到今天（2026-11-21）為止", "最近沒有要特別注意的事。", `<a href="/app/accounts">所有帳戶的餘額</a>`)
 	// The three figures are there all the same.
-	wantIn(t, page, `<h2 class="card-title">淨資產</h2>`, `<h2 class="card-title">本月收入 2026-11</h2>`, `<h2 class="card-title">本月支出 2026-11</h2>`)
+	wantIn(t, page, `<h2 class="card-title">淨資產</h2>`, `<h2 class="card-title">本月收入 <span class="muted">2026-11</span></h2>`, `<h2 class="card-title">本月支出 <span class="muted">2026-11</span></h2>`)
+	if strings.Contains(page, "查不到價格") {
+		t.Error("the net worth of nothing says that something has no price")
+	}
 	if said := noticesOf(t, page); len(said) != 0 {
 		t.Errorf("notices of nothing: %q", said)
 	}
@@ -56,7 +59,7 @@ func TestTheOverviewIsTheNoticesOfToday(t *testing.T) {
 	}
 	f.report = usecase.PeriodReport{
 		Days: usecase.DayRange{From: date(2026, 11, 1), To: date(2026, 11, 30)}, Before: usecase.DayRange{From: date(2026, 10, 1), To: date(2026, 10, 21)},
-		Begun: true, Partial: true, PeriodAmounts: amounts("0", "0", "1500", "-1500"), Previous: amounts("0", "0", "1000", "-1000"), Since: amounts("0", "0", "500", "-500"),
+		Begun: true, Partial: true, PeriodAmounts: amounts("200", "30", "1500", "-1270"), Previous: amounts("0", "0", "1000", "-1000"), Since: amounts("200", "30", "500", "-270"),
 		Categories: []usecase.PeriodCategory{
 			{CategoryID: rent, Amount: dec("100"), Previous: dec("300"), Since: dec("-200")}, // went the other way
 			{CategoryID: food, Amount: dec("1400"), Previous: dec("700"), Since: dec("700")},
@@ -84,9 +87,13 @@ func TestTheOverviewIsTheNoticesOfToday(t *testing.T) {
 	}}
 	page := f.site(t).page("/app/")
 	// Above them, the net worth of today and what was earned and spent this month.
-	if got, want := strings.Join(totalsOf(t, page), " | "), "淨資產 50,000.00 TWD | 本月收入 2026-11 0.00 TWD | 本月支出 2026-11 1,500.00 TWD"; got != want {
+	if got, want := strings.Join(totalsOf(t, page), " | "), "淨資產 50,000.00 TWD | 本月收入 2026-11 200.00 TWD | 本月支出 2026-11 1,500.00 TWD"; got != want {
 		t.Errorf("totals:\n got %s\nwant %s", got, want)
 	}
+	// What has no price is not in the net worth, and the figure says so.
+	f.worth.Months[1].Missing = []string{"LINK", "TRX"}
+	wantIn(t, f.site(t).page("/app/"), "以最近的價格換算。不含 LINK、TRX：查不到價格。")
+	f.worth.Months[1].Missing = nil
 	want := []string{
 		"信用卡 查看帳單 有信用卡快到繳款日了。 金額是結帳時欠的，已經繳了的也還列著。 信用卡 −8,000.00 TWD 1 天後（2026-11-22）",
 		"草稿 查看草稿 有 1,200 筆草稿等著確認，確認之後才算進餘額與支出。",
