@@ -28,12 +28,12 @@
 
 還原永遠寫進新的資料庫，不覆蓋既有的：
 
-1. 停掉服務：`docker compose stop maxos`。
+1. 停掉服務：`docker compose stop maxos`，有在跑手機記帳的容器時也 `make record-down`（它連著同一個資料庫，而且會寫入）。
 2. `make restore FILE=<檔案> DB=maxos_restored`，中斷或失敗時不會留下這個資料庫。
 3. 核對筆數：`docker compose exec postgres psql -U maxos -d maxos_restored -c 'SELECT status, count(*) FROM fin_transaction GROUP BY status'`，和備份時印出來的一樣。
 4. 換名字，壞掉的那份留著：
    `docker compose exec postgres psql -U maxos -d postgres -v ON_ERROR_STOP=1 -c 'ALTER DATABASE maxos RENAME TO maxos_broken' -c 'ALTER DATABASE maxos_restored RENAME TO maxos'`
-5. 確認 `.env` 的 `MAXOS_DB_NAME` 是 `maxos`（範例檔寫的是試用的 `maxos_trial`），再 `docker compose up -d`，確認沒問題後再決定要不要刪 `maxos_broken`。
+5. 確認 `.env` 的 `MAXOS_DB_NAME` 是 `maxos`（範例檔寫的是試用的 `maxos_trial`），再 `docker compose up -d`（原本有手機記帳的容器就再 `make record-up`），確認沒問題後再決定要不要刪 `maxos_broken`。
 
 不能只把 `MAXOS_DB_NAME` 改成 `maxos_restored`：`make backup` 與 `make migrate` 固定用 `maxos`，之後的備份會一直備份舊的帳本，而且顯示成功。
 

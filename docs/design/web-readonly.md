@@ -77,6 +77,17 @@ internal/webtest                  測試用的 Access 替身（自簽金鑰）
 - **可及性與版面**：真的 `<table>`、`<th scope>`、`<caption>`，數字靠右並用等寬數字，負數以負號（U+2212）標示，顏色只是第二個線索；超支同時有文字與顏色；亮色與暗色跟著系統（`prefers-color-scheme`），桌面寬度圖與表並排。手機寬度（40rem 以下）每一列排成一張小卡片，每格前面寫欄名（`data-label`；欄標題留給讀屏軟體，標記上的 `role` 讓它仍是一張表）；欄位多的表在手機與桌面之間保持寬度，在框內橫向捲動。交易頁的列表是例外，它有自己的排法，也是之後各頁要統一成的樣子（第 8 節）。
 - **金額**依標的的小數位數、千分位；**日期**是帳本裡的日曆日（不轉時區），**時刻**（建立、確認、作廢、發生時間）以 `MAXOS_TIMEZONE` 顯示。
 
+**在容器裡跑**（`view tailnet --container`，`compose.yaml` 的 `record` 服務，`make record-up`；使用者決定，2026-12-25：要它一直開著，用 Docker 而不是 launchd）。
+
+- 容器裡收到的請求不是從 loopback 來的，而是從容器網路的閘道（主機經發布的埠轉進來），所以 `--container` 時改聽 `0.0.0.0`，守門的「只收 loopback」換成「loopback 或私有位址」（`fromOwnNetwork`）；主機名稱與登入帳號的檢查不變。
+- **擋住別人的地方因此從程式移到設定**：埠只發布到主機的 `127.0.0.1:8091`，`record` 與資料庫在自己的網路 `record` 上，`maxos`（serve）與 `cloudflared` 不在上面。把埠發布到所有介面、或把別的容器放上那個網路，區域網路或那個容器就能自己寫身分標頭。`compose.yaml` 的註解寫了這兩件事。
+- 不在容器裡時行為不變（只聽 `127.0.0.1`、只收 loopback）；`view`（沒有身分檢查的那個）沒有這個選項。
+- 容器不跑 migration：有 migration 的更新要先 `make record-migrate`（用服務自己的資料庫，也就是 `MAXOS_DB_NAME`；`make migrate` 固定是 `maxos`）。
+- **只收私有的 IPv4 位址**：IPv6 的私有位址（`fc00::/7`）包含 Tailscale 自己的 IPv6 範圍，不收。`--container` 不在容器裡時拒絕啟動（看 `/.dockerenv`、`/run/.containerenv`；防的是誤用，不是攻擊）。
+- **其他信任的東西**：連得到主機 loopback 的容器（`host.docker.internal`）和主機上的程式一樣被信任。Linux 上要 Docker Engine 28 以上：之前同一個網段的機器連得到發布到 `127.0.0.1` 的埠。
+- `make record-up` 會先檢查 `.env` 的兩個 Tailscale 設定，並等到健康檢查通過（只檢查埠有在聽：頁面對沒有身分的請求回 403）。`make down` 也會停掉它；還原備份前要先 `make record-down`（`m6-review.md`）。
+- 測試：`TestViewTailnetInAContainerTakesItsOwnNetwork`（閘道位址通過、tailnet 位址與公開位址被拒、帳號與主機名稱照查、不在容器時私有位址被拒）。
+
 ## 4. 各頁怎麼排、怎麼算
 
 網頁只排版，數字是 use case 的（架構慣例第 11 節）。有取捨的地方：

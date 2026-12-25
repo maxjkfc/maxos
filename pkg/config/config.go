@@ -90,6 +90,10 @@ type Tailnet struct {
 	Host string
 	// Login is the login name of the owner's Tailscale account, as Tailscale writes it.
 	Login string
+	// Container says that the pages run in a container whose port the machine that runs
+	// `tailscale serve` publishes to itself only. It is no setting of the environment: the
+	// command says it.
+	Container bool
 }
 
 // LoadTailnet reads the settings of `view tailnet`, apart from Load: no other command
