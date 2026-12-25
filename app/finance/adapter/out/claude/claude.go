@@ -26,10 +26,13 @@ const (
 	// version is the version of the API that the requests are written for.
 	// https://platform.claude.com/docs/en/api/versioning
 	version = "2026-10-21"
-	// maxTokens is the most a model may answer with: a page of words, not a report.
-	maxTokens = 2000
+	// maxTokens is the most a model may write for one answer. The models think before
+	// they answer, and what they think counts toward it, so it is far above the page of
+	// words that is asked for: the examples of the API leave this much room.
+	// https://platform.claude.com/docs/en/build-with-claude/thinking
+	maxTokens = 16000
 	// askTimeout is how long one answer may take. The use case gives up before it.
-	askTimeout = 4 * time.Minute
+	askTimeout = 6 * time.Minute
 	maxBody    = 1 << 20
 )
 
@@ -48,7 +51,11 @@ func New(baseURL, key, model string) *Client {
 	if model == "" {
 		model = DefaultModel
 	}
-	return &Client{baseURL: baseURL, key: key, model: model, client: &http.Client{Timeout: askTimeout}}
+	return &Client{baseURL: baseURL, key: key, model: model, client: &http.Client{
+		Timeout: askTimeout,
+		// The API sends nowhere else, and what would be sent on are the key and the figures.
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}}
 }
 
 // request is the body of POST /v1/messages. https://platform.claude.com/docs/en/api/messages
@@ -71,15 +78,27 @@ type response struct {
 		Type string `json:"type"`
 		Text string `json:"text"`
 	} `json:"content"`
-	Usage struct {
+	// StopReason is why the model stopped writing.
+	// https://platform.claude.com/docs/en/api/handling-stop-reasons
+	StopReason string `json:"stop_reason"`
+	Usage      struct {
 		InputTokens  int `json:"input_tokens"`
 		OutputTokens int `json:"output_tokens"`
 	} `json:"usage"`
 	Error *struct {
 		Type    string `json:"type"`
 		Message string `json:"message"`
+		Details struct {
+			Code string `json:"error_code"`
+		} `json:"details"`
 	} `json:"error"`
 }
+
+// The reasons to stop that are told apart; any other is an answer that is whole.
+const (
+	stoppedAtMost  = "max_tokens"
+	stoppedRefused = "refusal"
+)
 
 // Ask sends the question as one message and returns the text of the answer. The key is
 // in no error it returns.
@@ -109,10 +128,16 @@ func (c *Client) Ask(ctx context.Context, q advisor.Question) (advisor.Answer, e
 		return advisor.Answer{}, fmt.Errorf("read the answer of the model: %w", err)
 	}
 	var out response
-	// An answer that is no JSON, as a proxy on the way may give, is told by its status below.
-	_ = json.Unmarshal(raw, &out)
+	unread := json.Unmarshal(raw, &out)
 	if res.StatusCode != http.StatusOK {
+		// A refusal that is no JSON, as a proxy on the way may give, is told by its status.
 		return advisor.Answer{}, refused(res.StatusCode, out)
+	}
+	if unread != nil {
+		return advisor.Answer{}, fmt.Errorf("read the answer of the model: %w", unread)
+	}
+	if out.StopReason == stoppedRefused {
+		return advisor.Answer{}, advisor.ErrRefused
 	}
 
 	var text strings.Builder
@@ -122,24 +147,31 @@ func (c *Client) Ask(ctx context.Context, q advisor.Question) (advisor.Answer, e
 		}
 	}
 	return advisor.Answer{
-		Text: strings.TrimSpace(text.String()), Model: out.Model,
+		Text: strings.TrimSpace(text.String()), Truncated: out.StopReason == stoppedAtMost, Model: out.Model,
 		InputTokens: out.Usage.InputTokens, OutputTokens: out.Usage.OutputTokens,
 	}, nil
 }
 
+// spendLimitReached is the code of a 429 that is no rate limit: the account has spent what
+// it may this month, and is refused until the next. https://platform.claude.com/docs/en/api/errors#error-codes
+const spendLimitReached = "enforced_spend_limit_reached"
+
 // refused is the error of an answer that is not 200, as one of those the use cases know
 // where it is one. https://platform.claude.com/docs/en/api/errors
 func refused(status int, out response) error {
-	kind, said := "", ""
+	kind, said, code := "", "", ""
 	if out.Error != nil {
-		kind, said = out.Error.Type, out.Error.Message
+		kind, said, code = out.Error.Type, out.Error.Message, out.Error.Details.Code
 	}
-	err := fmt.Errorf("the API answered %d %s: %s", status, kind, said)
+	err := fmt.Errorf("the API answered %d %s %s: %s", status, kind, code, said)
+	words := strings.ToLower(said)
 	switch {
 	case status == http.StatusUnauthorized || status == http.StatusForbidden:
 		return errors.Join(advisor.ErrKey, err)
-	// What an account without credit is answered with is a 400 that says so in words.
-	case strings.Contains(strings.ToLower(said), "credit balance"):
+	// No credit, a problem with the billing, or as much spent as the account or its
+	// workspace may. The first and the last are 400s that say so only in words.
+	case status == http.StatusPaymentRequired, code == spendLimitReached,
+		strings.Contains(words, "credit balance"), strings.Contains(words, "usage limits"):
 		return errors.Join(advisor.ErrCredit, err)
 	case status == http.StatusTooManyRequests || status >= http.StatusInternalServerError:
 		return errors.Join(advisor.ErrBusy, err)

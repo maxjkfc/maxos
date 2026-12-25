@@ -11,11 +11,19 @@ import (
 	"github.com/maxjkfc/maxos/app/finance/adapter/out/persistence/postgres"
 	"github.com/maxjkfc/maxos/app/finance/domain/model"
 	"github.com/maxjkfc/maxos/internal/testpg"
+	pkgpostgres "github.com/maxjkfc/maxos/pkg/postgres"
 )
 
 func TestAnAnalysisIsAnsweredOrFailedOnce(t *testing.T) {
 	ctx := context.Background()
-	analyses := postgres.NewAnalysisRepo(testpg.New(t))
+	pool := testpg.New(t)
+	analyses := postgres.NewAnalysisRepo(pool)
+	// The lock is taken in a transaction, and is let go with it: the next one takes it too.
+	for range 2 {
+		if err := pkgpostgres.NewDB(pool).WithinTx(ctx, analyses.Lock); err != nil {
+			t.Fatalf("Lock: %v", err)
+		}
+	}
 	asked := time.Date(2026, 11, 14, 9, 30, 0, 0, time.UTC)
 	october := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
 	ask := func(at time.Time, question string) model.Analysis {
@@ -50,7 +58,7 @@ func TestAnAnalysisIsAnsweredOrFailedOnce(t *testing.T) {
 	}
 
 	done := asked.Add(20 * time.Second)
-	answer := model.AnalysisAnswer{Text: "## 結論\n花得比較多。", Model: "claude-sonnet-5-6", InputTokens: 1500, OutputTokens: 300}
+	answer := model.AnalysisAnswer{Text: "## 結論\n花得比較多。", Truncated: true, Model: "claude-sonnet-5-6", InputTokens: 1500, OutputTokens: 300}
 	if ok, err := analyses.Finish(ctx, first.ID, answer, done); err != nil || !ok {
 		t.Fatalf("Finish: %v, %v", ok, err)
 	}
@@ -65,7 +73,7 @@ func TestAnAnalysisIsAnsweredOrFailedOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Status != model.AnalysisDone || got.Answer != answer.Text || got.Model != answer.Model || got.InputTokens != 1500 || got.OutputTokens != 300 || got.FinishedAt == nil || !got.FinishedAt.Equal(done) {
+	if got.Status != model.AnalysisDone || got.Answer != answer.Text || !got.Truncated || got.Model != answer.Model || got.InputTokens != 1500 || got.OutputTokens != 300 || got.FinishedAt == nil || !got.FinishedAt.Equal(done) {
 		t.Errorf("after the answer: %+v", got)
 	}
 	if id, err := analyses.PendingSince(ctx, asked); err != nil || id != nil {
@@ -76,7 +84,7 @@ func TestAnAnalysisIsAnsweredOrFailedOnce(t *testing.T) {
 	if ok, err := analyses.Fail(ctx, second.ID, model.AnalysisFailedCredit, asked.Add(time.Hour+time.Second)); err != nil || !ok {
 		t.Fatalf("Fail: %v, %v", ok, err)
 	}
-	if got, err := analyses.Get(ctx, second.ID); err != nil || got.Status != model.AnalysisFailed || got.Failure != model.AnalysisFailedCredit || got.FinishedAt == nil {
+	if got, err := analyses.Get(ctx, second.ID); err != nil || got.Status != model.AnalysisFailed || got.Failure != model.AnalysisFailedCredit || got.Truncated || got.FinishedAt == nil {
 		t.Errorf("after the failure: %+v, %v", got, err)
 	}
 	third := ask(asked.Add(2*time.Hour), "")

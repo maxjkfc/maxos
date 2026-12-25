@@ -37,15 +37,17 @@ const (
 var analysisRefused = map[string]string{
 	"month": "月份要是這裡列出的其中一個。",
 	"long":  "想另外問的太長了，最多 500 字。",
+	"text":  "想另外問的裡面有不能存的字元。",
 	"limit": "今天問的次數已經到上限了，明天再問。",
 }
 
 // Why an analysis failed, as the page says it.
 var analysisFailures = map[string]string{
 	"key":         "模型不收這把金鑰。請確認 MAXOS_ANTHROPIC_API_KEY 設的是還有效的金鑰。",
-	"credit":      "API 的額度用完了。下一個計費週期會再有，或到 Claude Console 加值。",
-	"busy":        "模型現在太忙，或這個帳號到了用量上限。過一會兒再問。",
-	"empty":       "模型沒有回答任何內容。再問一次。",
+	"credit":      "API 的額度用完了，或到了設定的花費上限。額度在下一個計費週期會再有；上限在 Claude Console 調整。在那之前再問也不會成功。",
+	"busy":        "模型現在太忙，或這個帳號問得太頻繁。過一會兒再問。",
+	"empty":       "模型沒有寫出回答：它把能寫的長度都用在思考上了。再問一次，或把想問的寫得具體一點。",
+	"refused":     "模型拒絕回答這一次。換個問法再問。",
 	"interrupted": "等回答的時候程式停了，例如剛好重新啟動，這次沒有結果。再問一次。",
 }
 
@@ -137,12 +139,19 @@ func (h *handlers) requestAnalysis(r *http.Request) (string, error) {
 		return back("month")
 	case errors.Is(err, model.ErrAnalysisQuestionTooLong):
 		return back("long")
+	case errors.Is(err, model.ErrTextHasNUL):
+		return back("text")
 	case errors.Is(err, model.ErrAnalysisLimit):
 		return back("limit")
 	case err != nil:
 		return "", fail(err)
 	}
-	return analysesHref + "/" + out.ID.String(), nil
+	next := analysesHref + "/" + out.ID.String()
+	if out.Already {
+		// Nothing new was asked: the page of the one that is waited for says so.
+		return link(next, url.Values{"waiting": {"1"}}), nil
+	}
+	return next, nil
 }
 
 // analysisView is the page of one analysis.
@@ -155,6 +164,11 @@ type analysisView struct {
 	Question            string
 	Pending, Failed     bool
 	Refresh             int
+	// Instead tells that the form that led here asked nothing new, because this one was
+	// still waited for.
+	Instead bool
+	// Truncated tells that the answer was cut short.
+	Truncated bool
 	// Failure is why it failed, as a sentence.
 	Failure string
 	Blocks  []answerBlock
@@ -191,7 +205,7 @@ func (h *handlers) analysis(r *http.Request) (webserver.Page, error) {
 	page := webserver.Page{Name: "analysis", Title: v.Month + " 的支出分析", Nav: navAnalyses}
 	switch a.Status {
 	case string(model.AnalysisDone):
-		v.Blocks = blocksOf(a.Answer)
+		v.Blocks, v.Truncated = blocksOf(a.Answer), a.Truncated
 		v.Model, v.Input, v.Output = a.Model, countText(a.InputTokens), countText(a.OutputTokens)
 	case string(model.AnalysisFailed):
 		v.Failed = true
@@ -200,6 +214,7 @@ func (h *handlers) analysis(r *http.Request) (webserver.Page, error) {
 		}
 	default:
 		v.Pending, v.Refresh = true, analysisRefresh
+		v.Instead = r.URL.Query().Get("waiting") != ""
 		page.Refresh = analysisRefresh
 	}
 	page.Data = v

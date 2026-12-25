@@ -28,6 +28,7 @@ type FinAnalysis struct {
 	Question     string
 	Status       string
 	Answer       string
+	Truncated    bool
 	Failure      string
 	Model        string
 	InputTokens  int32

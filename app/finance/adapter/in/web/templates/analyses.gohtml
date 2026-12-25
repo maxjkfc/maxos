@@ -9,7 +9,7 @@
 <label>想另外問的（可以不填，最多 500 字）<textarea name="question" rows="3" maxlength="500" autocomplete="off">{{.Question}}</textarea></label>
 <button class="button-primary" type="submit">請 AI 分析</button>
 </form>
-<p class="muted small ask-note">按下去會把這個月已確認的數字送到 Anthropic 的 Claude API：收入、回饋與支出的合計，各類別的支出和上個月、去年同月的比較，最近十二個月每個月的支出，以及金額最大的 40 筆支出的日期、類別、金額與說明。帳戶的名稱與餘額不會送。今天還可以問 {{.Left}} 次。</p>
+<p class="muted small ask-note">按下去會把已確認的數字送到 Anthropic 的 Claude API：這個月與拿來比的那段期間的收入、回饋與支出合計，各類別的支出和上個月、去年同月的比較，最近十二個月每個月的支出，這個月每天的支出，金額最大的 40 筆支出的日期、類別、金額、商家與說明，以及你另外問的。帳戶的名稱與餘額不會送。今天還可以問 {{.Left}} 次。</p>
 
 <h2>問過的</h2>
 {{if .Analyses}}<ul class="noted">

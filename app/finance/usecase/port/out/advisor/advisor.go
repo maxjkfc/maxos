@@ -13,8 +13,11 @@ import (
 var (
 	// ErrKey is returned when the model refuses the key it is asked with.
 	ErrKey = errors.New("the model refused the key")
-	// ErrCredit is returned when the account of the key has no credit left.
+	// ErrCredit is returned when the account of the key has no credit left, or has spent
+	// as much as it may: asking again does not help until that changes.
 	ErrCredit = errors.New("the account has no credit left")
+	// ErrRefused is returned when the model declines to answer.
+	ErrRefused = errors.New("the model declined to answer")
 	// ErrBusy is returned when the model is too busy to answer, or the account has reached
 	// a limit of how much it may ask: asking later may work.
 	ErrBusy = errors.New("the model is busy")
@@ -27,9 +30,12 @@ type Question struct {
 	Prompt string
 }
 
-// Answer is what a model said, the model that said it, and what it took.
+// Answer is what a model said, the model that said it, and what it took. Truncated tells
+// that the text was cut short, because it reached the most the model may write; the text
+// may then be empty.
 type Answer struct {
 	Text         string
+	Truncated    bool
 	Model        string
 	InputTokens  int
 	OutputTokens int

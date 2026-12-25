@@ -24,8 +24,8 @@ const (
 // While an analysis is pending no other is begun: the one that is pending is returned
 // (Already). A month that has not begun is model.ErrAnalysisMonthToCome, no month
 // model.ErrMonthRequired, a question of more than model.MaxAnalysisQuestion characters
-// model.ErrAnalysisQuestionTooLong, and one more than MaxAnalysesADay in a day
-// model.ErrAnalysisLimit.
+// model.ErrAnalysisQuestionTooLong, one with a NUL character model.ErrTextHasNUL, and one
+// more than MaxAnalysesADay in a day model.ErrAnalysisLimit.
 type RequestAnalysis interface {
 	RequestAnalysis(ctx context.Context, in RequestAnalysisInput) (RequestAnalysisOutput, error)
 }
@@ -79,9 +79,12 @@ type Analysis struct {
 	// headings and lines that begin with "- " as the items of a list, if the model did as
 	// it was told.
 	Answer string
+	// Truncated tells that the answer was cut short: it reached the most a model may write.
+	Truncated bool
 	// Failure is set when it failed: "key" (the key was refused), "credit" (the account has
-	// no credit left), "busy" (the model was busy or a limit was reached: later may work),
-	// "empty" (it answered with nothing), "interrupted" or "other".
+	// no credit left or has spent what it may), "busy" (the model was busy or a rate limit
+	// was reached: later may work), "empty" (it answered with nothing), "refused" (it
+	// declined to answer), "interrupted" or "other".
 	Failure string
 	// Model is the model that answered, and InputTokens and OutputTokens what it took.
 	Model        string

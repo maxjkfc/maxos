@@ -1,7 +1,8 @@
 {{define "content"}}{{with .Data}}
 <p class="muted">{{.Asked}} 問的。</p>
 {{with .Question}}<p class="notice">另外問：{{.}}</p>
-{{end}}{{if .Pending}}<p class="notice" role="status">AI 還在看，通常不到一分鐘。這一頁每 {{.Refresh}} 秒會自己再載入一次，也可以<a href="{{.Href}}">現在就再載入</a>。</p>
+{{end}}{{if .Pending}}{{if .Instead}}<p class="notice notice-refused" role="alert">這一次還在等回答，所以剛才那張表單沒有再問一次。等它有回答之後再問。</p>
+{{end}}<p class="notice" role="status">AI 還在看，通常不到一分鐘。這一頁每 {{.Refresh}} 秒會自己再載入一次，也可以<a href="{{.Href}}">現在就再載入</a>。</p>
 {{else if .Failed}}<p class="notice notice-refused" role="alert">{{.Failure}}</p>
 {{else}}<article class="card answer">
 {{range .Blocks}}{{if .Heading}}<h2>{{.Heading}}</h2>
@@ -10,6 +11,8 @@
 {{end}}</ul>
 {{else}}<p>{{.Text}}</p>
 {{end}}{{end}}</article>
+{{if .Truncated}}<p class="notice notice-refused ask-note" role="note">回答到這裡被截斷了：它寫到了長度上限，後面的沒有寫完。</p>
+{{end}}
 <p class="muted small ask-note">這是 AI（{{.Model}}）寫的，數字可能有錯，以<a href="{{.Dashboard}}">儀表板</a>和<a href="{{.Spending}}">支出</a>這兩頁為準。這次用了 {{.Input}} 個輸入 token、{{.Output}} 個輸出 token。</p>
 {{end}}<p class="notice-more"><a href="{{.Back}}">回到分析</a></p>
 {{end}}{{end}}

@@ -23,6 +23,8 @@ type asks struct {
 	listed  usecase.ListAnalysesOutput
 	byID    map[uuid.UUID]usecase.Analysis
 	refuses error
+	// already makes RequestAnalysis answer that one was pending before.
+	already bool
 	// asked is what RequestAnalysis was asked, and next the id it answers with.
 	asked []usecase.RequestAnalysisInput
 	next  uuid.UUID
@@ -30,7 +32,7 @@ type asks struct {
 
 func (a *asks) RequestAnalysis(_ context.Context, in usecase.RequestAnalysisInput) (usecase.RequestAnalysisOutput, error) {
 	a.asked = append(a.asked, in)
-	return usecase.RequestAnalysisOutput{ID: a.next}, a.refuses
+	return usecase.RequestAnalysisOutput{ID: a.next, Already: a.already}, a.refuses
 }
 
 func (a *asks) GetAnalysis(_ context.Context, id uuid.UUID) (usecase.Analysis, error) {
@@ -106,7 +108,8 @@ func TestThePageThatAsksSaysWhatIsSentAndListsWhatWasAsked(t *testing.T) {
 		// The last twelve months, this one first and chosen.
 		`<option value="2026-11" selected>2026-11</option>`, `<option value="2026-10">2026-10</option>`, `<option value="2025-12">2025-12</option>`,
 		`<textarea name="question" rows="3" maxlength="500" autocomplete="off"></textarea>`,
-		"送到 Anthropic 的 Claude API", "金額最大的 40 筆支出", "今天還可以問 7 次",
+		// What is sent is said before it is sent, all of it.
+		"送到 Anthropic 的 Claude API", "拿來比的那段期間的收入、回饋與支出合計", "這個月每天的支出", "金額最大的 40 筆支出的日期、類別、金額、商家與說明", "你另外問的", "今天還可以問 7 次",
 	)
 	wantNotIn(t, page, `value="2025-11"`, "<b>購物</b>")
 	if got, want := strings.Count(page, "<option "), 12; got != want {
@@ -155,11 +158,12 @@ func TestTheFormAsksForAnAnalysisAndGoesOnToIt(t *testing.T) {
 		says    string
 		reaches bool
 	}{
-		"no month":                   {"", nil, "month", "月份要是這裡列出的其中一個。", false},
-		"a month that is not listed": {"2025-11", nil, "month", "月份要是這裡列出的其中一個。", false},
-		"a month to come":            {"2026-11", model.ErrAnalysisMonthToCome, "month", "月份要是這裡列出的其中一個。", true},
-		"a long question":            {"2026-10", model.ErrAnalysisQuestionTooLong, "long", "最多 500 字", true},
-		"too many today":             {"2026-10", model.ErrAnalysisLimit, "limit", "明天再問", true},
+		"no month":                         {"", nil, "month", "月份要是這裡列出的其中一個。", false},
+		"a month that is not listed":       {"2025-11", nil, "month", "月份要是這裡列出的其中一個。", false},
+		"a month to come":                  {"2026-11", model.ErrAnalysisMonthToCome, "month", "月份要是這裡列出的其中一個。", true},
+		"a long question":                  {"2026-10", model.ErrAnalysisQuestionTooLong, "long", "最多 500 字", true},
+		"a question that cannot be stored": {"2026-10", model.ErrTextHasNUL, "text", "不能存的字元", true},
+		"too many today":                   {"2026-10", model.ErrAnalysisLimit, "limit", "明天再問", true},
 	} {
 		a := &asks{next: seqID(9), refuses: tt.refuses}
 		s := f.askingSite(t, a)
@@ -178,6 +182,17 @@ func TestTheFormAsksForAnAnalysisAndGoesOnToIt(t *testing.T) {
 			t.Errorf("%s: the form lost the month", name)
 		}
 	}
+
+	// While one is waited for, the form asks nothing new, and the page it leads to says so.
+	waited := seqID(9)
+	a = &asks{next: waited, already: true, byID: map[uuid.UUID]usecase.Analysis{waited: {ID: waited, Month: date(2026, 9, 1), Status: "pending", RequestedAt: f.now}}}
+	s = f.askingSite(t, a)
+	res = s.ask(url.Values{fieldMonth: {"2026-10"}})
+	if res.Code != http.StatusSeeOther || res.Header.Get("Location") != "/app/analyses/"+waited.String()+"?waiting=1" {
+		t.Fatalf("a form while one is waited for: %d to %q", res.Code, res.Header.Get("Location"))
+	}
+	wantIn(t, s.page(res.Header.Get("Location")), `role="alert"`, "剛才那張表單沒有再問一次", "2026-09 的支出分析")
+	wantNotIn(t, s.page("/app/analyses/"+waited.String()), "剛才那張表單沒有再問一次")
 }
 
 func TestThePageOfAnAnalysisWaitsShowsTheAnswerOrSaysWhyThereIsNone(t *testing.T) {
@@ -203,7 +218,7 @@ func TestThePageOfAnAnalysisWaitsShowsTheAnswerOrSaysWhyThereIsNone(t *testing.T
 
 	// The answer is text: its headings, lists and paragraphs are shown, and nothing of it is HTML.
 	page = s.page(analysesHref + "/" + done.String())
-	wantNotIn(t, page, `http-equiv="refresh"`, "<script>", "**", "另外問")
+	wantNotIn(t, page, `http-equiv="refresh"`, "<script>", "**", "另外問", "被截斷")
 	_, answer, _ := strings.Cut(page, `<article class="card answer">`)
 	answer, _, _ = strings.Cut(answer, "</article>")
 	if got, want := strings.Join(strings.Fields(answer), " "), "<p>這個月花得比上個月少。 原因有兩個。</p> <h2>主要 原因</h2> <ul> <li>購物少了 &lt;script&gt;alert(1)&lt;/script&gt;</li> <li>飲食多了</li> </ul> <h2>建議</h2> <p>最後一段。</p>"; got != want {
@@ -211,6 +226,12 @@ func TestThePageOfAnAnalysisWaitsShowsTheAnswerOrSaysWhyThereIsNone(t *testing.T
 	}
 	wantIn(t, page, "這是 AI（claude-sonnet-5-6）寫的，數字可能有錯", `<a href="/app/dashboard?month=2026-10">儀表板</a>`, `<a href="/app/spending?month=2026-10">支出</a>`,
 		"2,100 個輸入 token、180 個輸出 token", `<a href="/app/analyses">回到分析</a>`)
+
+	// An answer that was cut short says so under it.
+	cut := a.byID[done]
+	cut.Truncated = true
+	a.byID[done] = cut
+	wantIn(t, s.page(analysesHref+"/"+done.String()), "回答到這裡被截斷了", `<p>最後一段。</p>`)
 
 	page = s.page(analysesHref + "/" + failed.String())
 	wantIn(t, page, `role="alert"`, "API 的額度用完了")

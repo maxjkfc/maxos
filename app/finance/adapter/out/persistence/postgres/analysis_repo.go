@@ -25,6 +25,11 @@ func NewAnalysisRepo(pool *pgxpool.Pool) *AnalysisRepo {
 	return &AnalysisRepo{q: dbgen.New(pkgpostgres.NewDB(pool))}
 }
 
+// Lock implements repo.AnalysisRepo.
+func (r *AnalysisRepo) Lock(ctx context.Context) error {
+	return r.q.LockAnalyses(ctx)
+}
+
 // Create implements repo.AnalysisRepo.
 func (r *AnalysisRepo) Create(ctx context.Context, a model.Analysis) error {
 	return r.q.InsertAnalysis(ctx, dbgen.InsertAnalysisParams{
@@ -37,6 +42,7 @@ func (r *AnalysisRepo) Finish(ctx context.Context, id uuid.UUID, answer model.An
 	n, err := r.q.FinishAnalysis(ctx, dbgen.FinishAnalysisParams{
 		ID: id, Answer: answer.Text, Model: answer.Model,
 		InputTokens: int32(answer.InputTokens), OutputTokens: int32(answer.OutputTokens), FinishedAt: &at, //nolint:gosec // The counts of one answer are far below what an int32 holds.
+		Truncated: answer.Truncated,
 	})
 	return n > 0, err
 }
@@ -93,7 +99,7 @@ func (r *AnalysisRepo) PendingSince(ctx context.Context, since time.Time) (*uuid
 func analysisOf(row dbgen.FinAnalysis) model.Analysis {
 	return model.Analysis{
 		ID: row.ID, Month: row.Month, Question: row.Question,
-		Status: model.AnalysisStatus(row.Status), Answer: row.Answer, Failure: model.AnalysisFailure(row.Failure),
+		Status: model.AnalysisStatus(row.Status), Answer: row.Answer, Truncated: row.Truncated, Failure: model.AnalysisFailure(row.Failure),
 		Model: row.Model, InputTokens: int(row.InputTokens), OutputTokens: int(row.OutputTokens),
 		Actor: row.Actor, RequestedAt: row.RequestedAt, FinishedAt: row.FinishedAt,
 	}

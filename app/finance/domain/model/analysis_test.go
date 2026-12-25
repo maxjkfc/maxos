@@ -32,10 +32,17 @@ func TestAnAnalysisIsOfAMonthThatHasBegun(t *testing.T) {
 		"no month":        {time.Time{}, "", model.ErrMonthRequired},
 		"the month after": {time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC), "", model.ErrAnalysisMonthToCome},
 		"a long question": {now, strings.Repeat("問", model.MaxAnalysisQuestion+1), model.ErrAnalysisQuestionTooLong},
+		"a NUL":           {now, "為什麼\x00", model.ErrTextHasNUL},
 	} {
 		if _, err := model.NewAnalysis(id, tt.day, tt.question, "me", now); !errors.Is(err, tt.want) {
 			t.Errorf("%s: %v, want %v", name, err, tt.want)
 		}
+	}
+	// A line break is one character, though a form sends two for it: a question that a
+	// browser lets through at the most it may be is taken.
+	lines := strings.Repeat("問", model.MaxAnalysisQuestion-4) + "\r\n問\r\n"
+	if a, err := model.NewAnalysis(id, now, lines+"問", "me", now); err != nil || strings.Contains(a.Question, "\r") {
+		t.Errorf("a question of the most characters with line breaks: %q, %v", a.Question, err)
 	}
 	// Spaces around the question do not count toward its length.
 	if _, err := model.NewAnalysis(id, now, " "+strings.Repeat("問", model.MaxAnalysisQuestion)+" ", "me", now); err != nil {

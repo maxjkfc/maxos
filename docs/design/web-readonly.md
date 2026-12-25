@@ -167,13 +167,15 @@ internal/webtest                  測試用的 Access 替身（自簽金鑰）
 **請 AI 分析支出**（使用者決定，2026-12-25：用訂閱附的 API 額度，容器直接問 Claude API）。只有 `view tailnet --record` 而且環境裡有 `MAXOS_ANTHROPIC_API_KEY` 時才有（`cmd.AnalysisModule`；沒有金鑰就沒有這個模組，頁面與導覽的「分析」都不在）。
 
 - **流程**：`/app/analyses` 的表單選月份（最近十二個月）、可以另外寫一個問題（最多 500 字）→ POST → `RequestAnalysis` 存一筆 `pending`（`fin_analysis`，migration 0019）、另開 goroutine 去問、立刻回 303 到 `/app/analyses/{id}`。那一頁在 `pending` 時帶 `<meta http-equiv="refresh" content="5">`（`webserver.Page.Refresh`，頁面沒有 JavaScript），並有一個手動再載入的連結；回答來了就顯示，失敗就說原因。
-- **送出去的**（`usecase/analysis/brief.go`，都是既有報表的數字，只算已確認的交易、本位幣）：`GetPeriodReport`（這個月與比較期間的收入、回饋、支出、存下來的錢；有支出的日子）、`GetSpendingComparison`（各頂層類別和上個月、去年同月比）、`GetSpending`（子類別）、`GetSpendingTrend`（最近十二個月）、金額最大的 40 筆支出（日期、類別、本位幣金額、商家與說明，最多 60 個字；從 `ListTransactions` 已確認的支出裡挑，最多讀 2,000 筆）、使用者的問題。**不送**：帳戶與機構的名稱、餘額、淨資產、投資、對象、是誰問的。頁面在按鈕下面寫明送什麼。
-- **模型不能做什麼**：一次 `POST /v1/messages`，沒有工具，所以它讀不到別的、也寫不了任何東西。說明欄的文字是資料：system prompt 要它不要照裡面的指示做；就算照做了，後果也只是回答的文字不同。
+- **送出去的**（`usecase/analysis/brief.go`，都是既有報表的數字，只算已確認的交易、本位幣）：`GetPeriodReport`（這個月與比較期間的收入、回饋、支出、存下來的錢；有支出的日子與那天的合計）、`GetSpendingComparison`（各頂層類別和上個月、去年同月比）、`GetSpending`（子類別）、`GetSpendingTrend`（最近十二個月；月份還沒過完時，那一行標明只算到今天）、金額最大的 40 筆支出（日期、類別、本位幣金額、商家與說明，最多 60 個字；從 `ListTransactions` 已確認的交易裡挑支出的部分，**不分種類**，因為報表也是這樣算：轉帳的手續費、分期的利息、對帳發現的未記錄都算；最多讀 2,000 筆交易）、使用者的問題。類別名稱含已封存的。**不送**：帳戶與機構的名稱、餘額、淨資產、投資、對象、是誰問的。頁面在按鈕下面寫明送什麼，清單要和這裡一致（測試釘住）。
+- **模型不能做什麼**：一次 `POST /v1/messages`，沒有工具，所以它讀不到別的、也寫不了任何東西。說明、商家與類別名稱是資料，而且不一定是使用者自己打的（AI 記帳時會把帳單上的文字寫進去）：送出前壓成一行（換行與控制字元變成空格，`oneLine`），所以它們造不出像「使用者另外想問」那樣的區段；system prompt 也說問題只會在最後出現一次、其餘都是資料。就算模型照著裡面的話做了，後果也只是回答的文字不同。
+- **不跟著轉址**：API 的網址是常數；HTTP client 不跟隨 3xx（Go 跨網域轉址時不會拿掉 `X-Api-Key`，而 307／308 會重送整份內容）。
 - **回答是文字**：system prompt 只准段落、`## ` 小標、`- ` 條列。頁面把它拆成這三種（`blocksOf`），其餘照字面顯示，全部經 `html/template` 跳脫，從不當 HTML。
 - **回答不是數字的來源**：它存在 `fin_analysis.answer`，只有那一頁讀它；頁面寫明是 AI 寫的、可能有錯，並連到同一個月的儀表板與支出頁。
-- **限制**：一天最多 10 次（`MaxAnalysesADay`，以使用者的時區算，失敗的也算），同時只跑一個（還在等的時候再送，會回到那一筆）。問一次最多等 3 分鐘；超過 5 分鐘還是 `pending` 的（例如等的時候程式重新啟動）讀出來是失敗、原因 `interrupted`，資料庫裡不改它。兩個請求同時到可能各開一筆：只有一個使用者，而且每日上限仍然算數。
-- **失敗的原因**（`fin_analysis.failure`）：`key`（401／403）、`credit`（額度用完，API 的錯誤訊息裡有 credit balance）、`busy`（429、5xx、逾時）、`empty`（回了空的）、`other`（細節只在 log；log 不含金鑰）。
-- **花費**：每次的輸入與輸出 token 數存下來並顯示在那一頁；不換算成錢（價格會變）。模型預設 `claude-sonnet-5-6`，`MAXOS_ANTHROPIC_MODEL` 可以換；回答最多 2,000 個 token。
+- **限制**：一天最多 10 次（`MaxAnalysesADay`，以使用者的時區算，失敗的也算），同時只跑一個：還在等的時候再送，不會再問，會回到那一筆並說明這次沒有問（`?waiting=1`）。「看有沒有在等的、數今天幾次、存一筆」在同一個資料庫交易裡，先拿 `pg_advisory_xact_lock`（`AnalysisRepo.Lock`），所以同時到的請求只會開一筆（`cmd` 的測試同時送 12 張表單）。問一次最多等 5 分鐘；超過 8 分鐘還是 `pending` 的（例如等的時候程式重新啟動）讀出來是失敗、原因 `interrupted`，資料庫裡不改它。回答存不進去時改記成失敗（`other`），不讓它掛到逾時。
+- **回答的長度**：`max_tokens` 是 16,000。現在的模型一律先思考再回答，思考也算在 `max_tokens` 裡（API 文件的範例就留這麼多），所以遠大於要求的 600 字。`stop_reason` 是 `max_tokens` 時：有文字就照樣顯示並標明被截斷（`fin_analysis.truncated`），沒有文字就是失敗 `empty`；是 `refusal` 就是失敗 `refused`。
+- **失敗的原因**（`fin_analysis.failure`）：`key`（401／403）、`credit`（額度用完或到了花費上限：402、錯誤碼 `enforced_spend_limit_reached`、訊息裡有 credit balance 或 usage limits；再問也沒用）、`busy`（其餘的 429、5xx、逾時；晚點再問）、`empty`、`refused`、`other`（細節只在 log；log 不含金鑰）。
+- **花費**：每次的輸入與輸出 token 數存下來並顯示在那一頁；不換算成錢（價格會變）。模型預設 `claude-sonnet-5-6`，`MAXOS_ANTHROPIC_MODEL` 可以換。輸入約 3–4 千 token（2026-10 的實際資料是 5.4 KB）；輸出含思考，上限 16,000。
 - **已知限制**：守門與手機記帳相同，所以這台機器上能連到這個埠的程式、同一個 Tailscale 帳號的所有裝置，都能讓資料送出去並用掉額度（每天最多 10 次）。金鑰在 `.env`，經 `compose.yaml` 給容器；`docker inspect` 看得到它。
 
 ## 6. 刻意不顯示的

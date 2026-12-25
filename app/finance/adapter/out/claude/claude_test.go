@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/maxjkfc/maxos/app/finance/adapter/out/claude"
@@ -71,6 +72,60 @@ func TestTheQuestionIsOneMessageAndTheAnswerItsText(t *testing.T) {
 	}
 }
 
+// The models think before they answer, and what they think counts toward what they may
+// write: an answer can be cut short, or never begin.
+func TestAnAnswerThatReachedTheMostItMayBeIsSaidToBeCutShort(t *testing.T) {
+	for name, tt := range map[string]struct {
+		answer string
+		want   advisor.Answer
+	}{
+		"cut short": {
+			`{"model":"m","content":[{"type":"thinking","thinking":"…"},{"type":"text","text":"這個月花得"}],"stop_reason":"max_tokens","usage":{"input_tokens":10,"output_tokens":16000}}`,
+			advisor.Answer{Text: "這個月花得", Truncated: true, Model: "m", InputTokens: 10, OutputTokens: 16000},
+		},
+		"never begun": {
+			`{"model":"m","content":[{"type":"thinking","thinking":"…"}],"stop_reason":"max_tokens","usage":{"input_tokens":10,"output_tokens":16000}}`,
+			advisor.Answer{Truncated: true, Model: "m", InputTokens: 10, OutputTokens: 16000},
+		},
+	} {
+		a := &api{status: http.StatusOK, answer: tt.answer}
+		if got, err := a.serve(t).Ask(t.Context(), advisor.Question{Prompt: "x"}); err != nil || got != tt.want {
+			t.Errorf("%s: %+v, %v, want %+v", name, got, err, tt.want)
+		}
+		// Room for the thinking and the answer both.
+		if tokens, _ := a.body["max_tokens"].(float64); tokens < 8000 {
+			t.Errorf("%s: max_tokens is %v, which leaves no room to think and then answer", name, a.body["max_tokens"])
+		}
+	}
+
+	declined := &api{status: http.StatusOK, answer: `{"model":"m","content":[{"type":"text","text":"我不能"}],"stop_reason":"refusal","usage":{}}`}
+	if _, err := declined.serve(t).Ask(t.Context(), advisor.Question{Prompt: "x"}); !errors.Is(err, advisor.ErrRefused) {
+		t.Errorf("a model that declines: %v, want ErrRefused", err)
+	}
+	// A 200 that cannot be read is an error, not an answer of nothing.
+	garbled := &api{status: http.StatusOK, answer: `{"model":"m","content":[{"type":"text","te`}
+	if got, err := garbled.serve(t).Ask(t.Context(), advisor.Question{Prompt: "x"}); err == nil {
+		t.Errorf("an answer that is cut off on its way: %+v, want an error", got)
+	}
+}
+
+// The API sends nowhere else: an answer that does is not followed with the key and the figures.
+func TestTheKeyIsNotSentOnToWhereTheAPIPointsTo(t *testing.T) {
+	var reached atomic.Bool
+	other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { reached.Store(true) }))
+	t.Cleanup(other.Close)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, other.URL+"/v1/messages", http.StatusTemporaryRedirect)
+	}))
+	t.Cleanup(srv.Close)
+	if _, err := claude.New(srv.URL, key, "").Ask(t.Context(), advisor.Question{Prompt: "x"}); err == nil {
+		t.Error("a redirect was taken for an answer")
+	}
+	if reached.Load() {
+		t.Error("the question was sent on to another server")
+	}
+}
+
 func TestARefusalIsToldApartAndNeverSaysTheKey(t *testing.T) {
 	for _, tt := range []struct {
 		name   string
@@ -82,6 +137,10 @@ func TestARefusalIsToldApartAndNeverSaysTheKey(t *testing.T) {
 		{"a key that may not", 403, `{"type":"error","error":{"type":"permission_error","message":"no"}}`, advisor.ErrKey},
 		{"no credit", 400, `{"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits."}}`, advisor.ErrCredit},
 		{"a limit", 429, `{"type":"error","error":{"type":"rate_limit_error","message":"slow down"}}`, advisor.ErrBusy},
+		// As much spent as the account or its workspace may: later the same day does not help.
+		{"the cap of the month", 429, `{"type":"error","error":{"type":"rate_limit_error","message":"You have reached your API usage limits: ...","details":{"error_code":"enforced_spend_limit_reached"}}}`, advisor.ErrCredit},
+		{"a limit of one's own", 400, `{"type":"error","error":{"type":"invalid_request_error","message":"You have reached your specified workspace API usage limits. You will regain access on 2027-01-01."}}`, advisor.ErrCredit},
+		{"the billing", 402, `{"type":"error","error":{"type":"billing_error","message":"check your payment details"}}`, advisor.ErrCredit},
 		{"too busy", 529, `{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}`, advisor.ErrBusy},
 		{"a proxy that fails", 502, `<html>bad gateway</html>`, advisor.ErrBusy},
 		{"a question it does not take", 400, `{"type":"error","error":{"type":"invalid_request_error","message":"max_tokens: too large"}}`, nil},

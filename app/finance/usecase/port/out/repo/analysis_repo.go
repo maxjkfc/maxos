@@ -11,6 +11,10 @@ import (
 
 // AnalysisRepo stores the analyses that were asked for.
 type AnalysisRepo interface {
+	// Lock lets one caller at a time through until its database transaction ends: what
+	// counts the analyses and then stores one takes it first, so that two requests cannot
+	// both count before either stores. It must be called in a transaction.
+	Lock(ctx context.Context) error
 	// Create stores a pending analysis.
 	Create(ctx context.Context, a model.Analysis) error
 	// Finish makes a pending analysis done, with its answer, and Fail makes it failed, with

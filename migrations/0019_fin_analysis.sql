@@ -12,6 +12,8 @@ CREATE TABLE fin_analysis (
     question      text NOT NULL DEFAULT '',
     status        text NOT NULL DEFAULT 'pending',
     answer        text NOT NULL DEFAULT '',
+    -- Whether the answer was cut short, because it reached the most a model may write.
+    truncated     boolean NOT NULL DEFAULT false,
     -- Why it failed, as a word that the page has a sentence for.
     failure       text NOT NULL DEFAULT '',
     -- The model that answered and what the answer took, as the API says them.

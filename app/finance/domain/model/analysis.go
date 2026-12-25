@@ -44,8 +44,11 @@ const (
 	AnalysisFailedCredit AnalysisFailure = "credit"
 	// AnalysisFailedBusy: the model was too busy, or the limit of the account was reached.
 	AnalysisFailedBusy AnalysisFailure = "busy"
-	// AnalysisFailedEmpty: the model answered with nothing.
+	// AnalysisFailedEmpty: the model answered with nothing, as when it used all it may
+	// write on thinking.
 	AnalysisFailedEmpty AnalysisFailure = "empty"
+	// AnalysisFailedRefused: the model declined to answer.
+	AnalysisFailedRefused AnalysisFailure = "refused"
 	// AnalysisFailedInterrupted: the answer never came, as when the program stopped while it
 	// waited. Nothing stores it: it is what a pending analysis is read as once it is old.
 	AnalysisFailedInterrupted AnalysisFailure = "interrupted"
@@ -62,9 +65,11 @@ type Analysis struct {
 	// Question is what the owner asked besides; empty when nothing.
 	Question string
 	Status   AnalysisStatus
-	// Answer is set once it is done, and Failure once it failed.
-	Answer  string
-	Failure AnalysisFailure
+	// Answer is set once it is done, and Failure once it failed. Truncated tells that the
+	// answer was cut short.
+	Answer    string
+	Truncated bool
+	Failure   AnalysisFailure
 	// Model is the model that answered, and InputTokens and OutputTokens what the answer
 	// took, as the model says them; all zero until it is done.
 	Model        string
@@ -78,8 +83,10 @@ type Analysis struct {
 }
 
 // NewAnalysis returns a pending analysis of the month that day falls in, asked at now. The
-// question is trimmed, and may be empty. A month after the one now is in is
-// ErrAnalysisMonthToCome, no day ErrMonthRequired.
+// question is trimmed, its line breaks are those of a form made single (a browser sends
+// two characters for one), and it may be empty. A month after the one now is in is
+// ErrAnalysisMonthToCome, no day ErrMonthRequired, and a question with a NUL character,
+// which the database cannot store, ErrTextHasNUL.
 func NewAnalysis(id uuid.UUID, day time.Time, question, actor string, now time.Time) (Analysis, error) {
 	if day.IsZero() {
 		return Analysis{}, ErrMonthRequired
@@ -89,7 +96,10 @@ func NewAnalysis(id uuid.UUID, day time.Time, question, actor string, now time.T
 	if month.After(today) {
 		return Analysis{}, ErrAnalysisMonthToCome
 	}
-	question = strings.TrimSpace(question)
+	question = strings.TrimSpace(strings.ReplaceAll(question, "\r\n", "\n"))
+	if strings.ContainsRune(question, 0) {
+		return Analysis{}, ErrTextHasNUL
+	}
 	if utf8.RuneCountInString(question) > MaxAnalysisQuestion {
 		return Analysis{}, ErrAnalysisQuestionTooLong
 	}
@@ -98,7 +108,9 @@ func NewAnalysis(id uuid.UUID, day time.Time, question, actor string, now time.T
 
 // AnalysisAnswer is what a model answered an analysis with.
 type AnalysisAnswer struct {
-	Text         string
+	Text string
+	// Truncated tells that the text was cut short.
+	Truncated    bool
 	Model        string
 	InputTokens  int
 	OutputTokens int
