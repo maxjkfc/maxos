@@ -120,7 +120,7 @@ type GetAccountUseRow struct {
 // What stands in the way of changing an account: whether any transaction that moves it
 // was not recorded from an inbox item (an import made it, which knows the account by
 // its name), and whether any that moves it is still a draft. Voided ones count for the
-// first: the import still holds them to its name.
+// first too: the export that they came from still names the account.
 func (q *Queries) GetAccountUse(ctx context.Context, accountID uuid.NullUUID) (GetAccountUseRow, error) {
 	row := q.db.QueryRow(ctx, getAccountUse, accountID)
 	var i GetAccountUseRow

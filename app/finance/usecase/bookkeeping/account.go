@@ -114,6 +114,10 @@ func (s *Service) holdsNothing(ctx context.Context, id uuid.UUID, dir *directory
 	if err != nil {
 		return fmt.Errorf("the transactions of the account: %w", err)
 	}
+	// The import refuses to run while an account that its export names is archived.
+	if use.Unnoted {
+		return usecase.ErrAccountImported
+	}
 	if use.Drafted {
 		held = append(held, "a draft that moves it, which would count once it is confirmed")
 	}

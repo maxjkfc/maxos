@@ -804,7 +804,13 @@ func TestTheOwnerChangesAnAccount(t *testing.T) {
 		(SELECT transaction_id FROM fin_posting p JOIN fin_account a ON a.id = p.account_id WHERE a.name = 'CUBE卡')`); err != nil {
 		t.Fatal(err)
 	}
-	b.refused("change_account", map[string]any{"account": "CUBE卡", "new_name": "新卡"}, "not recorded with these tools", "keeps its name")
+	b.refused("change_account", map[string]any{"account": "CUBE卡", "new_name": "新卡"}, "not recorded with these tools", "cannot be renamed or archived")
+	// Nor is it archived, emptied or not: the import does not run while it is.
+	if _, err := b.pool.Exec(t.Context(), `UPDATE fin_transaction SET status = 'void', voided_at = now() WHERE inbox_item_id IS NULL`); err != nil {
+		t.Fatal(err)
+	}
+	b.refused("change_account", map[string]any{"account": "CUBE卡", "archive": true}, "not recorded with these tools", "cannot be renamed or archived")
+	b.ok("change_account", map[string]any{"account": "CUBE卡", "closing_day": 7}, &struct{}{})
 	b.ok("change_account", map[string]any{"account": "匯入的戶頭", "new_name": "新戶頭"}, &struct{}{})
 	got = account{}
 	b.ok("change_account", map[string]any{"account": "舊錢包", "archive": true}, &got)
