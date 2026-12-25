@@ -2,6 +2,7 @@ package networth_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -71,7 +72,13 @@ func period(day time.Time, principal, interest string) model.Transaction {
 
 func (b *book) cashFlow(t *testing.T, prices priceList) usecase.CashFlow {
 	t.Helper()
-	out, err := networth.New(&b.ledger, b.accounts, b.instruments, nil, b.goal, b.mix, b.charges, prices, clockAt(today)).GetCashFlow(context.Background())
+	return b.cashFlowOf(t, prices, 0)
+}
+
+func (b *book) cashFlowOf(t *testing.T, prices priceList, months int) usecase.CashFlow {
+	t.Helper()
+	out, err := networth.New(&b.ledger, b.accounts, b.instruments, nil, b.goal, b.mix, b.charges, prices, clockAt(today)).
+		GetCashFlow(context.Background(), usecase.GetCashFlowInput{Months: months})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -205,6 +212,29 @@ func TestAStatementThatIsPastItsDayIsToBePaidNow(t *testing.T) {
 	}
 	if m := out.Months[0]; !m.Cards.Equal(decimal.NewFromInt(700)) || !m.Left.Equal(decimal.NewFromInt(-200)) || out.Average != nil {
 		t.Errorf("the month of today is %+v, and the average %+v", m, out.Average)
+	}
+}
+
+func TestTheCashFlowLooksAsFarAsItIsAsked(t *testing.T) {
+	b := newBook()
+	b.comes("rent", bankA, model.BaseCurrencyID, "15000", 3, on(time.December, 1), nil)
+	// The month of today alone has no rent; a year has four of them, and six months two.
+	for months, want := range map[int]string{1: "0", 0: "30000", 12: "60000", 24: "120000"} {
+		out := b.cashFlowOf(t, marketPrices, months)
+		wantMonths := months
+		if months == 0 {
+			wantMonths = usecase.CashFlowMonths
+		}
+		if len(out.Months) != wantMonths || out.Due.String() != want {
+			t.Errorf("asked for %d months: %d months that pay %s, want %d and %s", months, len(out.Months), out.Due, wantMonths, want)
+		}
+	}
+	for _, months := range []int{-1, 25} {
+		_, err := networth.New(&b.ledger, b.accounts, b.instruments, nil, b.goal, b.mix, b.charges, marketPrices, clockAt(today)).
+			GetCashFlow(context.Background(), usecase.GetCashFlowInput{Months: months})
+		if !errors.Is(err, model.ErrCashFlowMonths) {
+			t.Errorf("asked for %d months: %v", months, err)
+		}
 	}
 }
 

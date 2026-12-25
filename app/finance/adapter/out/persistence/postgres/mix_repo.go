@@ -25,20 +25,21 @@ func NewMixRepo(pool *pgxpool.Pool) *MixRepo {
 }
 
 // Set implements repo.MixRepo.
-func (r *MixRepo) Set(ctx context.Context, m model.TargetMix) error {
+func (r *MixRepo) Set(ctx context.Context, m model.TargetMix, band decimal.Decimal) error {
 	return r.q.UpsertTargetMix(ctx, dbgen.UpsertTargetMixParams{
 		BasePct: m[model.MixBase], ForeignPct: m[model.MixForeign], CryptoPct: m[model.MixCrypto], StockPct: m[model.MixStock], FundPct: m[model.MixFund],
+		BandPct: band,
 	})
 }
 
 // Get implements repo.MixRepo.
-func (r *MixRepo) Get(ctx context.Context) (model.TargetMix, error) {
+func (r *MixRepo) Get(ctx context.Context) (model.TargetMix, decimal.Decimal, error) {
 	row, err := r.q.GetTargetMix(ctx)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, model.ErrNotFound
+		return nil, decimal.Decimal{}, model.ErrNotFound
 	}
 	if err != nil {
-		return nil, err
+		return nil, decimal.Decimal{}, err
 	}
 	mix := make(model.TargetMix)
 	for class, share := range map[model.MixClass]decimal.Decimal{
@@ -48,7 +49,7 @@ func (r *MixRepo) Get(ctx context.Context) (model.TargetMix, error) {
 			mix[class] = share
 		}
 	}
-	return mix, nil
+	return mix, row.BandPct, nil
 }
 
 // Delete implements repo.MixRepo.

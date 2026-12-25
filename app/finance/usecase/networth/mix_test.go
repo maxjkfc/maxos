@@ -15,15 +15,21 @@ import (
 )
 
 // oneMix is the mix that is set, or none.
-type oneMix struct{ set model.TargetMix }
+type oneMix struct {
+	set  model.TargetMix
+	band decimal.Decimal
+}
 
-func (m *oneMix) Set(_ context.Context, mix model.TargetMix) error { m.set = mix; return nil }
+func (m *oneMix) Set(_ context.Context, mix model.TargetMix, band decimal.Decimal) error {
+	m.set, m.band = mix, band
+	return nil
+}
 
-func (m *oneMix) Get(context.Context) (model.TargetMix, error) {
+func (m *oneMix) Get(context.Context) (model.TargetMix, decimal.Decimal, error) {
 	if m.set == nil {
-		return nil, model.ErrNotFound
+		return nil, decimal.Decimal{}, model.ErrNotFound
 	}
-	return m.set, nil
+	return m.set, m.band, nil
 }
 
 func (m *oneMix) Delete(context.Context) error {
@@ -89,6 +95,20 @@ func TestTheMixThatIsWantedIsSetBesideWhatTheNetWorthIsMadeOf(t *testing.T) {
 	}, "\n")
 	if err != nil || mixOf(out.Mix) != want || !out.Total.Equal(decimal.NewFromInt(115699)) || len(out.Without) != 0 {
 		t.Fatalf("set: %v, %s of %s without %v\nwant\n%s", err, mixOf(out.Mix), out.Total, out.Without, want)
+	}
+	// A band that is no band sets nothing; a narrower one points out what five did not, and
+	// setting again without one is five again.
+	for _, band := range []string{"0", "-1", "100.1", "2.55"} {
+		if _, err := service.SetTargetMix(ctx, usecase.SetTargetMixInput{Shares: percents("base", "100"), Band: new(decimal.RequireFromString(band))}); !errors.Is(err, model.ErrMixBandOutOfRange) || len(b.mix.set) != 3 {
+			t.Errorf("a band of %s: %v, and the mix is %v", band, err, b.mix.set)
+		}
+	}
+	narrow, err := service.SetTargetMix(ctx, usecase.SetTargetMixInput{Shares: percents("base", "50", "foreign", "30", "stock", "20"), Band: new(decimal.RequireFromString("2.5"))})
+	if got := mixOf(narrow.Mix); err != nil || !strings.Contains(got, "band 2.5") || !strings.Contains(got, "foreign 30% of 30000 is 25.9%: 34709.7 by 4709.7 true") {
+		t.Errorf("a band of 2.5: %v\n%s", err, got)
+	}
+	if again, err := service.SetTargetMix(ctx, usecase.SetTargetMixInput{Shares: percents("base", "50", "foreign", "30", "stock", "20")}); err != nil || mixOf(again.Mix) != want {
+		t.Errorf("set again without a band: %v\n%s", err, mixOf(again.Mix))
 	}
 	// The net worth says the same when it is asked for, and nothing when it is not.
 	if got := mixOf(b.read(t, usecase.GetNetWorthInput{Mix: true}, marketPrices).Mix); got != want {

@@ -321,6 +321,9 @@ var (
 	// ErrNetWorthMonths is returned for a number of months of net worth that is not read.
 	ErrNetWorthMonths = errors.New("the number of months is out of range")
 
+	// ErrCashFlowMonths is returned for a number of months of cash flow that is not read.
+	ErrCashFlowMonths = errors.New("the number of months to come is out of range")
+
 	// ErrBudgetAmountNegative is returned for a budget of less than nothing. A
 	// budget of nothing is not refused: for an area it means no budget from that
 	// month on.

@@ -1,6 +1,6 @@
 # 現金流預測
 
-`/app/cashflow` 與 MCP 工具 `get_cash_flow`：這個月與之後五個月（`usecase.CashFlowMonths`）已知要付的錢、哪一天付，和帳戶裡的錢夠不夠付。use case 在 `usecase/networth/cashflow.go`（`GetCashFlow`），和淨資產用同一份價格與同一批月份。只有已確認的交易算，金額都以今天的匯率換算成本位幣。
+`/app/cashflow` 與 MCP 工具 `get_cash_flow`：這個月與之後幾個月（預設共六個月，`usecase.CashFlowMonths`；頁面用 `?months=`、工具用 `months` 可以改成 1 到 24，`usecase.MaxCashFlowMonths`）已知要付的錢、哪一天付，和帳戶裡的錢夠不夠付。use case 在 `usecase/networth/cashflow.go`（`GetCashFlow`），和淨資產用同一份價格與同一批月份。只有已確認的交易算，金額都以今天的匯率換算成本位幣。
 
 ## 決定
 

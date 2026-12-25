@@ -75,16 +75,18 @@ type fake struct {
 	trend   usecase.GetSpendingTrendOutput
 	trendIn usecase.GetSpendingTrendInput
 
-	compared   usecase.GetSpendingComparisonOutput
-	rewards    usecase.GetRewardsOutput
-	worth      usecase.GetNetWorthOutput
-	invested   usecase.GetInvestmentsOutput
-	recurring  usecase.GetRecurringChargesOutput
-	cashFlow   usecase.CashFlow
-	report     usecase.PeriodReport
-	reportIn   usecase.GetPeriodReportInput
-	reviewed   usecase.MonthlyReview
-	reviewedIn usecase.GetMonthlyReviewInput
+	compared  usecase.GetSpendingComparisonOutput
+	rewards   usecase.GetRewardsOutput
+	worth     usecase.GetNetWorthOutput
+	invested  usecase.GetInvestmentsOutput
+	recurring usecase.GetRecurringChargesOutput
+	cashFlow  usecase.CashFlow
+	// cashFlowMonths is how many months the cash flow was last asked for.
+	cashFlowMonths int
+	report         usecase.PeriodReport
+	reportIn       usecase.GetPeriodReportInput
+	reviewed       usecase.MonthlyReview
+	reviewedIn     usecase.GetMonthlyReviewInput
 
 	comparedIn usecase.GetSpendingComparisonInput
 }
@@ -265,7 +267,8 @@ func (f *fake) GetRecurringCharges(context.Context) (usecase.GetRecurringCharges
 	return f.recurring, f.call("GetRecurringCharges")
 }
 
-func (f *fake) GetCashFlow(context.Context) (usecase.CashFlow, error) {
+func (f *fake) GetCashFlow(_ context.Context, in usecase.GetCashFlowInput) (usecase.CashFlow, error) {
+	f.cashFlowMonths = in.Months
 	return f.cashFlow, f.call("GetCashFlow")
 }
 

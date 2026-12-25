@@ -24,7 +24,7 @@ func (q *Queries) DeleteTargetMix(ctx context.Context) (int64, error) {
 }
 
 const getTargetMix = `-- name: GetTargetMix :one
-SELECT base_pct, foreign_pct, crypto_pct, stock_pct, fund_pct FROM fin_target_mix
+SELECT base_pct, foreign_pct, crypto_pct, stock_pct, fund_pct, band_pct FROM fin_target_mix
 `
 
 type GetTargetMixRow struct {
@@ -33,6 +33,7 @@ type GetTargetMixRow struct {
 	CryptoPct  decimal.Decimal
 	StockPct   decimal.Decimal
 	FundPct    decimal.Decimal
+	BandPct    decimal.Decimal
 }
 
 func (q *Queries) GetTargetMix(ctx context.Context) (GetTargetMixRow, error) {
@@ -44,16 +45,17 @@ func (q *Queries) GetTargetMix(ctx context.Context) (GetTargetMixRow, error) {
 		&i.CryptoPct,
 		&i.StockPct,
 		&i.FundPct,
+		&i.BandPct,
 	)
 	return i, err
 }
 
 const upsertTargetMix = `-- name: UpsertTargetMix :exec
-INSERT INTO fin_target_mix (base_pct, foreign_pct, crypto_pct, stock_pct, fund_pct)
-VALUES ($1, $2, $3, $4, $5)
+INSERT INTO fin_target_mix (base_pct, foreign_pct, crypto_pct, stock_pct, fund_pct, band_pct)
+VALUES ($1, $2, $3, $4, $5, $6)
 ON CONFLICT (single) DO UPDATE SET
     base_pct = EXCLUDED.base_pct, foreign_pct = EXCLUDED.foreign_pct, crypto_pct = EXCLUDED.crypto_pct,
-    stock_pct = EXCLUDED.stock_pct, fund_pct = EXCLUDED.fund_pct, set_at = now()
+    stock_pct = EXCLUDED.stock_pct, fund_pct = EXCLUDED.fund_pct, band_pct = EXCLUDED.band_pct, set_at = now()
 `
 
 type UpsertTargetMixParams struct {
@@ -62,6 +64,7 @@ type UpsertTargetMixParams struct {
 	CryptoPct  decimal.Decimal
 	StockPct   decimal.Decimal
 	FundPct    decimal.Decimal
+	BandPct    decimal.Decimal
 }
 
 func (q *Queries) UpsertTargetMix(ctx context.Context, arg UpsertTargetMixParams) error {
@@ -71,6 +74,7 @@ func (q *Queries) UpsertTargetMix(ctx context.Context, arg UpsertTargetMixParams
 		arg.CryptoPct,
 		arg.StockPct,
 		arg.FundPct,
+		arg.BandPct,
 	)
 	return err
 }

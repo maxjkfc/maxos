@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/google/uuid"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/shopspring/decimal"
 
@@ -134,12 +135,16 @@ func addAccountTool(s *sdk.Server, uc usecase.AddAccount) {
 type noInput struct{}
 
 type worthOutput struct {
-	Date    string      `json:"date"`
-	Total   string      `json:"total_twd"`
-	Missing []string    `json:"without_price,omitempty" jsonschema:"What has no price today, which the total is without. Say so when you give the total."`
-	Lines   []worthLine `json:"holdings"`
-	Goal    *goalItem   `json:"goal,omitempty" jsonschema:"What the owner wants the net worth to reach, and how far it is. Left out when they have set none: set_net_worth_goal sets one."`
-	Mix     *mixItem    `json:"target_mix,omitempty" jsonschema:"What the owner wants the net worth to be made of, beside what it is made of. Left out when they have set none: set_target_mix sets one."`
+	Date          string       `json:"date"`
+	Total         string       `json:"total_twd"`
+	Missing       []string     `json:"without_price,omitempty" jsonschema:"What has no price today, which the total is without. Say so when you give the total."`
+	Lines         []worthLine  `json:"holdings"`
+	ByClass       []worthShare `json:"by_class,omitempty" jsonschema:"total_twd divided by the class of what is held: twd, foreign_currency, crypto, stock and fund, as target_mix has them. Each of the three ways adds up to total_twd; what is owed is negative, so a share may be above 100."`
+	ByKind        []worthShare `json:"by_account_kind,omitempty" jsonschema:"total_twd divided by the kind of the account that holds it: cash, bank, card, exchange, brokerage, wallet, loan. Instalments still to be charged are with their account; dealings_with_parties is what parties owe the owner less what the owner owes them, which no account holds."`
+	ByInstitution []worthShare `json:"by_institution,omitempty" jsonschema:"total_twd divided by the institution of the account that holds it, by its name; no_institution is the accounts that have none, and dealings_with_parties as in by_account_kind."`
+	Unsettled     bool         `json:"by_account_left_out,omitempty" jsonschema:"True when by_account_kind and by_institution are left out because the ledger changed while it was read: ask again."`
+	Goal          *goalItem    `json:"goal,omitempty" jsonschema:"What the owner wants the net worth to reach, and how far it is. Left out when they have set none: set_net_worth_goal sets one."`
+	Mix           *mixItem     `json:"target_mix,omitempty" jsonschema:"What the owner wants the net worth to be made of, beside what it is made of. Left out when they have set none: set_target_mix sets one."`
 }
 
 // mixItem is the mix that is wanted beside the one there is.
@@ -185,6 +190,7 @@ type mixInput struct {
 	Crypto  string `json:"crypto_percent,omitempty"`
 	Stock   string `json:"stock_percent,omitempty" jsonschema:"The instruments of the kind stock, an ETF among them."`
 	Fund    string `json:"fund_percent,omitempty" jsonschema:"The instruments of the kind fund. One that has no price, as a fund that is not traded on an exchange has none, counts as nothing: a share that is wanted of such funds is never met, so say that before you set one."`
+	Band    string `json:"band_percent,omitempty" jsonschema:"How many hundredths of the net worth a class may be from its target before off_target is true: above 0 and at most 100, with at most one decimal place. Left out is 5, also when a band was set before: setting replaces it with the rest."`
 	Remove  bool   `json:"remove,omitempty" jsonschema:"True to take the mix away. Give nothing else with it."`
 }
 
@@ -217,14 +223,15 @@ func addSetMixTool(s *sdk.Server, uc usecase.SetTargetMix) {
 				shares[f.class] = *share
 			}
 		}
+		band := r.optionalAmount("band_percent", in.Band)
 		// A percent that cannot be read is not one that was left out.
-		if len(r.problems) == 0 && in.Remove == (len(shares) > 0) {
+		if len(r.problems) == 0 && (in.Remove == (len(shares) > 0) || in.Remove && band != nil) {
 			r.check(errors.New("give either the percents, or remove"))
 		}
 		if err := errors.Join(r.problems...); err != nil {
 			return nil, mixOutput{}, err
 		}
-		n := usecase.SetTargetMixInput{Shares: shares}
+		n := usecase.SetTargetMixInput{Shares: shares, Band: band}
 		if in.Remove {
 			n.Shares = nil
 		}
@@ -309,6 +316,19 @@ func addSetGoalTool(s *sdk.Server, uc usecase.SetGoal) {
 	})
 }
 
+// worthShare is a part of the net worth, in one of the ways it is divided.
+type worthShare struct {
+	Name    string `json:"name"`
+	Value   string `json:"value_twd"`
+	Percent string `json:"percent,omitempty" jsonschema:"How much of total_twd it is, in hundredths. Left out when total_twd is not above zero."`
+}
+
+// The names of the shares that are of no account.
+const (
+	shareOfDealings      = "dealings_with_parties"
+	shareOfNoInstitution = "no_institution"
+)
+
 type worthLine struct {
 	Code     string `json:"code"`
 	Quantity string `json:"quantity" jsonschema:"Accounts, what parties owe the owner less what the owner owes them, and instalments still to be charged, together."`
@@ -317,20 +337,56 @@ type worthLine struct {
 	Value    string `json:"value_twd,omitempty"`
 }
 
-func addNetWorthTool(s *sdk.Server, uc usecase.GetNetWorth) {
+func addNetWorthTool(s *sdk.Server, uc usecase.GetNetWorth, institutions usecase.ListInstitutions) {
 	sdk.AddTool(s, &sdk.Tool{
 		Name: "get_net_worth",
 		Description: "Get what everything the owner has and owes is worth today in TWD: accounts, dealings with parties and instalments still to be charged, at today's rates and prices. Only confirmed transactions count. " +
+			"It divides that in three ways: by the class of what is held, by the kind of account and by institution. " +
 			"It says how far that is from the goal of the owner, and sets the mix that they want beside what it is made of, when they have set them. For how it changed in a month use get_monthly_review.",
 		Annotations: &sdk.ToolAnnotations{Title: "Net worth", ReadOnlyHint: true, OpenWorldHint: new(true)},
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, _ noInput) (*sdk.CallToolResult, worthOutput, error) {
 		// The months of a year tell what is saved in a month, which the goal is measured by.
-		out, err := uc.GetNetWorth(ctx, usecase.GetNetWorthInput{Goal: true, Mix: true})
+		out, err := uc.GetNetWorth(ctx, usecase.GetNetWorthInput{Composition: true, Goal: true, Mix: true})
 		if err != nil {
 			return nil, worthOutput{}, explainRead(err)
 		}
 		result := worthOutput{
 			Date: out.Day.Format(time.DateOnly), Total: out.Total.String(), Lines: make([]worthLine, len(out.Lines)), Goal: toGoal(out.Goal), Mix: toMix(out.Mix),
+			Unsettled: out.Unsettled,
+		}
+		share := func(name string, s usecase.NetWorthShare) worthShare {
+			return worthShare{Name: name, Value: s.Value.String(), Percent: optionalString(s.Percent)}
+		}
+		for _, s := range out.Classes {
+			result.ByClass = append(result.ByClass, share(mixClasses[s.Class], s.NetWorthShare))
+		}
+		for _, s := range out.AccountKinds {
+			name := s.AccountKind
+			if s.Dealings {
+				name = shareOfDealings
+			}
+			result.ByKind = append(result.ByKind, share(name, s.NetWorthShare))
+		}
+		if len(out.Institutions) > 0 {
+			// Archived ones too: an account of one may still hold something.
+			listed, err := institutions.ListInstitutions(ctx, usecase.ListInstitutionsInput{IncludeArchived: true})
+			if err != nil {
+				return nil, worthOutput{}, explainRead(err)
+			}
+			names := make(map[uuid.UUID]string, len(listed.Institutions))
+			for _, i := range listed.Institutions {
+				names[i.ID] = i.Name
+			}
+			for _, s := range out.Institutions {
+				name := shareOfNoInstitution
+				switch {
+				case s.Dealings:
+					name = shareOfDealings
+				case s.InstitutionID != nil:
+					name = names[*s.InstitutionID]
+				}
+				result.ByInstitution = append(result.ByInstitution, share(name, s.NetWorthShare))
+			}
 		}
 		for i, l := range out.Lines {
 			result.Lines[i] = worthLine{Code: l.Code, Quantity: l.Quantity.String(), Price: optionalString(l.Price), Value: optionalString(l.Value)}
@@ -351,7 +407,7 @@ type cashFlowOutput struct {
 	Due      string            `json:"to_pay_twd" jsonschema:"All payments together."`
 	Left     string            `json:"left_twd" jsonschema:"in_accounts_twd less to_pay_twd, with no income counted. Negative when the accounts do not pay for it."`
 	Payments []cashPaymentItem `json:"payments" jsonschema:"By their day, those of cards that have no day first."`
-	Months   []cashMonthItem   `json:"months" jsonschema:"The month of today and the five after it."`
+	Months   []cashMonthItem   `json:"months" jsonschema:"The month of today and those after it, as many as were asked for."`
 	Average  *cashAverageItem  `json:"average,omitempty" jsonschema:"Left out when no month that is over tells what one costs, and when a currency that is held has no rate."`
 	Without  []string          `json:"without_rate,omitempty" jsonschema:"Currencies that have no rate today. What is held, owed or charged in them is in nothing here: say so."`
 }
@@ -397,17 +453,21 @@ func nonZero(d decimal.Decimal) string {
 	return d.String()
 }
 
+type cashFlowInput struct {
+	Months int `json:"months,omitempty" jsonschema:"How many months to look at, the month of today among them: 1 to 24. Left out is 6."`
+}
+
 func addCashFlowTool(s *sdk.Server, uc usecase.GetCashFlow) {
 	sdk.AddTool(s, &sdk.Tool{
 		Name: "get_cash_flow",
-		Description: "Get what is known to be paid in this month and the five after it, in TWD, and whether the money in the accounts pays for it: what the cards owe, by the day each statement is due, " +
+		Description: "Get what is known to be paid in this month and those after it, six months in all unless months says another number, in TWD, and whether the money in the accounts pays for it: what the cards owe, by the day each statement is due, " +
 			"the instalments still to be charged, and the recurring charges that fall due after today. Only confirmed transactions count. " +
 			"It is not a guess of what will be spent: purchases that are not made yet are not in it, and no income is counted, so say that when you give left_twd. " +
 			"Not in it either: transactions dated after today, what a loan is to be paid back, and recurring charges that fell due and are not recorded, which get_recurring_charges has. " +
 			"A recurring charge that was recorded a few days before its day is in it twice until that day.",
 		Annotations: &sdk.ToolAnnotations{Title: "Cash flow", ReadOnlyHint: true, OpenWorldHint: new(true)},
-	}, func(ctx context.Context, _ *sdk.CallToolRequest, _ noInput) (*sdk.CallToolResult, cashFlowOutput, error) {
-		out, err := uc.GetCashFlow(ctx)
+	}, func(ctx context.Context, _ *sdk.CallToolRequest, in cashFlowInput) (*sdk.CallToolResult, cashFlowOutput, error) {
+		out, err := uc.GetCashFlow(ctx, usecase.GetCashFlowInput{Months: in.Months})
 		if err != nil {
 			return nil, cashFlowOutput{}, explainRead(err)
 		}

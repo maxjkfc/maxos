@@ -1100,6 +1100,11 @@ func TestWhatTheNetWorthIsMadeOf(t *testing.T) {
 	wantIn(t, kinds, "銀行戶頭", "150.0%", "往來", "20.0%", "信用卡", amount("−700.00", "TWD"), "−70.0%")
 	institutions := between(page, "淨資產依機構的價值與比例", "</table>")
 	wantIn(t, institutions, "好銀行", "80.1%", "往來", "沒有機構", amount("−0.50", "TWD"), ">—<")
+	// Each way has a picture of its table, in which what is owed is written and has no bar.
+	if n := strings.Count(page, `<svg`) - strings.Count(between(page, "<h2>每個月的變化</h2>", "</main>"), `<svg`); n != 3 {
+		t.Errorf("%d charts of what the net worth is made of, want one for each of the three ways", n)
+	}
+	wantIn(t, between(page, `<h3>依帳戶的種類</h3>`, "<table"), "淨資產依帳戶的種類", "信用卡", "−700.00 TWD")
 	if strings.Index(kinds, "銀行戶頭") > strings.Index(kinds, "信用卡") {
 		t.Error("the shares are not in the order of the use case")
 	}
@@ -1389,6 +1394,9 @@ func TestTheTargetMixOfTheNetWorth(t *testing.T) {
 	text = between(s.page("/app/networth"), "<h2>目標配置</h2>", "<h2>每個月的變化</h2>")
 	wantIn(t, text, "每一種離目標都不到 5 個百分點。")
 	wantNotIn(t, text, `class="current"`)
+	// A band that the owner set is written as it is, and not rounded to a whole number.
+	f.worth.Mix.Band = dec("2.5")
+	wantIn(t, between(s.page("/app/networth"), "<h2>目標配置</h2>", "<h2>每個月的變化</h2>"), "每一種離目標都不到 2.5 個百分點。")
 
 	// A ledger with nothing confirmed has what is wanted, and nothing to compare it with.
 	f.worth = usecase.GetNetWorthOutput{Mix: &usecase.NetWorthMix{Band: dec("5"), Shares: []usecase.NetWorthMixShare{
@@ -1406,6 +1414,19 @@ func TestTheCashFlow(t *testing.T) {
 	page := s.page("/app/cashflow")
 	wantIn(t, page, "接下來 1 個月已知要付的", "沒有已知要付的", "所以沒有「照平均」的數字")
 	wantNotIn(t, page, "就不夠了", "查不到 ")
+	// Six months are asked for unless the address says another number, which the page offers.
+	wantIn(t, page, `<a href="/app/cashflow?months=6" aria-current="true">6 個月</a>`, `<a href="/app/cashflow?months=24">24 個月</a>`)
+	if f.cashFlowMonths != usecase.CashFlowMonths {
+		t.Errorf("%d months were asked for, want %d", f.cashFlowMonths, usecase.CashFlowMonths)
+	}
+	if page := s.page("/app/cashflow?months=12"); f.cashFlowMonths != 12 || !strings.Contains(page, `<a href="/app/cashflow?months=12" aria-current="true">`) {
+		t.Errorf("months=12 asked for %d", f.cashFlowMonths)
+	}
+	for _, bad := range []string{"0", "25", "-1", "six", "6&months=12"} {
+		if res := s.get("/app/cashflow?months=" + bad); res.Code != http.StatusBadRequest {
+			t.Errorf("months=%s: %d, want 400", bad, res.Code)
+		}
+	}
 
 	late, due, rent := date(2026, time.November, 10), date(2026, time.December, 20), date(2026, time.December, 1)
 	f.cashFlow = usecase.CashFlow{

@@ -1,5 +1,6 @@
 {{define "content"}}{{with .Data}}
-<section class="card hero" aria-labelledby="hero-title">
+{{if .Spans}}<nav class="spans" aria-label="切換要看幾個月">{{range .Spans}}<a href="{{.Href}}"{{if .Selected}} aria-current="true"{{end}}>{{.Label}}</a>{{end}}</nav>
+{{end}}<section class="card hero" aria-labelledby="hero-title">
 <h2 class="card-title" id="hero-title">接下來 {{.Months}} 個月已知要付的</h2>
 <p class="hero-figure">{{template "amount" .Due}}</p>
 <p class="hero-sub muted"><span class="nowrap">帳戶裡的錢 {{template "amount" .Cash}}</span>　<span class="nowrap">付完還剩 {{template "amount" .Left}}</span></p>

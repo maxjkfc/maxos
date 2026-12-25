@@ -12,6 +12,16 @@ import (
 // it.
 const CashFlowMonths = 6
 
+// MaxCashFlowMonths is the most months the cash flow looks at.
+const MaxCashFlowMonths = 24
+
+// GetCashFlowInput says how many months to look at, the one of today among them: nothing is
+// CashFlowMonths, and less than one or more than MaxCashFlowMonths is
+// model.ErrCashFlowMonths.
+type GetCashFlowInput struct {
+	Months int
+}
+
 // GetCashFlow returns what is known to be paid in the months to come, and whether the money
 // in the accounts pays for it. Everything is in the base currency, at the rates of today, and
 // only confirmed transactions count.
@@ -36,7 +46,7 @@ const CashFlowMonths = 6
 // Average says what a month brought and cost lately, and CashMonth.AtHand what would be at
 // hand if the months to come were like those.
 type GetCashFlow interface {
-	GetCashFlow(ctx context.Context) (CashFlow, error)
+	GetCashFlow(ctx context.Context, in GetCashFlowInput) (CashFlow, error)
 }
 
 // CashFlow is the payments to come and the months that they fall in.
@@ -49,7 +59,7 @@ type CashFlow struct {
 	Due, Left decimal.Decimal
 	// Payments are by their day, those without one first.
 	Payments []CashPayment
-	// Months are the month of today and those after it, CashFlowMonths in all.
+	// Months are the month of today and those after it, as many as were asked for.
 	Months []CashMonth
 	// Average is nil when no month tells what one costs, and when a currency that is held has
 	// no rate.

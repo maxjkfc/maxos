@@ -1,7 +1,10 @@
 package web
 
 import (
+	"fmt"
 	"net/http"
+	"net/url"
+	"strconv"
 
 	"github.com/shopspring/decimal"
 
@@ -12,6 +15,8 @@ import (
 
 // cashFlowView is what is known to be paid in the months to come.
 type cashFlowView struct {
+	// Spans are the numbers of months to look at instead.
+	Spans           []spanLink
 	Day             string
 	Months          int
 	Cash, Due, Left amountView
@@ -53,10 +58,17 @@ type cashAverageView struct {
 
 func (h *handlers) cashFlow(r *http.Request) (webserver.Page, error) {
 	ctx := r.Context()
-	if _, err := queryOf(r); err != nil {
+	q, err := queryOf(r, "months")
+	if err != nil {
 		return webserver.Page{}, err
 	}
-	flow, err := h.p.GetCashFlow.GetCashFlow(ctx)
+	months := usecase.CashFlowMonths
+	if value := q.Get("months"); value != "" {
+		if months, err = strconv.Atoi(value); err != nil || months < 1 || months > usecase.MaxCashFlowMonths {
+			return webserver.Page{}, webserver.BadRequest(fmt.Sprintf("months 必須是 1 到 %d 的整數。", usecase.MaxCashFlowMonths))
+		}
+	}
+	flow, err := h.p.GetCashFlow.GetCashFlow(ctx, usecase.GetCashFlowInput{Months: months})
 	if err != nil {
 		return webserver.Page{}, fail(err)
 	}
@@ -64,8 +76,16 @@ func (h *handlers) cashFlow(r *http.Request) (webserver.Page, error) {
 	if err != nil {
 		return webserver.Page{}, fail(err)
 	}
-	return webserver.Page{Name: "cashflow", Title: "現金流預測", Nav: navCashFlow, Data: buildCashFlow(names, flow)}, nil
+	v := buildCashFlow(names, flow)
+	for _, n := range cashFlowSpans {
+		v.Spans = append(v.Spans, spanLink{Label: strconv.Itoa(n) + " 個月", Href: link("/app/cashflow", url.Values{"months": {strconv.Itoa(n)}}), Selected: n == months})
+	}
+	return webserver.Page{Name: "cashflow", Title: "現金流預測", Nav: navCashFlow, Data: v}, nil
 }
+
+// cashFlowSpans are the numbers of months that the page offers; any other up to
+// usecase.MaxCashFlowMonths is read from the address.
+var cashFlowSpans = []int{3, 6, 12, 24}
 
 func buildCashFlow(r *refs, in usecase.CashFlow) cashFlowView {
 	v := cashFlowView{

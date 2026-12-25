@@ -31,11 +31,25 @@ var (
 	ErrMixShareOutOfRange = errors.New("a share is 0 or more, with at most one decimal place")
 	// ErrMixNotWhole is returned for shares that do not add up to a hundred.
 	ErrMixNotWhole = errors.New("the shares must add up to 100")
+	// ErrMixBandOutOfRange is returned for a band that is not above nothing, is above a
+	// hundred, or has more than one decimal place.
+	ErrMixBandOutOfRange = errors.New("a band is above 0 and at most 100, with at most one decimal place")
 )
 
 // RebalanceBand is how many hundredths of the net worth a sort of thing is away from what is
-// wanted of it before that is pointed out.
+// wanted of it before that is pointed out, when the owner has said no other.
 var RebalanceBand = decimal.NewFromInt(5)
+
+// NewRebalanceBand returns the band that the owner said, or RebalanceBand for none.
+func NewRebalanceBand(band *decimal.Decimal) (decimal.Decimal, error) {
+	if band == nil {
+		return RebalanceBand, nil
+	}
+	if !band.IsPositive() || band.GreaterThan(decimal.NewFromInt(100)) || !band.Equal(band.Round(1)) {
+		return decimal.Decimal{}, fmt.Errorf("%w, not %s", ErrMixBandOutOfRange, band)
+	}
+	return *band, nil
+}
 
 // TargetMix is how many hundredths of the net worth the owner wants each sort of thing to be.
 // They add up to a hundred, and a sort that has none is wanted to be nothing.
@@ -89,8 +103,9 @@ type MixShare struct {
 // Compare sets what is wanted beside the values of the sorts of thing, which add up to the
 // net worth. It lists the sorts that something is wanted of or that there is something of,
 // in the order of MixClasses. The values that are wanted are rounded to the places and add
-// up to the net worth.
-func (m TargetMix) Compare(values map[MixClass]decimal.Decimal, worth decimal.Decimal, places int32) []MixShare {
+// up to the net worth. A sort that is band hundredths of the net worth or more away from what
+// is wanted of it is Off.
+func (m TargetMix) Compare(values map[MixClass]decimal.Decimal, worth decimal.Decimal, places int32, band decimal.Decimal) []MixShare {
 	var shares []MixShare
 	for _, class := range MixClasses {
 		if s := (MixShare{Class: class, Target: m[class], Value: values[class]}); !s.Target.IsZero() || !s.Value.IsZero() {
@@ -109,7 +124,7 @@ func (m TargetMix) Compare(values map[MixClass]decimal.Decimal, worth decimal.De
 		s := &shares[i]
 		percent, _ := PercentOf(s.Value, worth)
 		s.Percent, s.TargetValue, s.Move = &percent, &wanted[i], new(wanted[i].Sub(s.Value))
-		s.Off = s.Value.Shift(2).Sub(s.Target.Mul(worth)).Abs().GreaterThanOrEqual(RebalanceBand.Mul(worth))
+		s.Off = s.Value.Shift(2).Sub(s.Target.Mul(worth)).Abs().GreaterThanOrEqual(band.Mul(worth))
 	}
 	return shares
 }

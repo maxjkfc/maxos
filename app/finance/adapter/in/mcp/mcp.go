@@ -42,13 +42,15 @@ type Ports struct {
 	ProjectBudget usecase.SetNamedProjectBudget
 	Project       usecase.StartProject
 
-	Trade       usecase.NoteTrade
-	Shares      usecase.NoteShareChange
-	Instrument  usecase.AddInstrument
-	Account     usecase.AddAccount
-	NetWorth    usecase.GetNetWorth
-	Investments usecase.GetInvestments
-	Review      usecase.GetMonthlyReview
+	Trade      usecase.NoteTrade
+	Shares     usecase.NoteShareChange
+	Instrument usecase.AddInstrument
+	Account    usecase.AddAccount
+	NetWorth   usecase.GetNetWorth
+	// Institutions names the institutions that the net worth is divided by.
+	Institutions usecase.ListInstitutions
+	Investments  usecase.GetInvestments
+	Review       usecase.GetMonthlyReview
 
 	Compare      usecase.CompareStatement
 	PostingDates usecase.SetPostingDates
@@ -94,7 +96,7 @@ func NewRegistrar(p Ports) mcpserver.Registrar {
 		addRecordShareChangeTool(s, caller, p.Shares)
 		addInstrumentTool(s, p.Instrument)
 		addAccountTool(s, p.Account)
-		addNetWorthTool(s, p.NetWorth)
+		addNetWorthTool(s, p.NetWorth, p.Institutions)
 		addCashFlowTool(s, p.CashFlow)
 		addSetMixTool(s, p.Mix)
 		addInvestmentsTool(s, p.Investments)
@@ -238,7 +240,7 @@ var refusals = []error{
 	model.ErrEveryMonthsOutOfRange, usecase.ErrFirstDueTooOld, usecase.ErrChargeNotDue, usecase.ErrNotTheExpense, usecase.ErrUnknownCharge,
 	usecase.ErrCostNegative, usecase.ErrDayToCome, usecase.ErrNoCostBasis,
 	model.ErrGoalNotPositive, usecase.ErrGoalDayPast,
-	model.ErrMixClassUnknown, model.ErrMixShareOutOfRange, model.ErrMixNotWhole,
+	model.ErrMixClassUnknown, model.ErrMixShareOutOfRange, model.ErrMixNotWhole, model.ErrMixBandOutOfRange, model.ErrCashFlowMonths,
 	model.ErrInvalidAccountKind, model.ErrNotACard, model.ErrDayOutOfRange, model.ErrDueDayWithoutClosingDay, usecase.ErrInstitutionUnnamed,
 }
 

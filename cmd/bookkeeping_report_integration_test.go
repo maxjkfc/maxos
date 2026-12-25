@@ -57,6 +57,13 @@ func TestATradeIsNotedOfWhatWasAdded(t *testing.T) {
 	b.refused("record_trade", trade(map[string]any{"direction": "short", "fees": nil}), "refused", "want buy or sell")
 }
 
+// part is a share of the net worth, in one of the ways it is divided.
+type part struct {
+	Name    string
+	Value   string `json:"value_twd"`
+	Percent string
+}
+
 func TestTheReportsSayWhatIsKnownAndWhatIsNot(t *testing.T) {
 	b := newBooksOfAllKinds(t)
 	ctx := context.Background()
@@ -91,10 +98,30 @@ func TestTheReportsSayWhatIsKnownAndWhatIsNot(t *testing.T) {
 		Total    string   `json:"total_twd"`
 		Missing  []string `json:"without_price"`
 		Holdings []struct{ Code, Quantity string }
+		ByClass  []part `json:"by_class"`
+		ByKind   []part `json:"by_account_kind"`
+		ByInst   []part `json:"by_institution"`
 	}
 	b.ok("get_net_worth", map[string]any{}, &worth)
 	if worth.Total != "114200" || worth.Missing != nil || len(worth.Holdings) != 2 || worth.Holdings[1].Code != "BTC" {
 		t.Errorf("net worth %+v, want 84,200 and 30,000 of BTC", worth)
+	}
+	// The three ways it is divided, each of which adds up to it; an institution is named.
+	if got, want := fmt.Sprint(worth.ByClass), "[{twd 84200 73.7} {crypto 30000 26.3}]"; got != want {
+		t.Errorf("by class %s, want %s", got, want)
+	}
+	if got, want := fmt.Sprint(worth.ByKind), "[{bank 84200 73.7} {exchange 30000 26.3}]"; got != want {
+		t.Errorf("by kind of account %s, want %s", got, want)
+	}
+	sum := dec("0")
+	for _, p := range worth.ByInst {
+		sum = sum.Add(dec(p.Value))
+		if p.Name == "" || len(p.Name) == 36 {
+			t.Errorf("an institution is given as %q, want its name", p.Name)
+		}
+	}
+	if len(worth.ByInst) == 0 || !sum.Equal(dec("114200")) {
+		t.Errorf("by institution %+v adds up to %s", worth.ByInst, sum)
 	}
 	var held struct {
 		Realised    string `json:"realised_gain_twd"`
@@ -420,6 +447,12 @@ func TestTheCashFlowSaysWhatIsToBePaidAndWhen(t *testing.T) {
 			AtHand string `json:"at_hand_twd"`
 		}
 	}
+	// One month is asked for, and more than are read is refused.
+	b.ok("get_cash_flow", map[string]any{"months": 1}, &flow)
+	if len(flow.Months) != 1 || flow.Due != "2000" {
+		t.Errorf("of one month: %d months that pay %s, want only the 2,000 that is past due", len(flow.Months), flow.Due)
+	}
+	b.refused("get_cash_flow", map[string]any{"months": 25}, "refused", "1 to 24")
 	b.ok("get_cash_flow", map[string]any{}, &flow)
 	if got, want := fmt.Sprintln(flow.Cash, flow.Due, flow.Left, len(flow.Payments), len(flow.Months)), "49000 80150 -31150 11 6\n"; got != want {
 		t.Fatalf("in all %swant %s%+v", got, want, flow)
@@ -511,6 +544,19 @@ func TestTheOwnerSetsTheMixTheyWant(t *testing.T) {
 	b.ok("get_net_worth", map[string]any{}, &worth)
 	if worth.Mix == nil || fmt.Sprint(*worth.Mix) != fmt.Sprint(want) {
 		t.Errorf("the net worth says of it: %+v", worth.Mix)
+	}
+	// With a band of their own, what is 3 hundredths away is off too; without one it is five again.
+	b.refused("set_target_mix", map[string]any{"twd_percent": "100", "band_percent": "0"}, "refused", "above 0 and at most 100")
+	b.refused("set_target_mix", map[string]any{"remove": true, "band_percent": "3"}, "give either the percents, or remove")
+	got.Mix = nil
+	b.ok("set_target_mix", map[string]any{"twd_percent": "40", "foreign_currency_percent": "25", "crypto_percent": "27.5", "stock_percent": "4.5", "fund_percent": "3", "band_percent": "2.5"}, &got)
+	if m := got.Mix; m == nil || m.Band != "2.5" || !m.Shares[2].Off || !m.Shares[4].Off {
+		t.Errorf("with a band of 2.5: %+v", m)
+	}
+	got.Mix = nil
+	b.ok("set_target_mix", map[string]any{"twd_percent": "40", "foreign_currency_percent": "25", "crypto_percent": "27.5", "stock_percent": "4.5", "fund_percent": "3"}, &got)
+	if got.Mix == nil || fmt.Sprint(*got.Mix) != fmt.Sprint(want) {
+		t.Errorf("set again without a band: %+v", got.Mix)
 	}
 	// Set again, it takes the place of all of the other: the stock is no longer wanted, and is not listed.
 	got.Mix = nil

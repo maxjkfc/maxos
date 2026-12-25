@@ -238,9 +238,13 @@ type SetTargetMix interface {
 	SetTargetMix(ctx context.Context, in SetTargetMixInput) (SetTargetMixOutput, error)
 }
 
-// SetTargetMixInput is the mix. Nil Shares take away the one that is set.
+// SetTargetMixInput is the mix. Nil Shares take away the one that is set. Band is how many
+// hundredths of the net worth a sort of thing may be away from what is wanted of it before
+// that is pointed out: nil is model.RebalanceBand, and one that is not above nothing, is
+// above a hundred or has more than one decimal place is model.ErrMixBandOutOfRange.
 type SetTargetMixInput struct {
 	Shares map[NetWorthClass]decimal.Decimal
+	Band   *decimal.Decimal
 }
 
 // SetTargetMixOutput is the net worth of today, the codes of what has no price and is not in
