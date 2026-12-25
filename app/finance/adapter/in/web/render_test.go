@@ -1245,13 +1245,15 @@ func TestTheInvestments(t *testing.T) {
 	table := between(page, "各標的的成本、現值與損益", "</table>")
 	wantIn(t, table, "200.00", "含估計", "2026-11-20 訂正", "160.00", "2026-11-20", `amt neg">−20.00`, "算不出來", "查不到")
 	wantNotIn(t, page, "報酬率 <span", "，自 ")
+	// A gain is marked as one, and a loss is not: it has its own mark.
+	wantIn(t, table, `data-label="已實現損益" class="num pos">`, `data-label="未實現損益" class="num">`)
 
 	// The return: of a year or of less, with its sign, and a dash for what has none.
 	since := date(2025, time.March, 4)
 	f.invested.Return = &usecase.InvestmentReturn{Percent: dec("12.34"), Annualised: true, Since: since}
 	f.invested.Investments[0].Return = &usecase.InvestmentReturn{Percent: dec("-8.5"), Since: on}
 	page = s.page("/app/investments")
-	wantIn(t, between(page, `id="hero-title"`, "</section>"), `報酬率 <span class="amt">&#43;12.3%</span>`, "年化，自 2025-03-04")
+	wantIn(t, between(page, `id="hero-title"`, "</section>"), `報酬率 <span class="amt pos">&#43;12.3%</span>`, "年化，自 2025-03-04")
 	rows := strings.Split(between(page, "<tbody", "</tbody>"), "</tr>")
 	wantIn(t, rows[0], `data-label="報酬率" class="num"><span><span class="amt neg">−8.5%</span>`, "整段期間，未年化", "自 2026-11-20")
 	wantIn(t, rows[1], `data-label="報酬率" class="num">—<`)
@@ -1264,8 +1266,8 @@ func TestTheInvestments(t *testing.T) {
 		Own: usecase.InvestmentReturn{Percent: dec("33.3"), Since: since}, Return: usecase.InvestmentReturn{Percent: dec("70"), Since: since},
 	}}
 	hero := between(s.page("/app/investments"), `id="hero-title"`, "</section>")
-	wantIn(t, hero, "股票與基金和 0050 對照：", "你的現值 "+`<span class="amt">1,000.00`, `<span class="amt">&#43;33.3%</span>（整段期間，未年化）`,
-		"同樣的錢同一天買 0050：現值 "+`<span class="amt">1,440.00`, `報酬率 <span class="amt">&#43;70.0%</span>（整段期間，未年化）`, "你少 "+`<span class="amt">440.00`, "它是台股")
+	wantIn(t, hero, "股票與基金和 0050 對照：", "你的現值 "+`<span class="amt">1,000.00`, `<span class="amt pos">&#43;33.3%</span>（整段期間，未年化）`,
+		"同樣的錢同一天買 0050：現值 "+`<span class="amt">1,440.00`, `報酬率 <span class="amt pos">&#43;70.0%</span>（整段期間，未年化）`, "你少 "+`<span class="amt">440.00`, "它是台股")
 	wantNotIn(t, hero, "不含 2330", "的價格。", "加密貨幣和 BTC 對照")
 	// Some are left out, the market did worse, and its price is of an earlier day; the crypto
 	// is beside its own market, under that of the shares.
