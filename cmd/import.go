@@ -184,7 +184,7 @@ func importDrafts(ctx context.Context, uc importDeps) (int, error) {
 // newImportRetireCmd is the command the owner stops using the import with. It needs no
 // file: it says what retiring does, and does it with --yes.
 func newImportRetireCmd() *cobra.Command {
-	var yes bool
+	var yes, withDrafts bool
 	c := &cobra.Command{
 		Use:   "retire",
 		Short: "Stop using the import for good: apply, confirm and void then do nothing, and the tools may change what the import recorded",
@@ -207,6 +207,12 @@ func newImportRetireCmd() *cobra.Command {
 				if drafts > 0 {
 					left = fmt.Sprintf("帳本裡還有 %d 筆匯入的草稿沒有確認。停用之後它們要用工具確認或捨棄，而那幾個月 MOZE 的餘額調整不會再對帳：要的話先 confirm 那幾個月（status 的「草稿」與「待對帳」兩欄）。\n", drafts)
 				}
+				if yes && drafts > 0 && !withDrafts {
+					if _, err := fmt.Fprint(w, left); err != nil {
+						return err
+					}
+					return errors.New("還有匯入的草稿，什麼都沒有動。先 confirm 那幾個月；不要它們的餘額調整，就加上 --with-drafts 再執行一次")
+				}
 				if !yes {
 					_, err := fmt.Fprint(w, "停用匯入之後：\n"+
 						"- apply、confirm、void 不再執行；plan、status、verify 還能看。\n"+
@@ -214,12 +220,15 @@ func newImportRetireCmd() *cobra.Command {
 						"- 不能復原：工具改過匯入的交易與帳戶名稱之後，匯入認不出自己記的東西，再匯入會重複。\n"+
 						"要匯入的月份都要先 apply 並 confirm 完再停用：MOZE 的餘額調整是 confirm 的時候才對帳的；停用之後還沒進帳本的只能用工具或手機一筆一筆記。\n"+
 						left+
-						"什麼都沒有動。確定要停用，加上 --yes 再執行一次。\n")
+						"什麼都沒有動。確定要停用，加上 --yes 再執行一次（還有匯入的草稿時要再加 --with-drafts）。\n")
 					return err
 				}
 				out, err := uc.Retire.RetireImport(ctx)
 				if err != nil {
 					return err
+				}
+				if drafts > 0 {
+					left = fmt.Sprintf("還有 %d 筆匯入的草稿：用工具確認或捨棄。那幾個月 MOZE 的餘額調整不會再做，餘額不對的帳戶用工具對帳。\n", drafts)
 				}
 				_, err = fmt.Fprintf(w, "匯入已停用（%s）。\n%s", out.RetiredAt.Local().Format(time.DateOnly), left)
 				return err
@@ -227,6 +236,7 @@ func newImportRetireCmd() *cobra.Command {
 		},
 	}
 	c.Flags().BoolVar(&yes, "yes", false, "retire the import; without it nothing is changed. It cannot be undone")
+	c.Flags().BoolVar(&withDrafts, "with-drafts", false, "retire it though drafts of the import are left, whose months are then never reconciled with MOZE's balance adjustments")
 	return c
 }
 

@@ -346,7 +346,7 @@ func TestThePageThatNotesAnExpense(t *testing.T) {
 		for _, tt := range []struct {
 			err  error
 			want int
-		}{{&usecase.NotNotedError{ID: seqID(5)}, 400}, {model.ErrNotDraft, 400}, {model.ErrPartOfPlan, 400}, {model.ErrNotFound, 404}, {errors.New("boom"), 500}} {
+		}{{&usecase.NotNotedError{ID: seqID(5)}, 400}, {&usecase.NotRecordableError{ID: seqID(5), What: "an opening balance"}, 400}, {model.ErrNotDraft, 400}, {model.ErrPartOfPlan, 400}, {model.ErrNotFound, 404}, {errors.New("boom"), 500}} {
 			n.draftErr = tt.err
 			res := s.send(path, url.Values{})
 			if res.Code != tt.want {

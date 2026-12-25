@@ -101,7 +101,7 @@ func addListDraftsTool(s *sdk.Server, list usecase.ListNotedDrafts) {
 		Name: "list_drafts",
 		Description: "List the drafts recorded with these tools that wait for the owner to confirm them. " +
 			"Show them to the owner before asking for a confirmation. Drafts of an import are not listed: find_transactions (status draft) shows them, " +
-			"and once the owner has retired the import they are confirmed and discarded as the others are.",
+			"and once the owner has retired the import they are confirmed as the others are, and discarded too, but an opening balance and an instalment plan, which these tools cannot record again.",
 		Annotations: &sdk.ToolAnnotations{Title: "Drafts to confirm", ReadOnlyHint: true, OpenWorldHint: new(false)},
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, in listInput) (*sdk.CallToolResult, listOutput, error) {
 		out, err := list.ListNotedDrafts(ctx, usecase.ListNotedDraftsInput{Limit: in.Limit, Offset: in.Offset})
@@ -164,6 +164,7 @@ func addDiscardDraftTool(s *sdk.Server, discard usecase.DiscardNotedDraft) {
 		Name: "discard_draft",
 		Description: "Delete one draft that the owner says is wrong or not wanted. The owner's original words stay in the inbox. " +
 			"A draft of an import (recorded_by_tools false), which can be discarded once the owner has retired the import, has no words there: it is gone for good, so say so before. " +
+			"An opening balance and an instalment plan of the import are not discarded: these tools cannot record them again. " +
 			"A confirmed transaction cannot be discarded: void it.",
 		Annotations: &sdk.ToolAnnotations{
 			Title: "Discard draft", IdempotentHint: true, DestructiveHint: new(true), OpenWorldHint: new(false),

@@ -676,8 +676,13 @@ func TestARetiredImportChangesNothing(t *testing.T) {
 		t.Errorf("retire without --yes printed:\n%s", out)
 	}
 	e.must("apply") // it is still in use
-	if out := e.must("retire", "--yes"); !strings.Contains(out, "匯入已停用") {
-		t.Errorf("retire --yes printed:\n%s", out)
+	// While drafts of the import are left, --yes alone is not enough.
+	if out, err := e.moze("retire", "--yes"); err == nil || !strings.Contains(err.Error(), "--with-drafts") {
+		t.Errorf("retire --yes with drafts left: err = %v, printed:\n%s", err, out)
+	}
+	e.must("apply") // and still in use
+	if out := e.must("retire", "--yes", "--with-drafts"); !strings.Contains(out, "匯入已停用") || strings.Contains(out, "先 confirm") {
+		t.Errorf("retire --yes --with-drafts printed:\n%s", out)
 	}
 	for _, args := range [][]string{{"apply"}, {"confirm", "--month", "2026-01"}, {"void"}} {
 		if out, err := e.moze(args...); err == nil || !strings.Contains(err.Error(), "匯入已經停用") {
@@ -697,7 +702,7 @@ func TestARetiredImportChangesNothing(t *testing.T) {
 	if out, err := e.moze("apply"); err == nil || !strings.Contains(err.Error(), "匯入已經停用") {
 		t.Errorf("apply with no export after retiring: err = %v, printed:\n%s", err, out)
 	}
-	if out := e.must("retire", "--yes"); !strings.Contains(out, "已經在") {
+	if out := e.must("retire", "--yes", "--with-drafts"); !strings.Contains(out, "已經在") {
 		t.Errorf("retire again printed:\n%s", out)
 	}
 }
