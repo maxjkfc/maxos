@@ -67,8 +67,9 @@ type Service struct {
 }
 
 var (
-	_ usecase.FetchInvoices = (*Service)(nil)
-	_ usecase.GetInvoices   = (*Service)(nil)
+	_ usecase.FetchInvoices   = (*Service)(nil)
+	_ usecase.GetInvoices     = (*Service)(nil)
+	_ usecase.GetInvoiceFetch = (*Service)(nil)
 )
 
 // New returns the use cases. A fetch runs in a goroutine of its own.
@@ -79,8 +80,8 @@ func New(r repo.InvoiceRepo, t tx.Transactor, src invoices.Source, a advisor.Adv
 	}
 }
 
-// Module provides the use cases to the Fx graph as usecase.FetchInvoices and GetInvoices,
-// backed by one Service. It needs a repo.InvoiceRepo, a tx.Transactor, an invoices.Source,
+// Module provides the use cases to the Fx graph as usecase.FetchInvoices, GetInvoices and
+// GetInvoiceFetch, backed by one Service. It needs a repo.InvoiceRepo, a tx.Transactor, an invoices.Source,
 // an advisor.Advisor, the Settings, the use cases of Books, the clock and the logger.
 func Module() fx.Option {
 	return fx.Provide(fx.Annotate(
@@ -93,6 +94,7 @@ func Module() fx.Option {
 		},
 		fx.As(new(usecase.FetchInvoices)),
 		fx.As(new(usecase.GetInvoices)),
+		fx.As(new(usecase.GetInvoiceFetch)),
 	))
 }
 
@@ -107,7 +109,12 @@ func (s *Service) FetchInvoices(ctx context.Context, in usecase.FetchInvoicesInp
 	if err != nil {
 		return usecase.FetchInvoicesOutput{}, fmt.Errorf("fetch the invoices: %w", err)
 	}
-	fetch := model.NewInvoiceFetch(id, in.Actor, now)
+	fetch := model.NewInvoiceFetch(id, in.Actor, in.Scheduled, now)
+	// The clock and the owner have a day's fetches each: neither uses up the other's.
+	most := usecase.MaxInvoiceFetchesADay
+	if in.Scheduled {
+		most = usecase.MaxScheduledInvoiceFetchesADay
+	}
 	var pending *uuid.UUID
 	err = s.tx.WithinTx(ctx, func(ctx context.Context) error {
 		if err := s.repo.Lock(ctx); err != nil {
@@ -117,11 +124,11 @@ func (s *Service) FetchInvoices(ctx context.Context, in usecase.FetchInvoicesInp
 		if pending, err = s.repo.PendingFetchSince(ctx, now.Add(-lostAfter)); err != nil || pending != nil {
 			return err
 		}
-		asked, err := s.repo.CountFetchesSince(ctx, startOfDay(now))
+		asked, err := s.repo.CountFetchesSince(ctx, startOfDay(now), in.Scheduled)
 		if err != nil {
 			return err
 		}
-		if asked >= usecase.MaxInvoiceFetchesADay {
+		if asked >= most {
 			return model.ErrInvoiceFetchLimit
 		}
 		return s.repo.CreateFetch(ctx, fetch)
@@ -192,22 +199,32 @@ func whyNot(err error) model.AnalysisFailure {
 	return advisor.WhyNot(err)
 }
 
+// GetInvoiceFetch returns the last fetch as it stands now.
+func (s *Service) GetInvoiceFetch(ctx context.Context) (*usecase.InvoiceFetch, error) {
+	last, err := s.repo.LastFetch(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("get the last fetch of the invoices: %w", err)
+	}
+	if last == nil {
+		return nil, nil
+	}
+	out := &usecase.InvoiceFetch{
+		ID: last.ID, Status: string(last.Status), Failure: string(last.Failure), Found: last.Found,
+		Model: last.Model, InputTokens: last.InputTokens, OutputTokens: last.OutputTokens,
+		Actor: last.Actor, RequestedAt: last.RequestedAt, FinishedAt: last.FinishedAt,
+	}
+	if last.Status == model.AnalysisPending && s.clock.Now().Sub(last.RequestedAt) > lostAfter {
+		out.Status, out.Failure = string(model.AnalysisFailed), string(model.AnalysisFailedInterrupted)
+	}
+	return out, nil
+}
+
 // GetInvoices returns the last fetch as it stands now and the invoices of the latest days.
 func (s *Service) GetInvoices(ctx context.Context) (usecase.Invoices, error) {
 	out := usecase.Invoices{Account: s.settings.Account, Since: s.settings.Since}
-	last, err := s.repo.LastFetch(ctx)
-	if err != nil {
-		return usecase.Invoices{}, fmt.Errorf("get the invoices: %w", err)
-	}
-	if last != nil {
-		out.Last = &usecase.InvoiceFetch{
-			ID: last.ID, Status: string(last.Status), Failure: string(last.Failure), Found: last.Found,
-			Model: last.Model, InputTokens: last.InputTokens, OutputTokens: last.OutputTokens,
-			Actor: last.Actor, RequestedAt: last.RequestedAt, FinishedAt: last.FinishedAt,
-		}
-		if last.Status == model.AnalysisPending && s.clock.Now().Sub(last.RequestedAt) > lostAfter {
-			out.Last.Status, out.Last.Failure = string(model.AnalysisFailed), string(model.AnalysisFailedInterrupted)
-		}
+	var err error
+	if out.Last, err = s.GetInvoiceFetch(ctx); err != nil {
+		return usecase.Invoices{}, err
 	}
 	recent, err := s.repo.Recent(ctx, usecase.MaxRecentInvoices)
 	if err != nil {

@@ -15,6 +15,8 @@ CREATE TABLE fin_invoice_fetch (
     input_tokens  integer NOT NULL DEFAULT 0,
     output_tokens integer NOT NULL DEFAULT 0,
     actor         text NOT NULL,
+    -- Whether the clock asked for it, and not the owner: the two are counted apart.
+    scheduled     boolean NOT NULL DEFAULT false,
     requested_at  timestamptz NOT NULL,
     finished_at   timestamptz,
     CONSTRAINT fin_invoice_fetch_status_check CHECK (status IN ('pending', 'done', 'failed')),
@@ -24,9 +26,9 @@ CREATE TABLE fin_invoice_fetch (
 
 CREATE INDEX fin_invoice_fetch_requested_at_idx ON fin_invoice_fetch (requested_at DESC);
 
--- An invoice that was fetched and dealt with: noted as a draft, or not noted, with why. It
--- is here so that it is dealt with once. A number is of a term: the same number comes
--- again in a later one.
+-- An invoice that was fetched: noted as a draft, not noted, with why, or waiting to be
+-- tried again by the next fetch. It is here so that it is dealt with once. A number is of
+-- a term: the same number comes again in a later one.
 CREATE TABLE fin_invoice (
     term           text NOT NULL,
     number         text NOT NULL,
@@ -39,11 +41,16 @@ CREATE TABLE fin_invoice (
     -- The draft it was noted as. The draft may be discarded later; the invoice is then
     -- still dealt with, and is not noted again.
     transaction_id uuid REFERENCES fin_transaction (id) ON DELETE SET NULL,
-    -- Why it was not noted, as a word; empty when it was.
+    -- Why it was not noted, as a word; empty when it was, and 'waiting' while it is still
+    -- to be tried again. One that waits with a category is one whose noting was begun.
     skipped        text NOT NULL DEFAULT '',
+    -- How often it was tried and left waiting.
+    attempts       integer NOT NULL DEFAULT 0,
     fetch_id       uuid NOT NULL REFERENCES fin_invoice_fetch (id),
     created_at     timestamptz NOT NULL DEFAULT now(),
-    PRIMARY KEY (term, number)
+    PRIMARY KEY (term, number),
+    CONSTRAINT fin_invoice_noted_check CHECK (transaction_id IS NULL OR skipped = ''),
+    CONSTRAINT fin_invoice_attempts_check CHECK (attempts >= 0)
 );
 
 CREATE INDEX fin_invoice_day_idx ON fin_invoice (day DESC);

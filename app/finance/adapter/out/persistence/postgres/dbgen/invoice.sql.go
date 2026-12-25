@@ -14,31 +14,40 @@ import (
 )
 
 const countInvoiceFetchesSince = `-- name: CountInvoiceFetchesSince :one
-SELECT count(*) FROM fin_invoice_fetch WHERE requested_at >= $1
+SELECT count(*) FROM fin_invoice_fetch WHERE requested_at >= $1 AND scheduled = $2
 `
 
-func (q *Queries) CountInvoiceFetchesSince(ctx context.Context, requestedAt time.Time) (int64, error) {
-	row := q.db.QueryRow(ctx, countInvoiceFetchesSince, requestedAt)
+type CountInvoiceFetchesSinceParams struct {
+	RequestedAt time.Time
+	Scheduled   bool
+}
+
+// Those the clock asked for and those the owner asked for are counted apart.
+func (q *Queries) CountInvoiceFetchesSince(ctx context.Context, arg CountInvoiceFetchesSinceParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countInvoiceFetchesSince, arg.RequestedAt, arg.Scheduled)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
 }
 
-const countInvoicesToldAsThere = `-- name: CountInvoicesToldAsThere :one
+const countInvoicesStandingFor = `-- name: CountInvoicesStandingFor :one
 SELECT count(*) FROM fin_invoice
-WHERE day = $1 AND currency = $2 AND amount = $3 AND skipped = 'twice'
+WHERE day = $1 AND currency = $2 AND amount = $3
+  AND (skipped = 'twice' OR (skipped = '' AND transaction_id IS NULL))
 `
 
-type CountInvoicesToldAsThereParams struct {
+type CountInvoicesStandingForParams struct {
 	Day      time.Time
 	Currency string
 	Amount   decimal.Decimal
 }
 
-// How many invoices of a day, a currency and an amount were not noted because an expense
-// like them was there already: each stands for one such expense.
-func (q *Queries) CountInvoicesToldAsThere(ctx context.Context, arg CountInvoicesToldAsThereParams) (int64, error) {
-	row := q.db.QueryRow(ctx, countInvoicesToldAsThere, arg.Day, arg.Currency, arg.Amount)
+// How many invoices of a day, a currency and an amount stand for an expense that is or may
+// be in the ledger and is not known as theirs: those not noted because an expense like
+// them was there already, and those noted whose draft is gone, which was discarded or
+// changed into another transaction.
+func (q *Queries) CountInvoicesStandingFor(ctx context.Context, arg CountInvoicesStandingForParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countInvoicesStandingFor, arg.Day, arg.Currency, arg.Amount)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -108,7 +117,7 @@ func (q *Queries) FinishInvoiceFetch(ctx context.Context, arg FinishInvoiceFetch
 }
 
 const getLastInvoiceFetch = `-- name: GetLastInvoiceFetch :one
-SELECT id, status, failure, found, model, input_tokens, output_tokens, actor, requested_at, finished_at
+SELECT id, status, failure, found, model, input_tokens, output_tokens, actor, scheduled, requested_at, finished_at
 FROM fin_invoice_fetch
 ORDER BY requested_at DESC, id DESC
 LIMIT 1
@@ -127,6 +136,7 @@ func (q *Queries) GetLastInvoiceFetch(ctx context.Context) (FinInvoiceFetch, err
 		&i.InputTokens,
 		&i.OutputTokens,
 		&i.Actor,
+		&i.Scheduled,
 		&i.RequestedAt,
 		&i.FinishedAt,
 	)
@@ -147,57 +157,25 @@ func (q *Queries) GetPendingInvoiceFetchSince(ctx context.Context, requestedAt t
 	return id, err
 }
 
-const insertInvoice = `-- name: InsertInvoice :exec
-INSERT INTO fin_invoice (term, number, day, amount, currency, seller, description, category, transaction_id, skipped, fetch_id)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-ON CONFLICT (term, number) DO NOTHING
-`
-
-type InsertInvoiceParams struct {
-	Term          string
-	Number        string
-	Day           time.Time
-	Amount        decimal.Decimal
-	Currency      string
-	Seller        string
-	Description   string
-	Category      string
-	TransactionID uuid.NullUUID
-	Skipped       string
-	FetchID       uuid.UUID
-}
-
-// An invoice that is here already stays as it is: it was dealt with.
-func (q *Queries) InsertInvoice(ctx context.Context, arg InsertInvoiceParams) error {
-	_, err := q.db.Exec(ctx, insertInvoice,
-		arg.Term,
-		arg.Number,
-		arg.Day,
-		arg.Amount,
-		arg.Currency,
-		arg.Seller,
-		arg.Description,
-		arg.Category,
-		arg.TransactionID,
-		arg.Skipped,
-		arg.FetchID,
-	)
-	return err
-}
-
 const insertInvoiceFetch = `-- name: InsertInvoiceFetch :exec
-INSERT INTO fin_invoice_fetch (id, actor, requested_at)
-VALUES ($1, $2, $3)
+INSERT INTO fin_invoice_fetch (id, actor, scheduled, requested_at)
+VALUES ($1, $2, $3, $4)
 `
 
 type InsertInvoiceFetchParams struct {
 	ID          uuid.UUID
 	Actor       string
+	Scheduled   bool
 	RequestedAt time.Time
 }
 
 func (q *Queries) InsertInvoiceFetch(ctx context.Context, arg InsertInvoiceFetchParams) error {
-	_, err := q.db.Exec(ctx, insertInvoiceFetch, arg.ID, arg.Actor, arg.RequestedAt)
+	_, err := q.db.Exec(ctx, insertInvoiceFetch,
+		arg.ID,
+		arg.Actor,
+		arg.Scheduled,
+		arg.RequestedAt,
+	)
 	return err
 }
 
@@ -227,23 +205,36 @@ func (q *Queries) ListInvoiceDraftsSince(ctx context.Context, day time.Time) ([]
 	return items, nil
 }
 
-const listInvoiceNumbers = `-- name: ListInvoiceNumbers :many
-SELECT number FROM fin_invoice WHERE term = $1
+const listInvoicesOfTerm = `-- name: ListInvoicesOfTerm :many
+SELECT number, skipped, category, attempts FROM fin_invoice WHERE term = $1
 `
 
-func (q *Queries) ListInvoiceNumbers(ctx context.Context, term string) ([]string, error) {
-	rows, err := q.db.Query(ctx, listInvoiceNumbers, term)
+type ListInvoicesOfTermRow struct {
+	Number   string
+	Skipped  string
+	Category string
+	Attempts int32
+}
+
+// What is stored of each invoice of a term that tells whether it is dealt with.
+func (q *Queries) ListInvoicesOfTerm(ctx context.Context, term string) ([]ListInvoicesOfTermRow, error) {
+	rows, err := q.db.Query(ctx, listInvoicesOfTerm, term)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []string
+	var items []ListInvoicesOfTermRow
 	for rows.Next() {
-		var number string
-		if err := rows.Scan(&number); err != nil {
+		var i ListInvoicesOfTermRow
+		if err := rows.Scan(
+			&i.Number,
+			&i.Skipped,
+			&i.Category,
+			&i.Attempts,
+		); err != nil {
 			return nil, err
 		}
-		items = append(items, number)
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -252,7 +243,7 @@ func (q *Queries) ListInvoiceNumbers(ctx context.Context, term string) ([]string
 }
 
 const listRecentInvoices = `-- name: ListRecentInvoices :many
-SELECT term, number, day, amount, currency, seller, description, category, transaction_id, skipped, fetch_id, created_at
+SELECT term, number, day, amount, currency, seller, description, category, transaction_id, skipped, attempts, fetch_id, created_at
 FROM fin_invoice
 ORDER BY day DESC, term DESC, number DESC
 LIMIT $1
@@ -278,6 +269,7 @@ func (q *Queries) ListRecentInvoices(ctx context.Context, limit int32) ([]FinInv
 			&i.Category,
 			&i.TransactionID,
 			&i.Skipped,
+			&i.Attempts,
 			&i.FetchID,
 			&i.CreatedAt,
 		); err != nil {
@@ -299,5 +291,49 @@ SELECT pg_advisory_xact_lock(hashtextextended('fin_invoice_fetch', 0))
 // looks at the fetches and begins one more.
 func (q *Queries) LockInvoiceFetches(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, lockInvoiceFetches)
+	return err
+}
+
+const putInvoice = `-- name: PutInvoice :exec
+INSERT INTO fin_invoice (term, number, day, amount, currency, seller, description, category, transaction_id, skipped, attempts, fetch_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+ON CONFLICT (term, number) DO UPDATE
+SET day = EXCLUDED.day, amount = EXCLUDED.amount, currency = EXCLUDED.currency, seller = EXCLUDED.seller,
+    description = EXCLUDED.description, category = EXCLUDED.category, transaction_id = EXCLUDED.transaction_id,
+    skipped = EXCLUDED.skipped, attempts = EXCLUDED.attempts, fetch_id = EXCLUDED.fetch_id
+WHERE fin_invoice.skipped = 'waiting'
+`
+
+type PutInvoiceParams struct {
+	Term          string
+	Number        string
+	Day           time.Time
+	Amount        decimal.Decimal
+	Currency      string
+	Seller        string
+	Description   string
+	Category      string
+	TransactionID uuid.NullUUID
+	Skipped       string
+	Attempts      int32
+	FetchID       uuid.UUID
+}
+
+// An invoice that is waiting is stored anew; one that was dealt with stays as it is.
+func (q *Queries) PutInvoice(ctx context.Context, arg PutInvoiceParams) error {
+	_, err := q.db.Exec(ctx, putInvoice,
+		arg.Term,
+		arg.Number,
+		arg.Day,
+		arg.Amount,
+		arg.Currency,
+		arg.Seller,
+		arg.Description,
+		arg.Category,
+		arg.TransactionID,
+		arg.Skipped,
+		arg.Attempts,
+		arg.FetchID,
+	)
 	return err
 }

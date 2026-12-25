@@ -1164,6 +1164,9 @@ func TestMigration0021GoesDownUnlessInvoicesWereFetched(t *testing.T) {
 	if _, err := pool.Exec(ctx, invoice, "11612", id); err != nil {
 		t.Errorf("the same number in another term: %v", err)
 	}
+	if _, err := pool.Exec(ctx, `UPDATE fin_invoice SET attempts = -1 WHERE term = '11612'`); err == nil || pgError(t, err).ConstraintName != "fin_invoice_attempts_check" {
+		t.Errorf("fewer attempts than none: %v", err)
+	}
 	if _, err := provider.Down(ctx); err == nil {
 		t.Fatal("Down succeeded and dropped what was fetched")
 	}

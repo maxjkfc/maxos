@@ -2,6 +2,8 @@ package cmd_test
 
 import (
 	"context"
+	"errors"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"slices"
@@ -11,8 +13,10 @@ import (
 	"time"
 
 	"go.uber.org/fx"
+	"go.uber.org/fx/fxtest"
 
 	financeinvoice "github.com/maxjkfc/maxos/app/finance/usecase/invoice"
+	financeusecase "github.com/maxjkfc/maxos/app/finance/usecase/port/in/usecase"
 	financeinvoices "github.com/maxjkfc/maxos/app/finance/usecase/port/out/invoices"
 	financerate "github.com/maxjkfc/maxos/app/finance/usecase/port/out/rate"
 	"github.com/maxjkfc/maxos/cmd"
@@ -150,5 +154,63 @@ func TestTheInvoicesFetchedOnThePagesBecomeDrafts(t *testing.T) {
 	}
 	if got := b.balances(); !slices.Equal(got, []string{"國泰Cube 信用卡 -135 TWD"}) {
 		t.Errorf("the accounts hold %v, want what was confirmed", got)
+	}
+}
+
+// clockedFetches is what the clock asks to be fetched, answering as a test says.
+type clockedFetches struct {
+	mu      sync.Mutex
+	asked   []financeusecase.FetchInvoicesInput
+	at      []time.Time
+	already bool
+	fails   error
+}
+
+func (c *clockedFetches) FetchInvoices(_ context.Context, in financeusecase.FetchInvoicesInput) (financeusecase.FetchInvoicesOutput, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.asked, c.at = append(c.asked, in), append(c.at, time.Now())
+	return financeusecase.FetchInvoicesOutput{Already: c.already}, c.fails
+}
+
+func (c *clockedFetches) times() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.asked)
+}
+
+// The invoices are fetched a while after the app starts and again and again after, as the
+// clock's and not the owner's; sooner when another fetch was still at it; on after one that
+// failed; and no more once the app stops.
+func TestTheClockHasTheInvoicesFetchedUntilTheAppStops(t *testing.T) {
+	for name, tt := range map[string]struct {
+		fetches      *clockedFetches
+		every, again time.Duration
+	}{
+		"each fetch begins one":   {&clockedFetches{}, 30 * time.Millisecond, time.Hour},
+		"another was still at it": {&clockedFetches{already: true}, time.Hour, 30 * time.Millisecond},
+		"each fetch is refused":   {&clockedFetches{fails: errors.New("no more today")}, 30 * time.Millisecond, time.Hour},
+	} {
+		lc := fxtest.NewLifecycle(t)
+		cmd.FetchInvoicesByTheClock(lc, tt.fetches, 30*time.Millisecond, tt.every, tt.again, slog.New(slog.DiscardHandler))
+		if tt.fetches.times() != 0 {
+			t.Errorf("%s: fetched before the app started", name)
+		}
+		lc.RequireStart()
+		for deadline := time.Now().Add(5 * time.Second); tt.fetches.times() < 3 && time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+		}
+		lc.RequireStop()
+		got := tt.fetches.times()
+		if got < 3 {
+			t.Errorf("%s: fetched %d times, want it again and again", name, got)
+			continue
+		}
+		if in := tt.fetches.asked[0]; !in.Scheduled || in.Actor != "schedule" {
+			t.Errorf("%s: asked as %+v, want as the clock", name, in)
+		}
+		time.Sleep(100 * time.Millisecond)
+		if after := tt.fetches.times(); after != got {
+			t.Errorf("%s: fetched %d times more after the app stopped", name, after-got)
+		}
 	}
 }

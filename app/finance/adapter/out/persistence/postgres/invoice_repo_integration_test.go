@@ -3,7 +3,6 @@ package postgres_test
 import (
 	"context"
 	"reflect"
-	"slices"
 	"testing"
 	"time"
 
@@ -30,7 +29,7 @@ func TestAFetchOfTheInvoicesAndWhatItDealtWithAreKept(t *testing.T) {
 	asked := time.Date(2026, 12, 25, 9, 30, 0, 0, time.UTC)
 	begin := func(at time.Time) model.InvoiceFetch {
 		t.Helper()
-		f := model.NewInvoiceFetch(uuid.New(), "schedule", at)
+		f := model.NewInvoiceFetch(uuid.Must(uuid.NewV7()), "schedule", true, at)
 		if err := invoices.CreateFetch(ctx, f); err != nil {
 			t.Fatalf("CreateFetch: %v", err)
 		}
@@ -54,7 +53,7 @@ func TestAFetchOfTheInvoicesAndWhatItDealtWithAreKept(t *testing.T) {
 	}
 	want := model.InvoiceFetch{
 		ID: first.ID, Status: model.AnalysisDone, Found: 74, Model: "claude-sonnet-5-6", InputTokens: 6984, OutputTokens: 2723,
-		Actor: "schedule", RequestedAt: asked, FinishedAt: &done,
+		Actor: "schedule", Scheduled: true, RequestedAt: asked, FinishedAt: &done,
 	}
 	got, err := invoices.LastFetch(ctx)
 	if err != nil || got == nil {
@@ -73,11 +72,26 @@ func TestAFetchOfTheInvoicesAndWhatItDealtWithAreKept(t *testing.T) {
 	if got, err := invoices.LastFetch(ctx); err != nil || got.ID != second.ID || got.Status != model.AnalysisFailed || got.Failure != model.InvoiceFetchFailedKey || got.Found != 2 {
 		t.Errorf("the last fetch is %+v, %v", got, err)
 	}
-	if n, err := invoices.CountFetchesSince(ctx, asked.Add(time.Minute)); err != nil || n != 1 {
-		t.Errorf("CountFetchesSince: %d, %v, want 1", n, err)
+	// Those the clock asked for and those the owner asked for are counted apart; of two
+	// of the same moment the one that was made later is the last.
+	owners := model.NewInvoiceFetch(uuid.Must(uuid.NewV7()), "max@example.com", false, asked.Add(time.Hour))
+	if err := invoices.CreateFetch(ctx, owners); err != nil {
+		t.Fatalf("CreateFetch: %v", err)
+	}
+	if got, err := invoices.LastFetch(ctx); err != nil || got.ID != owners.ID || got.Scheduled {
+		t.Errorf("the last of two of one moment is %+v, %v", got, err)
+	}
+	for scheduled, want := range map[bool]int{true: 2, false: 1} {
+		if n, err := invoices.CountFetchesSince(ctx, asked, scheduled); err != nil || n != want {
+			t.Errorf("CountFetchesSince, by the clock %v: %d, %v, want %d", scheduled, n, err, want)
+		}
+	}
+	if n, err := invoices.CountFetchesSince(ctx, asked.Add(time.Minute), true); err != nil || n != 1 {
+		t.Errorf("CountFetchesSince a minute later: %d, %v, want 1", n, err)
 	}
 
-	// An invoice is kept once: stored again, it stays as it was.
+	// An invoice that waits is stored anew, with what it waits with and how often it was
+	// tried; once it is dealt with it stays as it is.
 	day := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 	var draft uuid.UUID
 	if err := e.inTx(func(ctx context.Context) error {
@@ -94,17 +108,25 @@ func TestAFetchOfTheInvoicesAndWhatItDealtWithAreKept(t *testing.T) {
 	twice := model.Invoice{Term: "11512", Number: "BB00000002", Day: day, Amount: decimal.RequireFromString("60"), Currency: "TWD", Skipped: model.ScanSkippedTwice, FetchID: first.ID}
 	// The same number in another term is another invoice.
 	older := model.Invoice{Term: "11510", Number: "BB00000001", Day: day.AddDate(0, -2, 0), Amount: decimal.RequireFromString("60"), Currency: "TWD", Skipped: model.ScanSkippedCategory, FetchID: first.ID}
+	waiting := noted
+	waiting.TransactionID, waiting.Skipped, waiting.Category, waiting.Attempts = nil, model.InvoiceWaiting, "交通", 2
+	if err := invoices.Put(ctx, waiting); err != nil {
+		t.Fatalf("Put one that waits: %v", err)
+	}
+	stored, err := invoices.OfTerm(ctx, "11512")
+	if got := stored["BB00000001"]; err != nil || len(stored) != 1 || got.Skipped != model.InvoiceWaiting || got.Category != "交通" || got.Attempts != 2 {
+		t.Fatalf("OfTerm while it waits: %+v, %v", stored, err)
+	}
 	changed := noted
-	changed.Category, changed.TransactionID = "交通", nil
+	changed.Category, changed.TransactionID, changed.Skipped = "飲食", nil, model.ScanSkippedOther
 	for _, inv := range []model.Invoice{noted, twice, older, changed} {
-		if err := invoices.Add(ctx, inv); err != nil {
-			t.Fatalf("Add %s of %s: %v", inv.Number, inv.Term, err)
+		if err := invoices.Put(ctx, inv); err != nil {
+			t.Fatalf("Put %s of %s: %v", inv.Number, inv.Term, err)
 		}
 	}
-	numbers, err := invoices.Numbers(ctx, "11512")
-	slices.Sort(numbers)
-	if err != nil || !reflect.DeepEqual(numbers, []string{"BB00000001", "BB00000002"}) {
-		t.Errorf("Numbers of 11512: %v, %v", numbers, err)
+	stored, err = invoices.OfTerm(ctx, "11512")
+	if err != nil || len(stored) != 2 || stored["BB00000001"].Skipped != "" || stored["BB00000002"].Skipped != model.ScanSkippedTwice {
+		t.Errorf("OfTerm of 11512: %+v, %v", stored, err)
 	}
 	recent, err := invoices.Recent(ctx, 2)
 	if err != nil || len(recent) != 2 {
@@ -127,17 +149,18 @@ func TestAFetchOfTheInvoicesAndWhatItDealtWithAreKept(t *testing.T) {
 	if ids, err := invoices.DraftsSince(ctx, day.AddDate(0, 0, 1)); err != nil || len(ids) != 0 {
 		t.Errorf("DraftsSince the day after: %v, %v", ids, err)
 	}
-	// 60 and 60.00 are one amount; another day, currency or reason is not counted.
-	if n, err := invoices.ToldAsThere(ctx, day, "TWD", decimal.RequireFromString("60.00")); err != nil || n != 1 {
-		t.Errorf("ToldAsThere: %d, %v, want 1", n, err)
+	// 60 and 60.00 are one amount; another day, currency or reason is not counted, and
+	// one that was noted and has its draft stands for nothing but that.
+	if n, err := invoices.StandingFor(ctx, day, "TWD", decimal.RequireFromString("60.00")); err != nil || n != 1 {
+		t.Errorf("StandingFor: %d, %v, want 1", n, err)
 	}
 	for name, n := range map[string]func() (int, error){
-		"another day":      func() (int, error) { return invoices.ToldAsThere(ctx, day.AddDate(0, -2, 0), "TWD", twice.Amount) },
-		"another currency": func() (int, error) { return invoices.ToldAsThere(ctx, day, "USD", twice.Amount) },
-		"another amount":   func() (int, error) { return invoices.ToldAsThere(ctx, day, "TWD", noted.Amount) },
+		"another day":      func() (int, error) { return invoices.StandingFor(ctx, day.AddDate(0, -2, 0), "TWD", twice.Amount) },
+		"another currency": func() (int, error) { return invoices.StandingFor(ctx, day, "USD", twice.Amount) },
+		"one with a draft": func() (int, error) { return invoices.StandingFor(ctx, day, "USD", noted.Amount) },
 	} {
 		if got, err := n(); err != nil || got != 0 {
-			t.Errorf("ToldAsThere of %s: %d, %v, want 0", name, got, err)
+			t.Errorf("StandingFor of %s: %d, %v, want 0", name, got, err)
 		}
 	}
 
@@ -151,5 +174,10 @@ func TestAFetchOfTheInvoicesAndWhatItDealtWithAreKept(t *testing.T) {
 	}
 	if got := recent[1]; got.Number != "BB00000001" || got.TransactionID != nil || got.Skipped != "" {
 		t.Errorf("the invoice whose draft is gone is %+v", got)
+	}
+	// It then stands for an expense that may be in the ledger: the draft may have been
+	// changed into another transaction.
+	if n, err := invoices.StandingFor(ctx, day, "USD", noted.Amount); err != nil || n != 1 {
+		t.Errorf("StandingFor of one whose draft is gone: %d, %v, want 1", n, err)
 	}
 }

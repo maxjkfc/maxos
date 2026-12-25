@@ -88,6 +88,7 @@ type FinInvoice struct {
 	Category      string
 	TransactionID uuid.NullUUID
 	Skipped       string
+	Attempts      int32
 	FetchID       uuid.UUID
 	CreatedAt     time.Time
 }
@@ -101,6 +102,7 @@ type FinInvoiceFetch struct {
 	InputTokens  int32
 	OutputTokens int32
 	Actor        string
+	Scheduled    bool
 	RequestedAt  time.Time
 	FinishedAt   *time.Time
 }

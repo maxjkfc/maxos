@@ -24,6 +24,11 @@ const (
 	InvoiceFetchFailedAccount AnalysisFailure = "account"
 )
 
+// InvoiceWaiting is what stands where an invoice says why it was not noted while it is
+// still to be tried again: the model did not tell its category, the rate of its day was
+// not to be had, or noting it failed for a reason that may pass.
+const InvoiceWaiting ScanSkipped = "waiting"
+
 // InvoiceFetch is one time the invoices were fetched, and what came of it. A fetch that
 // failed keeps what was noted before it did: the invoices it dealt with are dealt with.
 type InvoiceFetch struct {
@@ -37,13 +42,15 @@ type InvoiceFetch struct {
 	InputTokens  int
 	OutputTokens int
 	Actor        string
-	RequestedAt  time.Time
-	FinishedAt   *time.Time
+	// Scheduled tells that the clock asked for it, and not the owner.
+	Scheduled   bool
+	RequestedAt time.Time
+	FinishedAt  *time.Time
 }
 
 // NewInvoiceFetch returns a pending fetch, asked for at now.
-func NewInvoiceFetch(id uuid.UUID, actor string, now time.Time) InvoiceFetch {
-	return InvoiceFetch{ID: id, Status: AnalysisPending, Actor: actor, RequestedAt: now}
+func NewInvoiceFetch(id uuid.UUID, actor string, scheduled bool, now time.Time) InvoiceFetch {
+	return InvoiceFetch{ID: id, Status: AnalysisPending, Actor: actor, Scheduled: scheduled, RequestedAt: now}
 }
 
 // Invoice is an invoice that was fetched and dealt with: noted as a draft, or not, with
@@ -64,7 +71,9 @@ type Invoice struct {
 	// draft is no longer there.
 	TransactionID *uuid.UUID
 	// Skipped is why it was not noted, in the words of a picture's entry (ScanSkipped);
-	// empty when it was.
+	// empty when it was, and InvoiceWaiting while it is to be tried again.
 	Skipped ScanSkipped
-	FetchID uuid.UUID
+	// Attempts is how often it was tried and left waiting.
+	Attempts int
+	FetchID  uuid.UUID
 }

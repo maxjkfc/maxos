@@ -4,8 +4,8 @@
 SELECT pg_advisory_xact_lock(hashtextextended('fin_invoice_fetch', 0));
 
 -- name: InsertInvoiceFetch :exec
-INSERT INTO fin_invoice_fetch (id, actor, requested_at)
-VALUES ($1, $2, $3);
+INSERT INTO fin_invoice_fetch (id, actor, scheduled, requested_at)
+VALUES ($1, $2, $3, $4);
 
 -- name: FinishInvoiceFetch :execrows
 UPDATE fin_invoice_fetch
@@ -20,13 +20,14 @@ WHERE id = $1 AND status = 'pending';
 
 -- name: GetLastInvoiceFetch :one
 -- The ids are made in the order of time, which tells two of the same moment apart.
-SELECT id, status, failure, found, model, input_tokens, output_tokens, actor, requested_at, finished_at
+SELECT id, status, failure, found, model, input_tokens, output_tokens, actor, scheduled, requested_at, finished_at
 FROM fin_invoice_fetch
 ORDER BY requested_at DESC, id DESC
 LIMIT 1;
 
 -- name: CountInvoiceFetchesSince :one
-SELECT count(*) FROM fin_invoice_fetch WHERE requested_at >= $1;
+-- Those the clock asked for and those the owner asked for are counted apart.
+SELECT count(*) FROM fin_invoice_fetch WHERE requested_at >= $1 AND scheduled = $2;
 
 -- name: GetPendingInvoiceFetchSince :one
 SELECT id FROM fin_invoice_fetch
@@ -34,28 +35,36 @@ WHERE status = 'pending' AND requested_at >= $1
 ORDER BY requested_at DESC, id DESC
 LIMIT 1;
 
--- name: InsertInvoice :exec
--- An invoice that is here already stays as it is: it was dealt with.
-INSERT INTO fin_invoice (term, number, day, amount, currency, seller, description, category, transaction_id, skipped, fetch_id)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-ON CONFLICT (term, number) DO NOTHING;
+-- name: PutInvoice :exec
+-- An invoice that is waiting is stored anew; one that was dealt with stays as it is.
+INSERT INTO fin_invoice (term, number, day, amount, currency, seller, description, category, transaction_id, skipped, attempts, fetch_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+ON CONFLICT (term, number) DO UPDATE
+SET day = EXCLUDED.day, amount = EXCLUDED.amount, currency = EXCLUDED.currency, seller = EXCLUDED.seller,
+    description = EXCLUDED.description, category = EXCLUDED.category, transaction_id = EXCLUDED.transaction_id,
+    skipped = EXCLUDED.skipped, attempts = EXCLUDED.attempts, fetch_id = EXCLUDED.fetch_id
+WHERE fin_invoice.skipped = 'waiting';
 
--- name: ListInvoiceNumbers :many
-SELECT number FROM fin_invoice WHERE term = $1;
+-- name: ListInvoicesOfTerm :many
+-- What is stored of each invoice of a term that tells whether it is dealt with.
+SELECT number, skipped, category, attempts FROM fin_invoice WHERE term = $1;
 
 -- name: ListInvoiceDraftsSince :many
 -- The transactions that invoices of a day at or after the one given were noted as.
 SELECT transaction_id FROM fin_invoice
 WHERE day >= $1 AND transaction_id IS NOT NULL;
 
+-- name: CountInvoicesStandingFor :one
+-- How many invoices of a day, a currency and an amount stand for an expense that is or may
+-- be in the ledger and is not known as theirs: those not noted because an expense like
+-- them was there already, and those noted whose draft is gone, which was discarded or
+-- changed into another transaction.
+SELECT count(*) FROM fin_invoice
+WHERE day = $1 AND currency = $2 AND amount = $3
+  AND (skipped = 'twice' OR (skipped = '' AND transaction_id IS NULL));
+
 -- name: ListRecentInvoices :many
-SELECT term, number, day, amount, currency, seller, description, category, transaction_id, skipped, fetch_id, created_at
+SELECT term, number, day, amount, currency, seller, description, category, transaction_id, skipped, attempts, fetch_id, created_at
 FROM fin_invoice
 ORDER BY day DESC, term DESC, number DESC
 LIMIT $1;
-
--- name: CountInvoicesToldAsThere :one
--- How many invoices of a day, a currency and an amount were not noted because an expense
--- like them was there already: each stands for one such expense.
-SELECT count(*) FROM fin_invoice
-WHERE day = $1 AND currency = $2 AND amount = $3 AND skipped = 'twice';

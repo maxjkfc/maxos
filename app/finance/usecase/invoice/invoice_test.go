@@ -51,19 +51,27 @@ type desk struct {
 	listFails error
 	listed    []string
 
-	// choose is the category the model chooses for a seller; text, when set, is what it
-	// answers instead, cut says the answer is cut short, and fails makes it fail.
-	choose map[string]string
-	text   string
-	cut    bool
-	fails  error
-	asked  []advisor.Question
+	// choose is the category the model chooses for a seller, and silent the sellers it
+	// says nothing of; declines are the sellers a list with which it declines to answer.
+	// text, when set, is what it answers instead, cut says the answer is cut short, and
+	// fails makes it fail.
+	choose   map[string]string
+	silent   map[string]bool
+	declines map[string]bool
+	text     string
+	cut      bool
+	fails    error
+	asked    []advisor.Question
 
 	// there are the transactions that are in the ledger already, and notes what
-	// NoteExpense was asked; refuses makes it fail for a description.
+	// NoteExpense was asked; refuses makes it fail for a description. inbox are the words
+	// that were kept by each key, as the inbox keeps them whatever comes of the rest.
 	there   []usecase.NamedTransaction
 	notes   []usecase.NoteExpenseInput
 	refuses map[string]error
+	inbox   map[string]string
+	// putFails makes storing an invoice fail so many times, after so many that go well.
+	putsBefore, putFails int
 
 	inTx, locked bool
 }
@@ -71,7 +79,7 @@ type desk struct {
 func newDesk() *desk {
 	return &desk{
 		now: time.Date(2026, 12, 25, 9, 30, 0, 0, taipei), terms: map[string][]invoices.Invoice{}, pageSize: 150,
-		choose: map[string]string{}, refuses: map[string]error{},
+		choose: map[string]string{}, silent: map[string]bool{}, declines: map[string]bool{}, refuses: map[string]error{}, inbox: map[string]string{},
 	}
 }
 
@@ -142,10 +150,10 @@ func (d *desk) LastFetch(context.Context) (*model.InvoiceFetch, error) {
 	return &last, nil
 }
 
-func (d *desk) CountFetchesSince(_ context.Context, since time.Time) (int, error) {
+func (d *desk) CountFetchesSince(_ context.Context, since time.Time, scheduled bool) (int, error) {
 	n := 0
 	for _, f := range d.fetches {
-		if !f.RequestedAt.Before(since) {
+		if !f.RequestedAt.Before(since) && f.Scheduled == scheduled {
 			n++
 		}
 	}
@@ -164,18 +172,30 @@ func (d *desk) PendingFetchSince(_ context.Context, since time.Time) (*uuid.UUID
 	return nil, nil
 }
 
-func (d *desk) Add(_ context.Context, inv model.Invoice) error {
-	if !slices.ContainsFunc(d.stored, func(s model.Invoice) bool { return s.Term == inv.Term && s.Number == inv.Number }) {
+var errPut = errors.New("the database is gone")
+
+func (d *desk) Put(_ context.Context, inv model.Invoice) error {
+	if d.putsBefore > 0 {
+		d.putsBefore--
+	} else if d.putFails > 0 {
+		d.putFails--
+		return errPut
+	}
+	i := slices.IndexFunc(d.stored, func(s model.Invoice) bool { return s.Term == inv.Term && s.Number == inv.Number })
+	switch {
+	case i < 0:
 		d.stored = append(d.stored, inv)
+	case d.stored[i].Skipped == model.InvoiceWaiting:
+		d.stored[i] = inv
 	}
 	return nil
 }
 
-func (d *desk) Numbers(_ context.Context, term string) ([]string, error) {
-	var out []string
+func (d *desk) OfTerm(_ context.Context, term string) (map[string]model.Invoice, error) {
+	out := map[string]model.Invoice{}
 	for _, s := range d.stored {
 		if s.Term == term {
-			out = append(out, s.Number)
+			out[s.Number] = model.Invoice{Term: term, Number: s.Number, Skipped: s.Skipped, Category: s.Category, Attempts: s.Attempts}
 		}
 	}
 	return out, nil
@@ -191,10 +211,11 @@ func (d *desk) DraftsSince(_ context.Context, since time.Time) ([]uuid.UUID, err
 	return out, nil
 }
 
-func (d *desk) ToldAsThere(_ context.Context, day time.Time, currency string, amount decimal.Decimal) (int, error) {
+func (d *desk) StandingFor(_ context.Context, day time.Time, currency string, amount decimal.Decimal) (int, error) {
 	n := 0
 	for _, s := range d.stored {
-		if s.Skipped == model.ScanSkippedTwice && s.Day.Equal(day) && s.Currency == currency && s.Amount.Equal(amount) {
+		stands := s.Skipped == model.ScanSkippedTwice || (s.Skipped == "" && s.TransactionID == nil)
+		if stands && s.Day.Equal(day) && s.Currency == currency && s.Amount.Equal(amount) {
 			n++
 		}
 	}
@@ -230,13 +251,18 @@ func (d *desk) Ask(_ context.Context, q advisor.Question) (advisor.Answer, error
 			N        int    `json:"n"`
 			Category string `json:"category"`
 		}
-		var entries []entry
+		entries := []entry{}
 		_, list, _ := strings.Cut(q.Prompt, "## 發票")
 		for _, line := range strings.Split(list, "\n") {
 			if fields := strings.Split(line, "｜"); len(fields) == 4 {
+				if d.declines[fields[1]] {
+					return advisor.Answer{}, advisor.ErrRefused
+				}
 				var n int
 				_, _ = fmt.Sscan(fields[0], &n)
-				entries = append(entries, entry{N: n, Category: d.choose[fields[1]]})
+				if !d.silent[fields[1]] {
+					entries = append(entries, entry{N: n, Category: d.choose[fields[1]]})
+				}
 			}
 		}
 		raw, _ := json.Marshal(map[string]any{"entries": entries})
@@ -256,19 +282,31 @@ func (d *desk) GetBookkeepingContext(context.Context) (usecase.BookkeepingContex
 	}, nil
 }
 
+// NoteExpense notes as the ledger does: the words are kept by the key before anything
+// else, a key that comes again with other words is refused, and one that noted a
+// transaction returns it.
 func (d *desk) NoteExpense(_ context.Context, in usecase.NoteExpenseInput) (usecase.NoteOutput, error) {
+	if words, kept := d.inbox[in.IdempotencyKey]; kept && words != in.Words {
+		return usecase.NoteOutput{}, model.ErrWordsDiffer
+	}
+	d.inbox[in.IdempotencyKey] = in.Words
+	id := uuid.NewSHA1(uuid.Nil, []byte(in.IdempotencyKey))
+	if i := slices.IndexFunc(d.there, func(t usecase.NamedTransaction) bool { return t.ID == id }); i >= 0 {
+		return usecase.NoteOutput{Transaction: d.there[i]}, nil
+	}
 	if err := d.refuses[in.Description]; err != nil {
 		return usecase.NoteOutput{}, err
 	}
 	d.notes = append(d.notes, in)
 	noted := usecase.NamedTransaction{
-		ID: uuid.NewSHA1(uuid.Nil, []byte(in.IdempotencyKey)), Kind: "expense", Status: "draft", OccurredOn: in.OccurredOn,
+		ID: id, Kind: "expense", Status: "draft", OccurredOn: in.OccurredOn,
 		Postings: []usecase.NamedPosting{{Book: "account", Name: in.Account, Currency: in.Currency, Quantity: in.Lines[0].Amount.Neg()}},
 	}
 	d.there = append(d.there, noted)
 	return usecase.NoteOutput{Transaction: noted}, nil
 }
 
+// FindTransactions returns the transactions of the day a page at a time, as it is asked.
 func (d *desk) FindTransactions(_ context.Context, in usecase.FindTransactionsInput) (usecase.FindTransactionsOutput, error) {
 	var out []usecase.NamedTransaction
 	for _, t := range d.there {
@@ -276,7 +314,9 @@ func (d *desk) FindTransactions(_ context.Context, in usecase.FindTransactionsIn
 			out = append(out, t)
 		}
 	}
-	return usecase.FindTransactionsOutput{Transactions: out}, nil
+	from := min(len(out), in.Offset)
+	to := min(len(out), from+in.Limit)
+	return usecase.FindTransactionsOutput{Transactions: out[from:to], HasMore: to < len(out)}, nil
 }
 
 // spent is an expense that is in the ledger already, charging an account.
@@ -355,7 +395,7 @@ func TestTheNewInvoicesSinceTheDayAreNotedAsDrafts(t *testing.T) {
 		len(n.Lines) != 1 || n.Lines[0].Category != "飲食/午餐" || !n.Lines[0].Amount.Equal(dec("135")) {
 		t.Errorf("the first draft is %+v", n)
 	}
-	if want := "（從發票抓下）BB00000001 2026-11-03 池上 便當 招牌便當、味噌湯 135 TWD，聯邦卡，飲食/午餐"; n.Words != want {
+	if want := "（從發票抓下）BB00000001 2026-11-03 池上 便當 招牌便當、味噌湯 135 TWD"; n.Words != want {
 		t.Errorf("the inbox keeps %q, want %q", n.Words, want)
 	}
 
@@ -435,9 +475,10 @@ func TestWhatCannotBeNotedSaysWhyAndIsNotAskedAgain(t *testing.T) {
 	d.refuses["Anthropic Claude Pro"] = &usecase.RateUnavailableError{Currency: "USD", Day: date(2026, 12, 1), Err: errors.New("none")}
 	s := d.service()
 	got := fetched(t, s)
+	// What may pass waits: no rate of the day, and what failed for a reason nobody knows.
 	want := []string{
-		"DD00000001: amount", "DD00000002: category", "DD00000004: currency", "DD00000005: category",
-		"DD00000006: name", "DD00000007: other",
+		"DD00000001: amount", "DD00000002: category", "DD00000003: waiting", "DD00000004: currency", "DD00000005: category",
+		"DD00000006: name", "DD00000007: waiting",
 	}
 	if !reflect.DeepEqual(outcomes(got), want) {
 		t.Errorf("the invoices are %v, want %v", outcomes(got), want)
@@ -445,19 +486,168 @@ func TestWhatCannotBeNotedSaysWhyAndIsNotAskedAgain(t *testing.T) {
 	if got.Last.Status != "done" || got.Last.Found != 7 {
 		t.Errorf("the fetch is %+v", got.Last)
 	}
+	// What is not noted whatever its category was not sent to the model.
+	if prompt := d.asked[0].Prompt; strings.Contains(prompt, "贈品店") || strings.Contains(prompt, "歐洲的店") || !strings.Contains(prompt, "Anthropic｜Claude Pro｜14 USD") {
+		t.Errorf("the model is told of what is not noted anyway, or not of what is:\n%s", prompt)
+	}
 
-	// The one without a rate was left, and is noted by the next fetch once there is one.
-	// The others are dealt with: only it is asked of the model again.
+	// The one without a rate is noted by the next fetch once there is one, in the
+	// category it waited with: the model is not asked again, of it or of any other.
 	delete(d.refuses, "Anthropic Claude Pro")
 	got = fetched(t, s)
-	if got.Last.Found != 1 || !slices.Contains(outcomes(got), "DD00000003: noted in 個人/服務訂閱") || len(got.Entries) != 7 {
-		t.Errorf("the next fetch: %+v, %v", got.Last, outcomes(got))
+	if got.Last.Found != 0 || !slices.Contains(outcomes(got), "DD00000003: noted in 個人/服務訂閱") || len(got.Entries) != 7 || len(d.asked) != 1 {
+		t.Errorf("the next fetch: %+v, %v, asked %d times", got.Last, outcomes(got), len(d.asked))
 	}
 	if n := d.notes[len(d.notes)-1]; n.Currency != "USD" || !n.Lines[0].Amount.Equal(dec("14")) {
 		t.Errorf("what was paid in dollars is noted as %+v", n)
 	}
-	if last := d.asked[len(d.asked)-1].Prompt; strings.Contains(last, "不知道的店") || !strings.Contains(last, "1｜Anthropic｜Claude Pro｜14 USD") {
-		t.Errorf("the model is asked again of what was dealt with:\n%s", last)
+
+	// What keeps failing is tried as often as an invoice is, and then left, with why.
+	for range usecase.MaxInvoiceAttempts - 3 {
+		got = fetched(t, s)
+	}
+	if !slices.Contains(outcomes(got), "DD00000007: waiting") {
+		t.Errorf("before the last attempt: %v", outcomes(got))
+	}
+	if got = fetched(t, s); !slices.Contains(outcomes(got), "DD00000007: other") || len(d.asked) != 1 {
+		t.Errorf("after the last attempt: %v, asked %d times", outcomes(got), len(d.asked))
+	}
+	// And is tried no more.
+	delete(d.refuses, "壞掉的店")
+	if got = fetched(t, s); !slices.Contains(outcomes(got), "DD00000007: other") {
+		t.Errorf("after it was left: %v", outcomes(got))
+	}
+}
+
+// The model says nothing of an invoice, declines a list it is in, or answers what cannot
+// be read: that invoice waits and is asked of again, and the others are noted.
+func TestAnInvoiceTheModelDoesNotAnswerDoesNotKeepTheOthersBack(t *testing.T) {
+	d := newDesk()
+	for i := range 9 {
+		d.terms["11512"] = append(d.terms["11512"], issued(fmt.Sprintf("JJ%08d", i), time.December, 1+i, fmt.Sprint(100+i), fmt.Sprintf("店%d", i)))
+		d.choose[fmt.Sprintf("店%d", i)] = "飲食"
+	}
+	d.silent["店2"] = true
+	d.declines["店6"] = true
+	s := d.service()
+	got := fetched(t, s)
+	noted, waiting := 0, []string{}
+	for _, e := range got.Entries {
+		switch {
+		case e.TransactionID != nil:
+			noted++
+		case e.Skipped == "waiting":
+			waiting = append(waiting, e.Number)
+		}
+	}
+	sort.Strings(waiting)
+	if got.Last.Status != "done" || noted != 7 || !reflect.DeepEqual(waiting, []string{"JJ00000002", "JJ00000006"}) {
+		t.Fatalf("the fetch is %+v with %d noted and %v waiting, want 7 and the two", got.Last, noted, waiting)
+	}
+	// The list was asked of in halves until the one that is declined was alone.
+	if len(d.asked) < 4 || len(d.asked) > 9 {
+		t.Errorf("the model was asked %d times", len(d.asked))
+	}
+
+	// Asked again, of the two alone, it answers one.
+	d.silent = map[string]bool{}
+	before := len(d.asked)
+	got = fetched(t, s)
+	last := d.asked[len(d.asked)-1].Prompt
+	if !slices.Contains(outcomes(got), "JJ00000002: noted in 飲食") || !slices.Contains(outcomes(got), "JJ00000006: waiting") || len(d.asked) == before || strings.Contains(last, "店0") {
+		t.Errorf("the next fetch: %v, asked\n%s", outcomes(got), last)
+	}
+	// The other is asked of as often as an invoice is tried, and then told as one whose
+	// category nothing tells.
+	for range usecase.MaxInvoiceAttempts - 2 {
+		got = fetched(t, s)
+	}
+	if !slices.Contains(outcomes(got), "JJ00000006: category") {
+		t.Errorf("after every attempt: %v", outcomes(got))
+	}
+	before = len(d.asked)
+	if fetched(t, s); len(d.asked) != before {
+		t.Error("the model is asked of an invoice that was left")
+	}
+
+	// A model that answers nothing that can be read is not asked without end.
+	d = newDesk()
+	for i := range 120 {
+		d.terms["11512"] = append(d.terms["11512"], issued(fmt.Sprintf("KK%08d", i), time.November, 1+i%28, fmt.Sprint(100+i), "店"))
+	}
+	d.text = "好的，以下是分類"
+	if got := fetched(t, d.service()); got.Last.Status != "done" || len(d.asked) != 3+moreAsks || len(d.notes) != 0 {
+		t.Errorf("a model that cannot be read: %+v, asked %d times, want %d", got.Last, len(d.asked), 3+moreAsks)
+	}
+}
+
+// A draft of an invoice that the owner changes becomes another transaction, and one he
+// discards is gone. Either way the invoice stands for it: a later invoice of the same day
+// and amount is not told as there by the transaction that came of the change.
+func TestALaterInvoiceLikeOneWhoseDraftWasChangedIsStillNoted(t *testing.T) {
+	d := newDesk()
+	d.terms["11512"] = []invoices.Invoice{issued("LL00000001", time.November, 20, "60", "咖啡店", "拿鐵")}
+	d.choose = map[string]string{"咖啡店": "飲食"}
+	s := d.service()
+	fetched(t, s)
+	// The owner changes the account of the draft: it is noted anew, and the old one is gone.
+	if len(d.there) != 1 || d.stored[0].TransactionID == nil {
+		t.Fatalf("the first invoice is not a draft: %+v", d.stored)
+	}
+	d.there = []usecase.NamedTransaction{spent(date(2026, 11, 20), "現金", "60")}
+	d.stored[0].TransactionID = nil
+
+	d.terms["11512"] = append(d.terms["11512"], issued("LL00000002", time.November, 20, "60", "咖啡店", "美式"))
+	if got, want := outcomes(fetched(t, s)), []string{"LL00000001: ", "LL00000002: noted in 飲食"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("the invoices are %v, want %v", got, want)
+	}
+}
+
+// The program stops after a draft was noted and before that was stored. The next fetch
+// finds the draft by the key of the invoice, and compares nothing with it: neither the
+// invoice itself nor another like it is told as there already.
+func TestAnInvoiceWhoseNotingWasCutShortIsNotToldAsThereAlready(t *testing.T) {
+	d := newDesk()
+	d.terms["11512"] = []invoices.Invoice{issued("MM00000002", time.November, 20, "60", "咖啡店", "拿鐵")}
+	d.choose = map[string]string{"咖啡店": "飲食"}
+	s := d.service()
+	// That its noting is begun is stored; that it is noted is not.
+	d.putsBefore, d.putFails = 1, 1
+	got := fetched(t, s)
+	if got.Last.Status != "failed" || got.Last.Failure != "other" || len(d.notes) != 1 || !reflect.DeepEqual(outcomes(got), []string{"MM00000002: waiting"}) {
+		t.Fatalf("cut short: %+v, %d drafts, %v", got.Last, len(d.notes), outcomes(got))
+	}
+	// One like it, issued earlier, comes in late.
+	early := issued("MM00000001", time.November, 20, "60", "咖啡店", "美式")
+	early.At = early.At.Add(-time.Hour)
+	d.terms["11512"] = append(d.terms["11512"], early)
+	got = fetched(t, s)
+	if want := []string{"MM00000001: noted in 飲食", "MM00000002: noted in 飲食"}; !reflect.DeepEqual(outcomes(got), want) || len(d.notes) != 2 || len(d.there) != 2 {
+		t.Errorf("the next fetch: %v with %d drafts, want %v", outcomes(got), len(d.there), want)
+	}
+	// The model was not asked of the one that was begun again.
+	if last := d.asked[len(d.asked)-1].Prompt; strings.Contains(last, "拿鐵") {
+		t.Errorf("the model is asked again of an invoice whose noting was begun:\n%s", last)
+	}
+}
+
+// The day of an invoice is the day it was where the owner is, whatever zone the source
+// writes its time in; and an expense like it is found on any page of the day's.
+func TestTheDayOfAnInvoiceIsTheOwnersAndEveryExpenseOfItIsLookedAt(t *testing.T) {
+	d := newDesk()
+	late := issued("NN00000001", time.November, 20, "60", "咖啡店")
+	// Half past five in the afternoon in UTC is half past one the next morning in Taipei.
+	late.At = time.Date(2026, 11, 20, 17, 30, 0, 0, time.UTC)
+	d.terms["11512"] = []invoices.Invoice{late}
+	d.choose = map[string]string{"咖啡店": "飲食"}
+	// More expenses of that day than one page has, the one like the invoice last.
+	for i := range usecase.MaxListLimit + 5 {
+		d.there = append(d.there, spent(date(2026, 11, 21), "現金", fmt.Sprint(1000+i)))
+	}
+	d.there = append(d.there, spent(date(2026, 11, 21), "現金", "60"))
+	got := fetched(t, d.service())
+	if len(got.Entries) != 1 || !got.Entries[0].Day.Equal(date(2026, 11, 21)) || got.Entries[0].Skipped != "twice" {
+		t.Errorf("the invoice is %+v, want one of 2026-11-21 that is there already", got.Entries)
 	}
 }
 
@@ -472,8 +662,8 @@ func TestAFetchThatFailsSaysWhyAndKeepsWhatWasNoted(t *testing.T) {
 		"the invoices cannot be read":        {func(d *desk) { d.listFails = errors.New("status 500") }, "invoices", 0},
 		"the model refuses its key":          {func(d *desk) { d.fails = advisor.ErrKey }, "key", 0},
 		"the model has no credit":            {func(d *desk) { d.fails = advisor.ErrCredit }, "credit", 0},
-		"the answer is cut short":            {func(d *desk) { d.cut = true }, "unread", 0},
-		"the answer is no JSON":              {func(d *desk) { d.text = "好的，以下是分類" }, "unread", 0},
+		// A wait for the invoices that ran out is of them, not of a model that is busy.
+		"the invoices do not come in time": {func(d *desk) { d.listFails = fmt.Errorf("ask: %w", context.DeadlineExceeded) }, "invoices", 0},
 	} {
 		d := newDesk()
 		d.terms["11512"] = []invoices.Invoice{issued("EE00000001", time.December, 1, "50", "早餐店")}
@@ -531,7 +721,7 @@ func TestOneFetchAtATimeAndSoManyADay(t *testing.T) {
 	s := d.service()
 	// A fetch that is still at it is the one that is returned.
 	s.spawn = func(func()) {}
-	first, err := s.FetchInvoices(t.Context(), usecase.FetchInvoicesInput{Actor: "schedule"})
+	first, err := s.FetchInvoices(t.Context(), usecase.FetchInvoicesInput{Actor: "schedule", Scheduled: true})
 	if err != nil || first.Already {
 		t.Fatalf("the first: %+v, %v", first, err)
 	}
@@ -548,17 +738,30 @@ func TestOneFetchAtATimeAndSoManyADay(t *testing.T) {
 		t.Errorf("an old pending fetch reads as %+v", got.Last)
 	}
 	s.spawn = func(f func()) { f() }
-	for i := 1; i < usecase.MaxInvoiceFetchesADay; i++ {
-		if out, err := s.FetchInvoices(t.Context(), usecase.FetchInvoicesInput{}); err != nil || out.Already {
-			t.Fatalf("fetch %d of the day: %+v, %v", i+1, out, err)
+	// The owner and the clock have a day's fetches each: neither uses up the other's.
+	byTheClock := usecase.FetchInvoicesInput{Actor: "schedule", Scheduled: true}
+	for i := range usecase.MaxInvoiceFetchesADay {
+		if out, err := s.FetchInvoices(t.Context(), usecase.FetchInvoicesInput{Actor: "max@example.com"}); err != nil || out.Already {
+			t.Fatalf("fetch %d of the owner's day: %+v, %v", i+1, out, err)
 		}
 	}
-	if _, err := s.FetchInvoices(t.Context(), usecase.FetchInvoicesInput{}); !errors.Is(err, model.ErrInvoiceFetchLimit) {
-		t.Errorf("one more than a day may have: %v, want ErrInvoiceFetchLimit", err)
+	if _, err := s.FetchInvoices(t.Context(), usecase.FetchInvoicesInput{Actor: "max@example.com"}); !errors.Is(err, model.ErrInvoiceFetchLimit) {
+		t.Errorf("one more than the owner may have in a day: %v, want ErrInvoiceFetchLimit", err)
+	}
+	// The one that was pending this morning was the clock's first.
+	for i := 1; i < usecase.MaxScheduledInvoiceFetchesADay; i++ {
+		if out, err := s.FetchInvoices(t.Context(), byTheClock); err != nil || out.Already {
+			t.Fatalf("fetch %d of the clock's day: %+v, %v", i+1, out, err)
+		}
+	}
+	if _, err := s.FetchInvoices(t.Context(), byTheClock); !errors.Is(err, model.ErrInvoiceFetchLimit) {
+		t.Errorf("one more than the clock may have in a day: %v, want ErrInvoiceFetchLimit", err)
 	}
 	d.now = d.now.AddDate(0, 0, 1)
-	if _, err := s.FetchInvoices(t.Context(), usecase.FetchInvoicesInput{}); err != nil {
-		t.Errorf("the next day: %v", err)
+	for _, in := range []usecase.FetchInvoicesInput{{Actor: "max@example.com"}, byTheClock} {
+		if _, err := s.FetchInvoices(t.Context(), in); err != nil {
+			t.Errorf("the next day, by %s: %v", in.Actor, err)
+		}
 	}
 }
 

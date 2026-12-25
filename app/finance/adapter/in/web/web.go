@@ -89,8 +89,9 @@ type Ports struct {
 
 	// What the page of the invoices calls, on the same terms; an app has them when it
 	// has a key of where the invoices are kept as well.
-	FetchInvoices usecase.FetchInvoices
-	GetInvoices   usecase.GetInvoices
+	FetchInvoices   usecase.FetchInvoices
+	GetInvoices     usecase.GetInvoices
+	GetInvoiceFetch usecase.GetInvoiceFetch
 }
 
 // handlers are the pages, which share the use cases they call.
@@ -160,7 +161,7 @@ func NewRegistrar(p Ports) webserver.Registrar {
 			site.PostFiles(scansHref, maxUpload, h.requestScan)
 			site.Get(scansHref+"/{id}", h.scan)
 		}
-		if site.Writes() && p.FetchInvoices != nil && p.GetInvoices != nil {
+		if site.Writes() && p.FetchInvoices != nil && p.GetInvoices != nil && p.GetInvoiceFetch != nil {
 			site.Nav(webserver.NavItem{Order: 3, Key: navInvoices, Label: "發票", Href: invoicesHref})
 			site.Get(invoicesHref, h.invoices)
 			site.Post(invoicesHref+"/fetch", h.fetchInvoices)

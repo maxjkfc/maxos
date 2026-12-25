@@ -97,17 +97,23 @@ func TestWhatIsNoPageOfInvoicesIsAnErrorWithoutTheKey(t *testing.T) {
 		body        string
 		key         bool
 	}{
-		"the key is refused":       {http.StatusUnauthorized, "application/json", `{"error":"unauthorized"}`, true},
-		"the key may not":          {http.StatusForbidden, "application/json", `{}`, true},
+		"the key is refused": {http.StatusUnauthorized, "application/json", `{"error":"unauthorized"}`, true},
+		// What stands before the server may say this of anyone: a new key would not help.
+		"it is forbidden":          {http.StatusForbidden, "application/json", `{}`, false},
 		"the server fails":         {http.StatusInternalServerError, "text/plain", "inv_secret", false},
 		"it sends elsewhere":       {http.StatusFound, "text/html", "", false},
 		"a stream of events":       {http.StatusOK, "text/event-stream", "data: {}\n\n", false},
 		"an error of the protocol": {http.StatusOK, "application/json", `{"jsonrpc":"2.0","id":1,"error":{"code":-32602,"message":"inv_secret"}}`, false},
 		"the tool fails":           {http.StatusOK, "application/json", `{"jsonrpc":"2.0","id":1,"result":{"isError":true,"content":[{"type":"text","text":"period 11511 is invalid"}]}}`, false},
 		"no JSON":                  {http.StatusOK, "application/json", `<html>`, false},
-		"a time that is none":      {http.StatusOK, "application/json", structured(`{"invoices":[{"invoice_number":"AA1","invoice_datetime":"yesterday","price":"1"}],"paging":{"total_pages":1}}`), false},
-		"an amount that is none":   {http.StatusOK, "application/json", structured(`{"invoices":[{"invoice_number":"AA1","invoice_datetime":"2026-12-01 03:00:00 +0800","price":"free"}],"paging":{"total_pages":1}}`), false},
 		"more than is read":        {http.StatusOK, "application/json", strings.Repeat(" ", 9<<20), false},
+		// An answer of another form is no term with nothing in it.
+		"an answer with nothing":        {http.StatusOK, "application/json", structured(`{}`), false},
+		"an answer of another form":     {http.StatusOK, "application/json", structured(`{"data":[{}],"pages":3}`), false},
+		"no pages":                      {http.StatusOK, "application/json", structured(`{"invoices":[],"paging":{}}`), false},
+		"a list that is none":           {http.StatusOK, "application/json", structured(`{"invoices":null,"paging":{"total_pages":1}}`), false},
+		"an answer that is nothing":     {http.StatusOK, "application/json", `{"jsonrpc":"2.0","id":1,"result":{"content":[],"structuredContent":null}}`, false},
+		"more invoices than a page has": {http.StatusOK, "application/json", structured(`{"invoices":[` + strings.Repeat(`{},`, 500) + `{}],"paging":{"total_pages":1}}`), false},
 	} {
 		s := server(t, tt.status, tt.contentType, tt.body, nil, nil)
 		_, err := invos.New(s.URL, "inv_secret").List(t.Context(), "11512", 1)
@@ -117,6 +123,49 @@ func TestWhatIsNoPageOfInvoicesIsAnErrorWithoutTheKey(t *testing.T) {
 		if err != nil && strings.Contains(err.Error(), "inv_secret") {
 			t.Errorf("%s: the error has the key or what the server said: %v", name, err)
 		}
+	}
+}
+
+// A term with no invoice is a page with none, and an invoice that cannot be read as one is
+// left out and counted: the others of the page are there.
+func TestWhatOfAPageCannotBeReadIsLeftOutAndCounted(t *testing.T) {
+	for _, empty := range []string{
+		`{"invoices":[],"is_refreshable":false,"paging":{"current_page":1,"page_size":150,"total_count":0,"total_pages":1}}`,
+		`{"invoices":[],"is_refreshable":false,"paging":{"current_page":0,"page_size":0,"total_count":0,"total_pages":0}}`,
+	} {
+		s := server(t, http.StatusOK, "application/json", structured(empty), nil, nil)
+		if got, err := invos.New(s.URL, "k").List(t.Context(), "11602", 1); err != nil || len(got.Invoices) != 0 || got.Unread != 0 {
+			t.Errorf("a term with no invoice: %+v, %v", got, err)
+		}
+	}
+	// The same answer where the object is null and only the text has it.
+	text, _ := json.Marshal(page)
+	s := server(t, http.StatusOK, "application/json", `{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":`+string(text)+`}],"structuredContent":null}}`, nil, nil)
+	if got, err := invos.New(s.URL, "k").List(t.Context(), "11512", 1); err != nil || len(got.Invoices) != 2 {
+		t.Errorf("with a null object and the text: %+v, %v", got, err)
+	}
+
+	good := `{"invoice_number":"AB12345678","invoice_datetime":"2026-12-01 03:00:00 +0800","currency":"TWD","price":"99"}`
+	with := func(field, value string) string {
+		var inv map[string]any
+		_ = json.Unmarshal([]byte(good), &inv)
+		inv[field] = value
+		raw, _ := json.Marshal(inv)
+		return string(raw)
+	}
+	bad := []string{
+		with("invoice_datetime", "yesterday"), with("invoice_datetime", ""),
+		with("price", "free"), with("price", ""), with("price", "-5"),
+		// An amount that is written short and is long: it is not made into a number at all.
+		with("price", "1e999999999"), with("price", "1234567890123"),
+		with("invoice_number", ""), with("invoice_number", "AB\x0012345678"), with("invoice_number", strings.Repeat("A", 3000)), with("invoice_number", "AB-1'; DROP"),
+		with("currency", "NT$"), with("currency", ""),
+		`{}`,
+	}
+	s = server(t, http.StatusOK, "application/json", structured(`{"invoices":[`+strings.Join(bad, ",")+`,`+good+`],"paging":{"total_pages":1}}`), nil, nil)
+	got, err := invos.New(s.URL, "k").List(t.Context(), "11512", 1)
+	if err != nil || len(got.Invoices) != 1 || got.Invoices[0].Number != "AB12345678" || got.Unread != len(bad) {
+		t.Errorf("a page with %d that cannot be read and one that can: %d read, %d left out, %v", len(bad), len(got.Invoices), got.Unread, err)
 	}
 }
 

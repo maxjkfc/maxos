@@ -16,12 +16,13 @@ var ErrKey = errors.New("the source of the invoices refused the key")
 
 // Invoice is an invoice as the source has it.
 type Invoice struct {
-	// Number is its number, as AB12345678.
+	// Number is its number, as AB12345678: letters and digits, and not many.
 	Number string
 	// At is when it was issued.
 	At time.Time
-	// Amount is what was paid, in Currency: of an invoice from abroad, in the currency it
-	// was issued in.
+	// Amount is what was paid, in Currency, the three letters of it: of an invoice from
+	// abroad, in the currency it was issued in. It has no more digits than an amount of
+	// money has.
 	Amount   decimal.Decimal
 	Currency string
 	// Seller is the name of who issued it.
@@ -30,10 +31,13 @@ type Invoice struct {
 	Items []string
 }
 
-// Page is a page of the invoices of a term, and how many pages the term has.
+// Page is a page of the invoices of a term, and how many pages the term has. Unread is
+// how many of the page the source had and could not be read as invoices: they are left
+// out, and the rest of the page is there.
 type Page struct {
 	Invoices []Invoice
 	Pages    int
+	Unread   int
 }
 
 // Source reads the invoices of the owner. A term is the two months invoices are drawn

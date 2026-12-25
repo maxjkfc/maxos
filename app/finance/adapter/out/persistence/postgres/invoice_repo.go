@@ -33,7 +33,7 @@ func (r *InvoiceRepo) Lock(ctx context.Context) error {
 
 // CreateFetch implements repo.InvoiceRepo.
 func (r *InvoiceRepo) CreateFetch(ctx context.Context, f model.InvoiceFetch) error {
-	return r.q.InsertInvoiceFetch(ctx, dbgen.InsertInvoiceFetchParams{ID: f.ID, Actor: f.Actor, RequestedAt: f.RequestedAt})
+	return r.q.InsertInvoiceFetch(ctx, dbgen.InsertInvoiceFetchParams{ID: f.ID, Actor: f.Actor, Scheduled: f.Scheduled, RequestedAt: f.RequestedAt})
 }
 
 // FinishFetch implements repo.InvoiceRepo.
@@ -66,13 +66,13 @@ func (r *InvoiceRepo) LastFetch(ctx context.Context) (*model.InvoiceFetch, error
 	return &model.InvoiceFetch{
 		ID: row.ID, Status: model.AnalysisStatus(row.Status), Failure: model.AnalysisFailure(row.Failure),
 		Found: int(row.Found), Model: row.Model, InputTokens: int(row.InputTokens), OutputTokens: int(row.OutputTokens),
-		Actor: row.Actor, RequestedAt: row.RequestedAt, FinishedAt: row.FinishedAt,
+		Actor: row.Actor, Scheduled: row.Scheduled, RequestedAt: row.RequestedAt, FinishedAt: row.FinishedAt,
 	}, nil
 }
 
 // CountFetchesSince implements repo.InvoiceRepo.
-func (r *InvoiceRepo) CountFetchesSince(ctx context.Context, since time.Time) (int, error) {
-	n, err := r.q.CountInvoiceFetchesSince(ctx, since)
+func (r *InvoiceRepo) CountFetchesSince(ctx context.Context, since time.Time, scheduled bool) (int, error) {
+	n, err := r.q.CountInvoiceFetchesSince(ctx, dbgen.CountInvoiceFetchesSinceParams{RequestedAt: since, Scheduled: scheduled})
 	return int(n), err
 }
 
@@ -88,22 +88,32 @@ func (r *InvoiceRepo) PendingFetchSince(ctx context.Context, since time.Time) (*
 	return &id, nil
 }
 
-// Add implements repo.InvoiceRepo.
-func (r *InvoiceRepo) Add(ctx context.Context, inv model.Invoice) error {
-	p := dbgen.InsertInvoiceParams{
+// Put implements repo.InvoiceRepo.
+func (r *InvoiceRepo) Put(ctx context.Context, inv model.Invoice) error {
+	p := dbgen.PutInvoiceParams{
 		Term: inv.Term, Number: inv.Number, Day: inv.Day, Amount: inv.Amount, Currency: inv.Currency,
 		Seller: inv.Seller, Description: inv.Description, Category: inv.Category,
-		Skipped: string(inv.Skipped), FetchID: inv.FetchID,
+		Skipped: string(inv.Skipped), Attempts: int32(inv.Attempts), FetchID: inv.FetchID, //nolint:gosec // An invoice is tried a few times.
 	}
 	if inv.TransactionID != nil {
 		p.TransactionID = uuid.NullUUID{UUID: *inv.TransactionID, Valid: true}
 	}
-	return r.q.InsertInvoice(ctx, p)
+	return r.q.PutInvoice(ctx, p)
 }
 
-// Numbers implements repo.InvoiceRepo.
-func (r *InvoiceRepo) Numbers(ctx context.Context, term string) ([]string, error) {
-	return r.q.ListInvoiceNumbers(ctx, term)
+// OfTerm implements repo.InvoiceRepo.
+func (r *InvoiceRepo) OfTerm(ctx context.Context, term string) (map[string]model.Invoice, error) {
+	rows, err := r.q.ListInvoicesOfTerm(ctx, term)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]model.Invoice, len(rows))
+	for _, row := range rows {
+		out[row.Number] = model.Invoice{
+			Term: term, Number: row.Number, Skipped: model.ScanSkipped(row.Skipped), Category: row.Category, Attempts: int(row.Attempts),
+		}
+	}
+	return out, nil
 }
 
 // DraftsSince implements repo.InvoiceRepo.
@@ -121,9 +131,9 @@ func (r *InvoiceRepo) DraftsSince(ctx context.Context, since time.Time) ([]uuid.
 	return out, nil
 }
 
-// ToldAsThere implements repo.InvoiceRepo.
-func (r *InvoiceRepo) ToldAsThere(ctx context.Context, day time.Time, currency string, amount decimal.Decimal) (int, error) {
-	n, err := r.q.CountInvoicesToldAsThere(ctx, dbgen.CountInvoicesToldAsThereParams{Day: day, Currency: currency, Amount: amount})
+// StandingFor implements repo.InvoiceRepo.
+func (r *InvoiceRepo) StandingFor(ctx context.Context, day time.Time, currency string, amount decimal.Decimal) (int, error) {
+	n, err := r.q.CountInvoicesStandingFor(ctx, dbgen.CountInvoicesStandingForParams{Day: day, Currency: currency, Amount: amount})
 	return int(n), err
 }
 
@@ -138,7 +148,7 @@ func (r *InvoiceRepo) Recent(ctx context.Context, limit int) ([]model.Invoice, e
 		out[i] = model.Invoice{
 			Term: row.Term, Number: row.Number, Day: row.Day, Amount: row.Amount, Currency: row.Currency,
 			Seller: row.Seller, Description: row.Description, Category: row.Category,
-			Skipped: model.ScanSkipped(row.Skipped), FetchID: row.FetchID,
+			Skipped: model.ScanSkipped(row.Skipped), Attempts: int(row.Attempts), FetchID: row.FetchID,
 		}
 		if row.TransactionID.Valid {
 			id := row.TransactionID.UUID

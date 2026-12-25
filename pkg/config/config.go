@@ -119,9 +119,9 @@ type Invoices struct {
 }
 
 // LoadInvoices reads the settings of the invoices. Without a key there are none, and
-// nothing fetches them: it reports false. With a key the account and the day to begin at
-// are required: nothing is noted to an account that was not named, or from a day that was
-// not chosen. An error does not repeat a value it refuses.
+// nothing fetches them: it reports false. A key has the form of one, and with it the
+// account and the day to begin at are required: nothing is noted to an account that was
+// not named, or from a day that was not chosen. An error does not repeat a value it refuses.
 func LoadInvoices() (Invoices, bool, error) {
 	i := Invoices{
 		Key:     strings.TrimSpace(os.Getenv(InvosKeyVariable)),
@@ -129,6 +129,11 @@ func LoadInvoices() (Invoices, bool, error) {
 	}
 	if i.Key == "" {
 		return Invoices{}, false, nil
+	}
+	// A key of 發票存摺 begins so. Another secret that was put here by mistake is not sent
+	// to it.
+	if !strings.HasPrefix(i.Key, "inv_") || strings.ContainsFunc(i.Key, func(r rune) bool { return r <= ' ' || r > '~' }) {
+		return Invoices{}, false, fmt.Errorf("%s is not a key of 發票存摺, which begins with inv_", InvosKeyVariable)
 	}
 	since := strings.TrimSpace(os.Getenv(InvosSinceVariable))
 	var missing []string

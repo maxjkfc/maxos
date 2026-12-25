@@ -9,9 +9,15 @@ import (
 )
 
 const (
-	// MaxInvoiceFetchesADay is how often the invoices may be fetched in a day, by the
-	// owner and by the clock together.
-	MaxInvoiceFetchesADay = 24
+	// MaxInvoiceFetchesADay is how often the owner may have the invoices fetched in a day,
+	// and MaxScheduledInvoiceFetchesADay how often the clock may: neither uses up what
+	// the other may.
+	MaxInvoiceFetchesADay          = 24
+	MaxScheduledInvoiceFetchesADay = 12
+	// MaxInvoiceAttempts is how often an invoice is tried before it is left: the model
+	// did not tell its category, the rate of its day was not to be had, or noting it
+	// failed for a reason that may pass.
+	MaxInvoiceAttempts = 8
 	// MaxInvoicesAFetch is how many invoices one fetch deals with; what there is beyond
 	// them is left to the next.
 	MaxInvoicesAFetch = 150
@@ -25,12 +31,15 @@ const (
 // a draft of an expense, as NoteExpense notes one, charging the account the app was told
 // of, for the owner to confirm; nothing is confirmed here. An invoice does not tell what
 // paid it, so the account is a guess, and what category it is of is asked of a model: the
-// seller, what was bought and the amount of each new invoice leave this machine for it,
-// with the names of the categories of expenses. An invoice whose day and amount an
-// expense that is there already has, in any account, is not noted.
+// seller, what was bought, the amount and the currency of each invoice that is to be noted
+// leave this machine for it, with the names of the categories of expenses. An invoice
+// whose day and amount an expense that is there already has, in any account, is not
+// noted, and nothing of it is sent. One that cannot be noted for a reason that may pass
+// waits, and is tried again by later fetches, MaxInvoiceAttempts times at the most.
 //
 // While a fetch is pending no other is begun: the one that is pending is returned
-// (Already). One more than MaxInvoiceFetchesADay in a day is model.ErrInvoiceFetchLimit.
+// (Already). One more in a day than the one who asks may have is
+// model.ErrInvoiceFetchLimit.
 type FetchInvoices interface {
 	FetchInvoices(ctx context.Context, in FetchInvoicesInput) (FetchInvoicesOutput, error)
 }
@@ -38,6 +47,8 @@ type FetchInvoices interface {
 // FetchInvoicesInput is who asks.
 type FetchInvoicesInput struct {
 	Actor string
+	// Scheduled tells that the clock asks, and not the owner.
+	Scheduled bool
 }
 
 // FetchInvoicesOutput is the fetch that is now pending.
@@ -51,6 +62,12 @@ type FetchInvoicesOutput struct {
 // with, the latest first, at most MaxRecentInvoices.
 type GetInvoices interface {
 	GetInvoices(ctx context.Context) (Invoices, error)
+}
+
+// GetInvoiceFetch returns the fetch that was asked for last, as GetInvoices has it, and
+// nothing else; nil when there was none.
+type GetInvoiceFetch interface {
+	GetInvoiceFetch(ctx context.Context) (*InvoiceFetch, error)
 }
 
 // Invoices is what GetInvoices returns.
@@ -90,7 +107,9 @@ type InvoiceEntry struct {
 	// was discarded since.
 	TransactionID *uuid.UUID
 	// Skipped is why it was not noted, and empty when it was: "twice" (an expense of the
-	// same day and amount is there already), "category", "currency", "amount" or "name".
+	// same day and amount is there already), "category", "currency", "amount", "name",
+	// "rate" (no exchange rate of its day, after every attempt), "other", or "waiting":
+	// it is tried again by the next fetch.
 	Skipped     string
 	Day         time.Time
 	Amount      decimal.Decimal

@@ -90,8 +90,9 @@ type financeWebPorts struct {
 	RequestScan     usecase.RequestScan     `optional:"true"`
 	GetScan         usecase.GetScan         `optional:"true"`
 	// Only an app that has InvoiceModule provides these.
-	FetchInvoices usecase.FetchInvoices `optional:"true"`
-	GetInvoices   usecase.GetInvoices   `optional:"true"`
+	FetchInvoices   usecase.FetchInvoices   `optional:"true"`
+	GetInvoices     usecase.GetInvoices     `optional:"true"`
+	GetInvoiceFetch usecase.GetInvoiceFetch `optional:"true"`
 }
 
 func newFinanceWebRegistrar(p financeWebPorts) webserver.Registrar {
@@ -140,5 +141,6 @@ func newFinanceWebRegistrar(p financeWebPorts) webserver.Registrar {
 		GetScan:               p.GetScan,
 		FetchInvoices:         p.FetchInvoices,
 		GetInvoices:           p.GetInvoices,
+		GetInvoiceFetch:       p.GetInvoiceFetch,
 	})
 }

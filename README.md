@@ -172,11 +172,12 @@ MAXOS_INVOS_SINCE=2026-11-01       # only invoices of this day or later are note
 ```
 
 - **Where they come from**: the MCP server of 發票存摺 (`mdata-mcp.invos.com.tw`), which is a service of a company, not of the Ministry of Finance: its API is not given to a person. The key only reads, and **runs out after at most 180 days**: the overview then says so, and you make another in the app. Only invoices of carriers that are joined (歸戶) to your mobile barcode are there.
-- **What leaves the machine**: of each new invoice the seller, what was bought and the amount, with the names of your expense categories, go to the Claude API, which tells the category. Not the number, the day, or any account or transaction. It needs `MAXOS_ANTHROPIC_API_KEY`.
+- **What leaves the machine**: of each new invoice that is to be noted, the seller, what was bought, the amount and the currency, with the names of your expense categories, go to the Claude API, which tells the category. Not the number, when it was issued, or any account or transaction; and nothing of an invoice that is not noted because an expense like it is there already. It needs `MAXOS_ANTHROPIC_API_KEY`: a key of the invoices without one is refused at the start.
 - **The account is a guess**: an invoice does not say what paid it, so every draft charges `MAXOS_INVOS_ACCOUNT`. Change the account of a draft before you confirm it when another paid.
 - **Twice**: an invoice whose day and amount an expense that is there already has, in any account, is not noted. One that you noted with another day or amount (a discount, two receipts as one) is not told as the same, and becomes a draft you discard.
 - **From abroad**: an invoice in another currency is noted in that currency, at the rate of its day.
-- An invoice is dealt with once: discarding its draft does not bring it back.
+- **Waiting**: an invoice whose category the model did not tell, or whose rate was not to be had, waits and is tried again by the next fetches, eight times at the most; the page lists it as not noted yet.
+- An invoice is dealt with once: discarding its draft does not bring it back. The owner may fetch 24 times a day, and the clock 12.
 
 ## Import from MOZE
 

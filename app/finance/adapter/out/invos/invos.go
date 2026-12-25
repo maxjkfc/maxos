@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
@@ -32,6 +33,17 @@ const (
 	tool = "list_invoices"
 	// stamp is how the server writes when an invoice was issued.
 	stamp = "2006-01-02 15:04:05 -0700"
+	// maxListed is the most invoices of one page that are taken: the server gives 150.
+	maxListed = 500
+)
+
+// What an invoice is taken with: a number of letters and digits, an amount written as
+// digits with or without decimals, and no more of them than an amount of money has, and a
+// currency of three letters. What is written otherwise is not an invoice that can be noted.
+var (
+	numberPattern   = regexp.MustCompile(`^[A-Za-z0-9]{4,20}$`)
+	pricePattern    = regexp.MustCompile(`^\d{1,12}(\.\d{1,8})?$`)
+	currencyPattern = regexp.MustCompile(`^[A-Z]{3}$`)
 )
 
 // Client implements invoices.Source.
@@ -78,9 +90,10 @@ type reply struct {
 	} `json:"result"`
 }
 
-// listed is the page of invoices in the answer.
+// listed is the page of invoices in the answer. What it must have is a pointer: an answer
+// without it is not a page.
 type listed struct {
-	Invoices []struct {
+	Invoices *[]struct {
 		Number   string `json:"invoice_number"`
 		At       string `json:"invoice_datetime"`
 		Currency string `json:"currency"`
@@ -92,8 +105,8 @@ type listed struct {
 			Name string `json:"name"`
 		} `json:"items"`
 	} `json:"invoices"`
-	Paging struct {
-		TotalPages int `json:"total_pages"`
+	Paging *struct {
+		TotalPages *int `json:"total_pages"`
 	} `json:"paging"`
 }
 
@@ -122,7 +135,9 @@ func (c *Client) List(ctx context.Context, term string, page int) (invoices.Page
 	}
 	defer func() { _ = res.Body.Close() }()
 	switch {
-	case res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden:
+	// Only this says the key is refused: anything else may be of what stands before the
+	// server, and making a new key would not help.
+	case res.StatusCode == http.StatusUnauthorized:
 		return invoices.Page{}, invoices.ErrKey
 	case res.StatusCode != http.StatusOK:
 		return invoices.Page{}, fmt.Errorf("ask for the invoices: status %d", res.StatusCode)
@@ -149,28 +164,43 @@ func (c *Client) List(ctx context.Context, term string, page int) (invoices.Page
 	// What was listed is in the answer as an object, and as the text of one for a client
 	// that reads only text.
 	content := said.Result.StructuredContent
-	if len(content) == 0 && len(said.Result.Content) > 0 {
+	if (len(content) == 0 || string(content) == "null") && len(said.Result.Content) > 0 {
 		content = json.RawMessage(said.Result.Content[0].Text)
 	}
 	var got listed
 	if err := json.Unmarshal(content, &got); err != nil {
 		return invoices.Page{}, fmt.Errorf("read the invoices: %w", err)
 	}
-	out := invoices.Page{Pages: got.Paging.TotalPages, Invoices: make([]invoices.Invoice, 0, len(got.Invoices))}
-	for _, inv := range got.Invoices {
-		at, err := time.Parse(stamp, inv.At)
-		if err != nil {
-			return invoices.Page{}, fmt.Errorf("read invoice %q: when it was issued: %w", inv.Number, err)
-		}
+	// A term with no invoice has an empty list and its pages, none or one. An answer
+	// without them is of a form that is not known: it is no term with nothing in it.
+	switch {
+	case got.Invoices == nil || got.Paging == nil || got.Paging.TotalPages == nil:
+		return invoices.Page{}, errors.New("read the invoices: the answer has no list of invoices, or does not say how many pages there are")
+	case *got.Paging.TotalPages < 0:
+		return invoices.Page{}, errors.New("read the invoices: the answer has fewer pages than none")
+	case len(*got.Invoices) > maxListed:
+		return invoices.Page{}, fmt.Errorf("read the invoices: a page has %d invoices, which is more than a page has", len(*got.Invoices))
+	}
+	out := invoices.Page{Pages: *got.Paging.TotalPages, Invoices: make([]invoices.Invoice, 0, len(*got.Invoices))}
+	for _, inv := range *got.Invoices {
+		// One that cannot be read is left out and counted: the others of the page are
+		// not kept back for it.
+		number, currency := strings.TrimSpace(inv.Number), strings.ToUpper(strings.TrimSpace(inv.Currency))
 		// 70.0000 is 70: the zeros say nothing, and an amount with more decimals than its
 		// currency has is one that is not noted.
 		price := strings.TrimSpace(inv.Price)
 		if strings.Contains(price, ".") {
 			price = strings.TrimRight(strings.TrimRight(price, "0"), ".")
 		}
+		at, err := time.Parse(stamp, inv.At)
+		if err != nil || !numberPattern.MatchString(number) || !currencyPattern.MatchString(currency) || !pricePattern.MatchString(price) {
+			out.Unread++
+			continue
+		}
 		amount, err := decimal.NewFromString(price)
 		if err != nil {
-			return invoices.Page{}, fmt.Errorf("read invoice %q: its amount: %w", inv.Number, err)
+			out.Unread++
+			continue
 		}
 		items := make([]string, 0, len(inv.Items))
 		for _, item := range inv.Items {
@@ -179,9 +209,7 @@ func (c *Client) List(ctx context.Context, term string, page int) (invoices.Page
 			}
 		}
 		out.Invoices = append(out.Invoices, invoices.Invoice{
-			Number: strings.TrimSpace(inv.Number), At: at,
-			Amount: amount, Currency: strings.ToUpper(strings.TrimSpace(inv.Currency)),
-			Seller: strings.TrimSpace(inv.Seller.Name), Items: items,
+			Number: number, At: at, Amount: amount, Currency: currency, Seller: strings.TrimSpace(inv.Seller.Name), Items: items,
 		})
 	}
 	return out, nil

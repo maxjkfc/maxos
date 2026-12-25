@@ -212,14 +212,19 @@ func ModelModuleWith(model financeadvisor.Advisor) fx.Option {
 	)
 }
 
-// How often the invoices are fetched without being asked for, and how long after the app
-// started the first time is: after what else starts with it.
-const (
-	invoicesEvery = 6 * time.Hour
-	invoicesFirst = time.Minute
-	// invoiceClock is who the fetches that nobody asked for are noted as asked by.
-	invoiceClock = "schedule"
-)
+// invoiceClock is who the fetches that nobody asked for are noted as asked by.
+const invoiceClock = "schedule"
+
+// invoiceTimes are when the invoices are fetched without being asked for.
+type invoiceTimes struct {
+	// first is how long after the app started the first time is: after what else starts
+	// with it. every is how long after a fetch the next is, and again how long after one
+	// that found another still at it, which may be one that a restart left behind and is
+	// read as interrupted only after a while.
+	first, every, again time.Duration
+}
+
+var invoicesByTheClock = invoiceTimes{first: time.Minute, every: 6 * time.Hour, again: 15 * time.Minute}
 
 // InvoiceModule wires the use cases that fetch the owner's invoices from 發票存摺 with its
 // key and note each new one as a draft, and has them fetched every few hours while the app
@@ -229,7 +234,9 @@ const (
 func InvoiceModule(source config.Invoices) fx.Option {
 	return fx.Options(
 		InvoiceModuleWith(financeinvos.New(financeinvos.URL, source.Key), financeinvoice.Settings{Account: source.Account, Since: source.Since}),
-		fx.Invoke(fetchInvoicesByTheClock),
+		fx.Invoke(func(lc fx.Lifecycle, fetch financeusecase.FetchInvoices, logger *slog.Logger) {
+			fetchInvoicesByTheClock(lc, fetch, invoicesByTheClock, logger)
+		}),
 	)
 }
 
@@ -247,15 +254,16 @@ func InvoiceModuleWith(source financeinvoices.Source, settings financeinvoice.Se
 
 // fetchInvoicesByTheClock has the invoices fetched a while after the app starts and every
 // few hours after, until it stops. A fetch that is refused, as one more than a day may
-// have, is logged and left: the next comes by itself.
-func fetchInvoicesByTheClock(lc fx.Lifecycle, fetch financeusecase.FetchInvoices, logger *slog.Logger) {
+// have, is logged and left: the next comes by itself. One that finds another still at it
+// comes again sooner.
+func fetchInvoicesByTheClock(lc fx.Lifecycle, fetch financeusecase.FetchInvoices, times invoiceTimes, logger *slog.Logger) {
 	ctx, stop := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	lc.Append(fx.Hook{
 		OnStart: func(context.Context) error {
 			go func() {
 				defer close(done)
-				wait := time.NewTimer(invoicesFirst)
+				wait := time.NewTimer(times.first)
 				defer wait.Stop()
 				for {
 					select {
@@ -263,10 +271,15 @@ func fetchInvoicesByTheClock(lc fx.Lifecycle, fetch financeusecase.FetchInvoices
 						return
 					case <-wait.C:
 					}
-					if _, err := fetch.FetchInvoices(ctx, financeusecase.FetchInvoicesInput{Actor: invoiceClock}); err != nil && ctx.Err() == nil {
+					next := times.every
+					out, err := fetch.FetchInvoices(ctx, financeusecase.FetchInvoicesInput{Actor: invoiceClock, Scheduled: true})
+					switch {
+					case err != nil && ctx.Err() == nil:
 						logger.Warn("invoices: not fetched by the clock", "err", err)
+					case err == nil && out.Already:
+						next = times.again
 					}
-					wait.Reset(invoicesEvery)
+					wait.Reset(next)
 				}
 			}()
 			return nil

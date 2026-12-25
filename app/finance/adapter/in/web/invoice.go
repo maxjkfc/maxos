@@ -35,6 +35,8 @@ var invoiceFailures = map[string]string{
 
 // Why an invoice was not noted, as the page says it.
 var invoiceSkipped = map[string]string{
+	"waiting":  "這次沒有記成（判斷不出類別、查不到匯率，或記的時候出錯），下次抓的時候再試",
+	"rate":     "試了幾次都查不到那一天的匯率",
 	"twice":    "同一天、同金額的支出已經有一筆了",
 	"category": "判斷不出類別",
 	"currency": "幣別不是用過的那幾種",
@@ -122,7 +124,7 @@ func (h *handlers) invoices(r *http.Request) (webserver.Page, error) {
 			v.Noted = append(v.Noted, row)
 		case e.Skipped == "":
 			// It was noted, and the draft is no longer there.
-			row.Why = "記成過草稿，那筆草稿後來丟掉了"
+			row.Why = "記成過草稿，那筆草稿後來丟掉或改過了"
 			v.Skipped = append(v.Skipped, row)
 		default:
 			if row.Why = invoiceSkipped[e.Skipped]; row.Why == "" {
@@ -150,19 +152,19 @@ func (h *handlers) fetchInvoices(r *http.Request) (string, error) {
 
 // invoiceNotice says on the overview that the last fetch of the invoices failed for a
 // reason that lasts until the owner does something: a key that is refused, of the invoices
-// or of the model, or an account that cannot pay. Nil when there is nothing to say, and
-// when the invoices cannot be read at all: the overview is not kept back for them.
-func (h *handlers) invoiceNotice(ctx context.Context) *notice {
-	if h.p.GetInvoices == nil {
-		return nil
+// or of the model, or an account that cannot pay. Nil when there is nothing to say, as on
+// a site that fetches no invoices. Only the last fetch is read for it.
+func (h *handlers) invoiceNotice(ctx context.Context) (*notice, error) {
+	if h.p.GetInvoiceFetch == nil {
+		return nil, nil
 	}
-	got, err := h.p.GetInvoices.GetInvoices(ctx)
-	if err != nil || got.Last == nil || got.Last.Status != string(model.AnalysisFailed) {
-		return nil
+	last, err := h.p.GetInvoiceFetch.GetInvoiceFetch(ctx)
+	if err != nil || last == nil || last.Status != string(model.AnalysisFailed) {
+		return nil, err
 	}
-	switch got.Last.Failure {
+	switch last.Failure {
 	case string(model.InvoiceFetchFailedKey), string(model.InvoiceFetchFailedAccount), string(model.AnalysisFailedKey), string(model.AnalysisFailedCredit):
-		return &notice{Topic: "發票", Say: "發票抓不下來了：" + invoiceFailure(got.Last.Failure), Href: invoicesHref, Link: "看發票"}
+		return &notice{Topic: "發票", Say: "發票抓不下來了：" + invoiceFailure(last.Failure), Href: invoicesHref, Link: "看發票"}, nil
 	}
-	return nil
+	return nil, nil
 }

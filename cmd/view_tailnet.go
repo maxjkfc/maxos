@@ -65,17 +65,21 @@ func newViewTailnetCmd() *cobra.Command {
 			if record {
 				// The pages that ask a model are there when it has a key.
 				var more []fx.Option
-				if model, ok := config.LoadAdvisor(); ok {
+				model, asks := config.LoadAdvisor()
+				if asks {
 					more = append(more, ModelModule(model))
-					// The invoices are fetched when there is a key of where they are kept
-					// as well: a model is what tells the category of each.
-					source, ok, err := config.LoadInvoices()
-					if err != nil {
-						return err
-					}
-					if ok {
-						more = append(more, InvoiceModule(source))
-					}
+				}
+				// The invoices are fetched when there is a key of where they are kept. A
+				// model is what tells the category of each: a key of the invoices without
+				// one of the model is a setting that would do nothing, and is said.
+				source, fetches, err := config.LoadInvoices()
+				switch {
+				case err != nil:
+					return err
+				case fetches && !asks:
+					return fmt.Errorf("%s is set, and %s is not: the invoices need a model to tell their categories", config.InvosKeyVariable, config.AnthropicKeyVariable)
+				case fetches:
+					more = append(more, InvoiceModule(source))
 				}
 				return runUntilStopped(TailnetRecordApp(cfg, owner, port, cmd.OutOrStdout(), more...))
 			}

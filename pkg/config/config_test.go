@@ -189,6 +189,14 @@ func TestLoadInvoicesIsThereOnlyWithAKeyAndThenNeedsTheRest(t *testing.T) {
 		t.Errorf("LoadInvoices without a key = %+v, %v, %v, want none", got, ok, err)
 	}
 
+	// Another secret that was put there by mistake is not taken as a key, and not repeated.
+	for _, key := range []string{"sk-ant-secret", "inv_sec ret", "inv_秘密"} {
+		t.Setenv("MAXOS_INVOS_KEY", key)
+		if _, ok, err := config.LoadInvoices(); ok || err == nil || !strings.Contains(err.Error(), "MAXOS_INVOS_KEY") || strings.Contains(err.Error(), key) {
+			t.Errorf("LoadInvoices with %q as the key: %v, %v, want it refused without the value", key, ok, err)
+		}
+	}
+
 	t.Setenv("MAXOS_INVOS_KEY", " inv_secret \n")
 	_, ok, err := config.LoadInvoices()
 	if ok || err == nil || !strings.Contains(err.Error(), "MAXOS_INVOS_ACCOUNT") || !strings.Contains(err.Error(), "MAXOS_INVOS_SINCE") || strings.Contains(err.Error(), "inv_secret") {

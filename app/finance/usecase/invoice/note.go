@@ -35,6 +35,9 @@ const (
 	maxName = 90
 	// itemsTold is how many of the things that were bought are named.
 	itemsTold = 6
+	// moreAsks is how many times more a fetch asks the model than it has lists to ask of:
+	// what it spends on asking again in halves when a list is not answered.
+	moreAsks = 12
 )
 
 // system says what the model is to choose. It notes nothing itself: what it chooses is
@@ -77,17 +80,25 @@ type answer struct {
 	} `json:"entries"`
 }
 
-// found is an invoice that was not dealt with before, as it is noted.
+// found is an invoice that is to be dealt with, as it is noted.
 type found struct {
 	term string
 	inv  invoices.Invoice
 	day  time.Time
 	// seller and items are the seller and what was bought, as one line each.
 	seller, items string
+	// category is the category it waits with, which it has when its noting was begun
+	// before; attempts is how often it was tried and left waiting; isNew tells that it
+	// was never seen before.
+	category string
+	attempts int
+	isNew    bool
 }
 
-// run reads the invoices, asks a model the categories of the new ones and notes each as a
-// draft. It returns what it found and what the model took; with an error, as far as it got.
+// run reads the invoices and deals with those that were not dealt with. Those whose noting
+// was begun before are noted first. Of the rest, what cannot be noted whatever its category
+// is told so, a model is asked the categories of the others, and each is noted as a draft.
+// It returns what it found and what the model took; with an error, as far as it got.
 func (s *Service) run(ctx context.Context, fetch model.InvoiceFetch) (repo.InvoiceFetchResult, error) {
 	var result repo.InvoiceFetchResult
 	names, err := s.books.Context.GetBookkeepingContext(ctx)
@@ -97,20 +108,15 @@ func (s *Service) run(ctx context.Context, fetch model.InvoiceFetch) (repo.Invoi
 	if !slices.Contains(paying(names), s.settings.Account) {
 		return result, fmt.Errorf("%w: %q", errAccount, s.settings.Account)
 	}
-	fresh, err := s.fresh(ctx, names.Today)
+	fresh, isNew, err := s.fresh(ctx, names.Today)
 	if err != nil {
 		return result, err
 	}
-	result.Found = len(fresh)
+	result.Found = isNew
 	if len(fresh) == 0 {
 		return result, nil
 	}
 
-	// The names as the model is told them, which are one line each, and the names they are.
-	categories := map[string]string{}
-	for _, name := range names.ExpenseCategories {
-		categories[oneLine(name, maxName)] = name
-	}
 	// The drafts that invoices were noted as are no expenses that an invoice is there
 	// already by: each is an invoice of its own.
 	drafts, err := s.repo.DraftsSince(ctx, fresh[0].day)
@@ -122,28 +128,49 @@ func (s *Service) run(ctx context.Context, fetch model.InvoiceFetch) (repo.Invoi
 		n.ofInvoices[id] = true
 	}
 
-	for part := range slices.Chunk(fresh, batch) {
-		said, err := s.advisor.Ask(ctx, advisor.Question{System: system, Prompt: brief(names, part), Schema: []byte(schema)})
+	// Those whose noting was begun come first: a draft that is there for one, noted before
+	// the program stopped, is then known as its own before anything is compared with it.
+	var rest, ask []found
+	for _, f := range fresh {
+		if f.category == "" {
+			rest = append(rest, f)
+		} else if err := n.note(ctx, f, f.category); err != nil {
+			return result, err
+		}
+	}
+	// What is not noted whatever its category is not asked of the model: nothing of it
+	// leaves this machine.
+	for _, f := range rest {
+		dealt, err := n.sift(ctx, f)
 		if err != nil {
 			return result, err
 		}
-		result.Model = said.Model
-		result.InputTokens += said.InputTokens
-		result.OutputTokens += said.OutputTokens
-		// An answer that was cut short is no JSON to the end.
-		var read answer
-		if said.Truncated || json.Unmarshal([]byte(said.Text), &read) != nil {
-			return result, errUnread
+		if !dealt {
+			ask = append(ask, f)
 		}
-		chosen := make([]string, len(part))
-		for _, e := range read.Entries {
-			if e.N >= 1 && e.N <= len(part) {
-				// A name that is none of those given is no category.
-				chosen[e.N-1] = categories[oneLine(e.Category, maxName)]
-			}
+	}
+
+	// The names as the model is told them, which are one line each, and the names they are.
+	categories := map[string]string{}
+	for _, name := range names.ExpenseCategories {
+		categories[oneLine(name, maxName)] = name
+	}
+	asks := (len(ask)+batch-1)/batch + moreAsks
+	for part := range slices.Chunk(ask, batch) {
+		chosen, err := s.choose(ctx, names, categories, part, &result, &asks)
+		if err != nil {
+			return result, err
 		}
 		for i, f := range part {
-			if err := n.deal(ctx, f, chosen[i]); err != nil {
+			switch c := chosen[i]; {
+			case !c.answered:
+				err = n.wait(ctx, f, "", model.ScanSkippedCategory)
+			case c.category == "":
+				err = n.store(ctx, n.invoice(f, ""), model.ScanSkippedCategory)
+			default:
+				err = n.note(ctx, f, c.category)
+			}
+			if err != nil {
 				return result, err
 			}
 		}
@@ -152,41 +179,55 @@ func (s *Service) run(ctx context.Context, fetch model.InvoiceFetch) (repo.Invoi
 }
 
 // fresh reads the invoices of the terms from the day the app was told to begin at, and
-// returns those of that day or a later one, up to today, that were not dealt with before:
-// the earliest first, and at most usecase.MaxInvoicesAFetch.
-func (s *Service) fresh(ctx context.Context, today time.Time) ([]found, error) {
+// returns those of that day or a later one, up to today, that are not dealt with: the
+// earliest first, and at most usecase.MaxInvoicesAFetch. It returns how many of them were
+// never seen before as well.
+func (s *Service) fresh(ctx context.Context, today time.Time) ([]found, int, error) {
 	var out []found
+	isNew := 0
 	for _, term := range termsBetween(s.settings.Since, today) {
-		dealt, err := s.repo.Numbers(ctx, term)
+		stored, err := s.repo.OfTerm(ctx, term)
 		if err != nil {
-			return nil, fmt.Errorf("read the invoices that were dealt with: %w: %w", errStore, err)
+			return nil, 0, fmt.Errorf("read the invoices that were dealt with: %w: %w", errStore, err)
 		}
-		seen := make(map[string]bool, len(dealt))
-		for _, number := range dealt {
-			seen[number] = true
-		}
+		seen := map[string]bool{}
 		for page, pages := 1, 1; page <= pages && page <= maxPages; page++ {
 			got, err := s.source.List(ctx, term, page)
-			if errors.Is(err, invoices.ErrKey) || errors.Is(err, context.DeadlineExceeded) {
-				return nil, err
+			if errors.Is(err, invoices.ErrKey) {
+				return nil, 0, err
 			}
 			if err != nil {
-				return nil, fmt.Errorf("%w: term %s, page %d: %w", errSource, term, page, err)
+				// Whatever it is, a wait that ran out too: it is of the source, not of a model.
+				return nil, 0, fmt.Errorf("%w: term %s, page %d: %w", errSource, term, page, err)
+			}
+			if got.Unread > 0 {
+				s.logger.Warn("invoices: some of a page could not be read, and are left out", "term", term, "page", page, "invoices", got.Unread)
 			}
 			pages = got.Pages
 			for _, inv := range got.Invoices {
 				day := model.DateOf(inv.At.In(s.clock.Now().Location()))
-				if inv.Number == "" || seen[inv.Number] || day.Before(s.settings.Since) || day.After(today) {
+				was, dealt := stored[inv.Number]
+				waits := dealt && was.Skipped == model.InvoiceWaiting
+				if inv.Number == "" || seen[inv.Number] || (dealt && !waits) || day.Before(s.settings.Since) || day.After(today) {
 					continue
 				}
 				// A source that gives one twice has it once.
 				seen[inv.Number] = true
-				out = append(out, found{term: term, inv: inv, day: day, seller: oneLine(inv.Seller, maxSeller), items: bought(inv.Items)})
+				out = append(out, found{
+					term: term, inv: inv, day: day, seller: oneLine(inv.Seller, maxSeller), items: bought(inv.Items),
+					category: was.Category, attempts: was.Attempts, isNew: !dealt,
+				})
 			}
 		}
 	}
 	slices.SortStableFunc(out, func(a, b found) int { return a.inv.At.Compare(b.inv.At) })
-	return out[:min(len(out), usecase.MaxInvoicesAFetch)], nil
+	out = out[:min(len(out), usecase.MaxInvoicesAFetch)]
+	for _, f := range out {
+		if f.isNew {
+			isNew++
+		}
+	}
+	return out, isNew, nil
 }
 
 // bought is what was bought, as one line: the first few things that have a name.
@@ -198,6 +239,62 @@ func bought(items []string) string {
 		}
 	}
 	return oneLine(strings.Join(named, "、"), maxItems)
+}
+
+// choice is what the model said of an invoice: the category it chose, which is empty when
+// it chose none, or that it said nothing of it (answered is false).
+type choice struct {
+	category string
+	answered bool
+}
+
+// choose asks the model the categories of the invoices and returns what it said of each.
+// When it declines, or its answer cannot be read, the invoices are asked of in halves, down
+// to the one it does not answer: one invoice does not keep the others from being noted.
+// Any other failure is returned. asks is how many times the fetch may still ask: when
+// there are none left, nothing is said of the invoices, and they wait.
+func (s *Service) choose(ctx context.Context, names usecase.BookkeepingContext, categories map[string]string, part []found, result *repo.InvoiceFetchResult, asks *int) ([]choice, error) {
+	out := make([]choice, len(part))
+	if *asks <= 0 {
+		return out, nil
+	}
+	*asks--
+	said, err := s.advisor.Ask(ctx, advisor.Question{System: system, Prompt: brief(names, part), Schema: []byte(schema)})
+	if err == nil {
+		result.Model = said.Model
+		result.InputTokens += said.InputTokens
+		result.OutputTokens += said.OutputTokens
+		// An answer that was cut short is no JSON to the end.
+		var read answer
+		if said.Truncated || json.Unmarshal([]byte(said.Text), &read) != nil {
+			err = errUnread
+		} else {
+			for _, e := range read.Entries {
+				if e.N >= 1 && e.N <= len(part) {
+					// A name that is none of those given is no category.
+					out[e.N-1] = choice{category: categories[oneLine(e.Category, maxName)], answered: true}
+				}
+			}
+			return out, nil
+		}
+	}
+	switch {
+	case !errors.Is(err, errUnread) && !errors.Is(err, advisor.ErrRefused):
+		return nil, err
+	case len(part) == 1:
+		s.logger.Warn("invoices: the model did not tell the category of an invoice", "invoice", part[0].inv.Number, "err", err)
+		return out, nil
+	}
+	half := len(part) / 2
+	first, err := s.choose(ctx, names, categories, part[:half], result, asks)
+	if err != nil {
+		return nil, err
+	}
+	second, err := s.choose(ctx, names, categories, part[half:], result, asks)
+	if err != nil {
+		return nil, err
+	}
+	return append(first, second...), nil
 }
 
 // like is how many expenses like an invoice were there before the invoices, and how many
@@ -214,56 +311,83 @@ type noting struct {
 	likes      map[string]*like
 }
 
-// deal notes one invoice as a draft in the category that was chosen, or does not, and
-// stores which. It returns an error only for what stops the fetch.
-func (n *noting) deal(ctx context.Context, f found, category string) error {
-	s := n.s
-	inv := model.Invoice{
+// invoice is an invoice as it is stored.
+func (n *noting) invoice(f found, category string) model.Invoice {
+	return model.Invoice{
 		Term: f.term, Number: f.inv.Number, Day: f.day, Amount: f.inv.Amount, Currency: f.inv.Currency,
-		Seller: f.seller, Description: strings.TrimSpace(f.seller + " " + f.items), Category: category, FetchID: n.fetch.ID,
+		Seller: f.seller, Description: strings.TrimSpace(f.seller + " " + f.items), Category: category,
+		Attempts: f.attempts, FetchID: n.fetch.ID,
 	}
-	store := func(why model.ScanSkipped) error {
-		inv.Skipped = why
-		if err := s.repo.Add(ctx, inv); err != nil {
-			return fmt.Errorf("store invoice %s: %w: %w", inv.Number, errStore, err)
-		}
-		return nil
+}
+
+// store stores what became of an invoice: why it is not noted, or that it is.
+func (n *noting) store(ctx context.Context, inv model.Invoice, why model.ScanSkipped) error {
+	inv.Skipped = why
+	if err := n.s.repo.Put(ctx, inv); err != nil {
+		return fmt.Errorf("store invoice %s: %w: %w", inv.Number, errStore, err)
 	}
+	return nil
+}
+
+// wait leaves an invoice to the next fetch, with the category it has by now, or tells it
+// as not noted for the reason given when it was tried as often as one is.
+func (n *noting) wait(ctx context.Context, f found, category string, why model.ScanSkipped) error {
+	inv := n.invoice(f, category)
+	inv.Attempts++
+	if inv.Attempts >= usecase.MaxInvoiceAttempts {
+		return n.store(ctx, inv, why)
+	}
+	return n.store(ctx, inv, model.InvoiceWaiting)
+}
+
+// sift tells of an invoice whether it is not noted whatever its category is: its amount is
+// nothing, its currency is none in use, or an expense like it is there already. It stores
+// that, and reports whether it did.
+func (n *noting) sift(ctx context.Context, f found) (bool, error) {
+	inv := n.invoice(f, "")
 	switch {
 	case !inv.Amount.IsPositive():
-		return store(model.ScanSkippedAmount)
+		return true, n.store(ctx, inv, model.ScanSkippedAmount)
 	case !slices.Contains(n.names.Currencies, inv.Currency):
-		return store(model.ScanSkippedCurrency)
+		return true, n.store(ctx, inv, model.ScanSkippedCurrency)
 	}
-
 	key := inv.Day.Format(time.DateOnly) + "\x00" + inv.Currency + "\x00" + inv.Amount.String()
 	same := n.likes[key]
 	if same == nil {
 		there, err := n.there(ctx, inv)
 		if err != nil {
-			return fmt.Errorf("look for what is there already: %w: %w", errStore, err)
+			return false, fmt.Errorf("look for what is there already: %w: %w", errStore, err)
 		}
-		stoodFor, err := s.repo.ToldAsThere(ctx, inv.Day, inv.Currency, inv.Amount)
+		stoodFor, err := n.s.repo.StandingFor(ctx, inv.Day, inv.Currency, inv.Amount)
 		if err != nil {
-			return fmt.Errorf("look for what is there already: %w: %w", errStore, err)
+			return false, fmt.Errorf("look for what is there already: %w: %w", errStore, err)
 		}
 		same = &like{there: there, stoodFor: stoodFor}
 		n.likes[key] = same
 	}
 	if same.stoodFor < same.there {
 		same.stoodFor++
-		return store(model.ScanSkippedTwice)
+		return true, n.store(ctx, inv, model.ScanSkippedTwice)
 	}
-	if category == "" {
-		return store(model.ScanSkippedCategory)
-	}
+	return false, nil
+}
 
+// note notes an invoice as a draft in the category and stores that it is. That its noting
+// is begun is stored first: when the program stops between the two, the next fetch notes
+// it again by the same key, which finds the draft that is there, and compares it with
+// nothing. It returns an error only for what stops the fetch.
+func (n *noting) note(ctx context.Context, f found, category string) error {
+	s := n.s
+	inv := n.invoice(f, category)
+	if err := n.store(ctx, inv, model.InvoiceWaiting); err != nil {
+		return err
+	}
 	out, err := s.books.Note.NoteExpense(ctx, usecase.NoteExpenseInput{
 		NoteDetails: usecase.NoteDetails{
 			Source: source, Actor: n.fetch.Actor,
 			// The same invoice notes once, however often it is fetched.
 			IdempotencyKey: "invoice:" + inv.Term + ":" + inv.Number,
-			Words:          words(inv, s.settings.Account),
+			Words:          words(inv),
 			OccurredOn:     inv.Day,
 			Description:    inv.Description,
 		},
@@ -276,18 +400,17 @@ func (n *noting) deal(ctx context.Context, f found, category string) error {
 		}
 		why := skippedFor(err)
 		switch why {
-		case model.ScanSkippedRate:
-			// The rate of the day may be had later: the invoice is left for the next fetch.
-			s.logger.Warn("invoices: no rate yet, left for the next fetch", "invoice", inv.Number, "err", err)
-			return nil
-		case model.ScanSkippedOther:
-			s.logger.Error("invoices: an invoice was not noted", "invoice", inv.Number, "err", err)
+		case model.ScanSkippedRate, model.ScanSkippedOther:
+			// The rate of the day may be had later, and what is not known may pass: the
+			// invoice waits for the next fetch, with its category.
+			s.logger.Warn("invoices: an invoice was not noted, and waits", "invoice", inv.Number, "attempts", f.attempts+1, "err", err)
+			return n.wait(ctx, f, category, why)
 		}
-		return store(why)
+		return n.store(ctx, inv, why)
 	}
 	inv.TransactionID = &out.Transaction.ID
 	n.ofInvoices[out.Transaction.ID] = true
-	return store("")
+	return n.store(ctx, inv, "")
 }
 
 // there counts the expenses that are there already and are like the invoice: of its day
@@ -334,10 +457,11 @@ func skippedFor(err error) model.ScanSkipped {
 	return model.ScanSkippedOther
 }
 
-// words are what the inbox keeps as the words a draft was noted from: the invoice.
-func words(inv model.Invoice, account string) string {
-	return fmt.Sprintf("（從發票抓下）%s %s %s %s %s，%s，%s",
-		inv.Number, inv.Day.Format(time.DateOnly), inv.Description, inv.Amount.String(), inv.Currency, account, inv.Category)
+// words are what the inbox keeps as the words a draft was noted from: the invoice, and
+// nothing that was chosen for it. They are the same however often it is tried, which the
+// inbox holds a key to.
+func words(inv model.Invoice) string {
+	return fmt.Sprintf("（從發票抓下）%s %s %s %s %s", inv.Number, inv.Day.Format(time.DateOnly), inv.Description, inv.Amount.String(), inv.Currency)
 }
 
 // paying are the names of the accounts that can pay an expense: all in use but the loans.
@@ -352,8 +476,8 @@ func paying(names usecase.BookkeepingContext) []string {
 }
 
 // brief is what the model is told: the names of the categories it chooses among, and of
-// each invoice its place in the list, the seller, what was bought and the amount. Nothing
-// of when it was, of its number or of any account.
+// each invoice its place in the list, the seller, what was bought, the amount and the
+// currency. Nothing of when it was, of its number or of any account.
 func brief(names usecase.BookkeepingContext, part []found) string {
 	var b strings.Builder
 	b.WriteString("## 支出類別\n")
@@ -363,7 +487,7 @@ func brief(names usecase.BookkeepingContext, part []found) string {
 	b.WriteString("\n## 發票（編號｜店家｜買的東西｜金額）\n")
 	for i, f := range part {
 		b.WriteString(strconv.Itoa(i + 1))
-		fmt.Fprintf(&b, "｜%s｜%s｜%s %s\n", bar(f.seller), bar(f.items), f.inv.Amount.String(), bar(oneLine(f.inv.Currency, 8)))
+		fmt.Fprintf(&b, "｜%s｜%s｜%s %s\n", bar(f.seller), bar(f.items), f.inv.Amount.String(), f.inv.Currency)
 	}
 	b.WriteString("\n請替每一張選一個類別。")
 	return b.String()
