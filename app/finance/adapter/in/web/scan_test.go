@@ -116,10 +116,10 @@ func TestThePagesOfTheScansAreOnlyWhereAModelCanBeAsked(t *testing.T) {
 	wantIn(t, page,
 		`<a href="/app/scans/new" aria-current="page">圖片記帳</a>`,
 		`<form class="entry" method="post" action="/app/scans" enctype="multipart/form-data" aria-labelledby="scan-title">`,
-		`<input type="file" name="picture" accept="image/jpeg,image/png,image/webp" required>`,
+		`<input type="file" name="picture" accept="image/jpeg,image/png" required>`,
 		`<option value="">不指定：看不出來的就不記</option>`, `<option value="信用卡">信用卡</option>`,
 		// What is sent is said before it is sent.
-		"把這張圖片送到 Anthropic 的 Claude API", "帳戶的名稱與種類、支出類別的名稱", "圖片不會存下來", "只會記成草稿",
+		"把這張圖片送到 Anthropic 的 Claude API", "今天的日期、帳戶的名稱與種類、支出類別的名稱與幣別代碼", "拍攝地點、時間與手機型號不會送出去", "圖片不會存下來", "只會記成草稿",
 	)
 	// An account that is archived is none to fall back on.
 	wantNotIn(t, page, "舊存摺")
@@ -134,22 +134,34 @@ func TestAPictureIsGivenToBeReadAndTheFormGoesOnToIt(t *testing.T) {
 	if res.Code != http.StatusSeeOther || res.Header.Get("Location") != "/app/scans/"+seqID(9).String() {
 		t.Fatalf("the form: %d to %q", res.Code, res.Header.Get("Location"))
 	}
-	// What it is is told by its bytes, whatever the browser called the file.
-	if len(p.given) != 1 || p.given[0].MediaType != "image/png" || !bytes.Equal(p.given[0].Picture, small) || p.given[0].Account != "信用卡" || p.given[0].Actor != "max@example.com" {
-		t.Errorf("given %d pictures; the first as %s of %d bytes on %q by %q", len(p.given), p.given[0].MediaType, len(p.given[0].Picture), p.given[0].Account, p.given[0].Actor)
+	// What it is is told by its bytes, whatever the browser called the file, and it is
+	// written anew before it is given: what is sent on is a picture, and no more.
+	if len(p.given) != 1 || p.given[0].MediaType != "image/jpeg" || p.given[0].Account != "信用卡" || p.given[0].Actor != "max@example.com" {
+		t.Fatalf("given %d pictures; the first as %s on %q by %q", len(p.given), p.given[0].MediaType, p.given[0].Account, p.given[0].Actor)
+	}
+	if cfg, kind, err := image.DecodeConfig(bytes.NewReader(p.given[0].Picture)); err != nil || kind != "jpeg" || cfg.Width != 20 || cfg.Height != 20 {
+		t.Errorf("what was given is a %s of %dx%d, %v: want the picture as a JPEG of 20x20", kind, cfg.Width, cfg.Height, err)
 	}
 
-	// A photograph that is larger than a model takes is made smaller before it is given.
+	// A photograph that is larger than a model reads is made smaller before it is given.
 	p = &pics{next: seqID(9)}
-	large := screenshot(t, 1300, 1000)
-	if len(large) <= usecase.MaxScanPicture {
-		t.Fatalf("the large picture of the test has %d bytes, which is not large", len(large))
+	plain := func(w, h int) []byte {
+		t.Helper()
+		var encoded bytes.Buffer
+		if err := png.Encode(&encoded, image.NewRGBA(image.Rect(0, 0, w, h))); err != nil {
+			t.Fatal(err)
+		}
+		return encoded.Bytes()
 	}
-	if res := f.scanningSite(t, p).give(large, ""); res.Code != http.StatusSeeOther || len(p.given) != 1 || p.given[0].MediaType != "image/jpeg" || len(p.given[0].Picture) > usecase.MaxScanPicture {
-		t.Errorf("a picture of %d bytes: %d, given %d", len(large), res.Code, len(p.given))
+	if res := f.scanningSite(t, p).give(plain(3000, 1500), ""); res.Code != http.StatusSeeOther || len(p.given) != 1 || len(p.given[0].Picture) > usecase.MaxScanPicture {
+		t.Fatalf("a picture of 3000x1500: %d, given %d", res.Code, len(p.given))
+	}
+	if cfg, _, err := image.DecodeConfig(bytes.NewReader(p.given[0].Picture)); err != nil || cfg.Width != maxEdge || cfg.Height != maxEdge/2 {
+		t.Errorf("a picture of 3000x1500 is given as %dx%d, %v", cfg.Width, cfg.Height, err)
 	}
 
 	// What is refused comes back to the form, which says why, and nothing is given.
+	long := plain(600, 4000)
 	for name, tt := range map[string]struct {
 		file    []byte
 		refuses error
@@ -157,10 +169,12 @@ func TestAPictureIsGivenToBeReadAndTheFormGoesOnToIt(t *testing.T) {
 		says    string
 		reaches bool
 	}{
-		"no file":                 {nil, nil, "none", "沒有選圖片。", false},
-		"an empty file":           {[]byte{}, nil, "none", "沒有選圖片。", false},
-		"a PDF":                   {[]byte("%PDF-1.7"), nil, "kind", "不是讀得出來的圖片", false},
-		"a HEIC photograph":       {[]byte("\x00\x00\x00\x18ftypheic\x00\x00\x00\x00mif1heic"), nil, "kind", "HEIC", false},
+		"no file":           {nil, nil, "none", "沒有選圖片。", false},
+		"an empty file":     {[]byte{}, nil, "none", "沒有選圖片。", false},
+		"a PDF":             {[]byte("%PDF-1.7"), nil, "kind", "不是讀得出來的圖片", false},
+		"a HEIC photograph": {[]byte("\x00\x00\x00\x18ftypheic\x00\x00\x00\x00mif1heic"), nil, "kind", "HEIC", false},
+		// A screenshot of a long list: at the size a model reads, too narrow to read.
+		"a picture too long":      {long, nil, "long", "請分成幾張", false},
 		"an account that is gone": {small, &usecase.UnknownNameError{What: "account", Name: "信用卡"}, "account", "已經不能用了", true},
 		"too many today":          {small, model.ErrScanLimit, "limit", "明天再給", true},
 	} {
@@ -192,6 +206,47 @@ func TestAPictureIsGivenToBeReadAndTheFormGoesOnToIt(t *testing.T) {
 		t.Fatalf("a picture while one is read goes to %q", res.Header.Get("Location"))
 	}
 	wantIn(t, s.page(res.Header.Get("Location")), `role="alert"`, "剛才那張沒有收", `content="5; url=/app/scans/`+waited.String()+`">`)
+}
+
+// Making a picture fit takes memory by its pixels: one at a time, and the next is sent
+// back, not kept waiting with its bytes.
+func TestOnePictureAtATimeIsMadeFit(t *testing.T) {
+	f := newFake()
+	p := &pics{next: seqID(9)}
+	h := &handlers{p: f.ports(), fitting: make(chan struct{}, 1)}
+	h.p.RequestScan, h.p.GetScan = p, p
+	give := func() string {
+		t.Helper()
+		var body bytes.Buffer
+		w := multipart.NewWriter(&body)
+		part, _ := w.CreateFormFile(fieldPicture, "a.png")
+		_, _ = part.Write(screenshot(t, 20, 20))
+		_ = w.Close()
+		r, err := http.NewRequestWithContext(t.Context(), http.MethodPost, scansHref, &body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Header.Set("Content-Type", w.FormDataContentType())
+		if err := r.ParseMultipartForm(1 << 20); err != nil {
+			t.Fatal(err)
+		}
+		next, err := h.requestScan(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return next
+	}
+	h.fitting <- struct{}{}
+	if next := give(); !strings.Contains(next, "refused=busy") || len(p.given) != 0 {
+		t.Errorf("while another is made fit: on to %q, given %d", next, len(p.given))
+	}
+	<-h.fitting
+	if next := give(); next != scansHref+"/"+seqID(9).String() || len(p.given) != 1 {
+		t.Errorf("once the other is through: on to %q, given %d", next, len(p.given))
+	}
+	if len(h.fitting) != 0 {
+		t.Error("the place was not given back")
+	}
 }
 
 func TestThePageOfAScanShowsWhatWasNotedAndWhatWasNot(t *testing.T) {

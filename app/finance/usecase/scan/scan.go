@@ -34,8 +34,8 @@ const (
 	source = "web-scan"
 )
 
-// The kinds of picture a model takes.
-var mediaTypes = []string{"image/jpeg", "image/png", "image/webp", "image/gif"}
+// The kinds of picture that are taken.
+var mediaTypes = []string{"image/jpeg", "image/png"}
 
 // Books are the use cases that a scan reads names from and notes drafts with.
 type Books struct {
@@ -95,7 +95,7 @@ func (s *Service) RequestScan(ctx context.Context, in usecase.RequestScanInput) 
 		if err != nil {
 			return usecase.RequestScanOutput{}, fmt.Errorf("give a picture: %w", err)
 		}
-		if !slices.ContainsFunc(names.Accounts, func(a usecase.BookkeepingAccount) bool { return a.Name == in.Account }) {
+		if !slices.Contains(paying(names), in.Account) {
 			return usecase.RequestScanOutput{}, &usecase.UnknownNameError{What: "account", Name: in.Account}
 		}
 	}

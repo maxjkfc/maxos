@@ -137,45 +137,6 @@ func (q *Queries) InsertScan(ctx context.Context, arg InsertScanParams) error {
 	return err
 }
 
-const listScans = `-- name: ListScans :many
-SELECT id, status, entries, remark, failure, model, input_tokens, output_tokens, actor, requested_at, finished_at
-FROM fin_scan
-ORDER BY requested_at DESC, id
-LIMIT $1
-`
-
-func (q *Queries) ListScans(ctx context.Context, limit int32) ([]FinScan, error) {
-	rows, err := q.db.Query(ctx, listScans, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []FinScan
-	for rows.Next() {
-		var i FinScan
-		if err := rows.Scan(
-			&i.ID,
-			&i.Status,
-			&i.Entries,
-			&i.Remark,
-			&i.Failure,
-			&i.Model,
-			&i.InputTokens,
-			&i.OutputTokens,
-			&i.Actor,
-			&i.RequestedAt,
-			&i.FinishedAt,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const lockScans = `-- name: LockScans :exec
 SELECT pg_advisory_xact_lock(hashtextextended('fin_scan', 0))
 `

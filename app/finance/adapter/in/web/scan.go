@@ -26,18 +26,21 @@ const (
 	fieldPicture = "picture"
 
 	// maxUpload is the most bytes of a picture that the form takes: a photograph as a
-	// phone takes it. One that is larger than a model takes is made smaller here.
+	// phone takes it. It is written anew, and smaller, before it is sent on.
 	maxUpload = 12 << 20
-	// maxEdge is the longer edge, in pixels, of a picture that is made smaller: what a
-	// model reads at its sharpest.
-	maxEdge = 1568
+	// maxEdge is the longer edge, in pixels, that a picture is sent with at the most: what
+	// the models of today read a picture at; they make a larger one that small themselves.
+	// https://platform.claude.com/docs/en/build-with-claude/vision
+	maxEdge = 2576
 )
 
 // What the form of a picture says it was refused for, by the parameter refused.
 var scanRefused = map[string]string{
 	"none":    "沒有選圖片。",
-	"kind":    "這個檔案不是讀得出來的圖片。請用 JPEG、PNG 或 WebP；iPhone 的 HEIC 照片請先轉成 JPEG，或直接截圖。",
-	"large":   "這張圖片太大，縮小後還是超過上限。請裁切一下，或改用截圖。",
+	"kind":    "這個檔案不是讀得出來的圖片。請用 JPEG 或 PNG；iPhone 的 HEIC 照片請先轉成 JPEG，或直接截圖。",
+	"large":   "這張圖片太大，這裡處理不了。請裁切一下，或改用截圖。",
+	"long":    "這張圖太長了：縮到模型能讀的大小之後，字會小到讀不出來。請分成幾張，一張大約兩三個螢幕的長度。",
+	"busy":    "上一張圖片還在處理，等幾秒再給一次。",
 	"account": "選的帳戶已經不能用了。請再選一次。",
 	"limit":   "今天給的圖片已經到上限了，明天再給。",
 }
@@ -54,6 +57,14 @@ var scanSkipped = map[string]string{
 	"name":     "讀出來的帳戶或類別，和現有的名稱對不上",
 	"rate":     "查不到那一天的匯率",
 	"many":     "一張圖最多記 40 筆，這一筆超過了",
+}
+
+// Why a scan failed, where the sentence of an analysis that failed for it does not fit a
+// picture.
+var scanFailures = map[string]string{
+	"unread":      "模型的回答讀不出來，可能是圖上的交易太多、寫到一半被截斷。裁成幾張再給一次。",
+	"refused":     "模型拒絕讀這張圖。換一張再試。",
+	"interrupted": "讀到一半程式停了，例如剛好重新啟動。停下來之前可能已經記了幾筆草稿，先到「記帳」頁看一下再決定要不要重給：已經記的不會重複記。",
 }
 
 // scanSkippedOther is what the page says of an entry that was skipped for a reason it has
@@ -102,12 +113,21 @@ func (h *handlers) requestScan(r *http.Request) (string, error) {
 	if len(sent) == 0 {
 		return back("none")
 	}
+	// One at a time: a second picture is not kept waiting with its bytes held, it is sent back.
+	select {
+	case h.fitting <- struct{}{}:
+	default:
+		return back("busy")
+	}
 	fitted, err := picture.Fit(sent, usecase.MaxScanPicture, maxEdge)
+	<-h.fitting
 	switch {
 	case errors.Is(err, picture.ErrNotAPicture):
 		return back("kind")
 	case errors.Is(err, picture.ErrTooLarge):
 		return back("large")
+	case errors.Is(err, picture.ErrTooLong):
+		return back("long")
 	case err != nil:
 		return "", fail(err)
 	}
@@ -204,8 +224,8 @@ func (h *handlers) scan(r *http.Request) (webserver.Page, error) {
 	case string(model.AnalysisFailed):
 		v.Failed = true
 		switch {
-		case s.Failure == string(model.AnalysisFailedUnread):
-			v.Failure = "模型的回答讀不出來，可能是圖上的交易太多、寫到一半被截斷。裁成幾張再給一次。"
+		case scanFailures[s.Failure] != "":
+			v.Failure = scanFailures[s.Failure]
 		case analysisFailures[s.Failure] != "":
 			v.Failure = analysisFailures[s.Failure]
 		default:

@@ -132,21 +132,6 @@ func (r *ScanRepo) Get(ctx context.Context, id uuid.UUID) (model.Scan, error) {
 	return scanOf(row)
 }
 
-// List implements repo.ScanRepo.
-func (r *ScanRepo) List(ctx context.Context, limit int) ([]model.Scan, error) {
-	rows, err := r.q.ListScans(ctx, int32(limit)) //nolint:gosec // The use case asks for a few.
-	if err != nil {
-		return nil, err
-	}
-	out := make([]model.Scan, len(rows))
-	for i, row := range rows {
-		if out[i], err = scanOf(row); err != nil {
-			return nil, err
-		}
-	}
-	return out, nil
-}
-
 // CountSince implements repo.ScanRepo.
 func (r *ScanRepo) CountSince(ctx context.Context, since time.Time) (int, error) {
 	n, err := r.q.CountScansSince(ctx, since)

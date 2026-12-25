@@ -129,8 +129,6 @@ func (d *desk) Get(_ context.Context, id uuid.UUID) (model.Scan, error) {
 	return model.Scan{}, model.ErrNotFound
 }
 
-func (d *desk) List(context.Context, int) ([]model.Scan, error) { return d.scans, nil }
-
 func (d *desk) CountSince(_ context.Context, since time.Time) (int, error) {
 	n := 0
 	for _, s := range d.scans {
@@ -171,6 +169,7 @@ func (d *desk) GetBookkeepingContext(context.Context) (usecase.BookkeepingContex
 		Today: model.DateOf(d.now),
 		Accounts: []usecase.BookkeepingAccount{
 			{Name: "國泰Cube 信用卡", Kind: "card", Currencies: []string{"TWD", "JPY"}}, {Name: "現金", Kind: "cash"},
+			{Name: "房貸", Kind: "loan"},
 		},
 		ExpenseCategories: []string{"交通", "飲食", "飲食/午餐"},
 		IncomeCategories:  []string{"薪水"},
@@ -264,13 +263,14 @@ func TestWhatIsReadOffAPictureIsNotedAsDrafts(t *testing.T) {
 	if q.Picture == nil || q.Picture.MediaType != "image/png" || string(q.Picture.Data) != string(png.Picture) || !json.Valid(q.Schema) || !strings.Contains(q.System, "不要猜") {
 		t.Errorf("the model was asked with %+v", q)
 	}
-	for _, want := range []string{"今天是 2026-11-14。", "- 國泰Cube 信用卡（card；用過 TWD、JPY）\n", "- 現金（cash）\n", "- 飲食/午餐\n", "JPY、TWD"} {
+	for _, want := range []string{"今天是 2026-11-14。", "- 國泰Cube 信用卡（card）\n", "- 現金（cash）\n", "- 飲食/午餐\n", "JPY、TWD"} {
 		if !strings.Contains(q.Prompt, want) {
 			t.Errorf("the model is not told %q:\n%s", want, q.Prompt)
 		}
 	}
-	// Nothing of what it does not choose among: no income category, no party, no one's name.
-	for _, not := range []string{"薪水", "房東", "max@example.com"} {
+	// Nothing of what it does not choose among: no income category, no party, no one's
+	// name, no account that cannot pay, and nothing of what an account holds.
+	for _, not := range []string{"薪水", "房東", "max@example.com", "房貸", "用過"} {
 		if strings.Contains(q.Prompt, not) {
 			t.Errorf("the model is told %q:\n%s", not, q.Prompt)
 		}
@@ -281,13 +281,29 @@ func TestWhatIsReadOffAPictureIsNotedAsDrafts(t *testing.T) {
 		t.Fatalf("%d drafts were noted", len(d.notes))
 	}
 	first, second := d.notes[0], d.notes[1]
+	// The shop is in the description, and the draft has no merchant of its own: one that
+	// has is a draft that the form of the page cannot change, and what is read is often
+	// to be put right.
 	if first.Source != "web-scan" || first.Actor != "max@example.com" || !first.OccurredOn.Equal(date(2026, 11, 13)) || first.Account != "國泰Cube 信用卡" || first.Currency != "TWD" ||
-		first.Merchant != "池上便當" || first.Description != "便當" || len(first.Lines) != 1 || first.Lines[0].Category != "飲食/午餐" || !first.Lines[0].Amount.Equal(dec("135")) ||
+		first.Merchant != "" || first.Description != "池上便當 便當" || len(first.Lines) != 1 || first.Lines[0].Category != "飲食/午餐" || !first.Lines[0].Amount.Equal(dec("135")) ||
 		!strings.Contains(first.Words, "從圖片讀出") || !strings.Contains(first.Words, "135") {
 		t.Errorf("the first draft was noted as %+v", first)
 	}
-	if first.IdempotencyKey == second.IdempotencyKey || second.Merchant != "東京 メトロ" {
+	if first.IdempotencyKey == second.IdempotencyKey || second.Merchant != "" || second.Description != "東京 メトロ 一日券" {
 		t.Errorf("the second draft was noted as %+v, under the key of the first or not", second)
+	}
+	// What is free to be long is not last in an entry, which a list may stop at.
+	var asked struct {
+		Properties struct {
+			Entries struct {
+				Items struct {
+					Required []string `json:"required"`
+				} `json:"items"`
+			} `json:"entries"`
+		} `json:"properties"`
+	}
+	if err := json.Unmarshal(q.Schema, &asked); err != nil || len(asked.Properties.Entries.Items.Required) != 8 || asked.Properties.Entries.Items.Required[7] != "kind" {
+		t.Errorf("the form of an entry asks for %v, %v: want eight fields, the kind last", asked.Properties.Entries.Items.Required, err)
 	}
 }
 
@@ -305,6 +321,10 @@ func TestWhatCannotBeToldWholeIsNotNotedAndSaysWhy(t *testing.T) {
 		named("薪水", func(r *read) { r.Kind = "other" }),
 		named("沒金額", func(r *read) { r.Amount = "" }),
 		named("零元", func(r *read) { r.Amount = "0" }),
+		// A comma is no decimal point, and an amount is written out: neither is guessed at.
+		named("逗號小數", func(r *read) { r.Amount = "85,5" }),
+		named("指數", func(r *read) { r.Amount = "1e5" }),
+		named("負的", func(r *read) { r.Amount = "-135" }),
 		named("沒日期", func(r *read) { r.Date = "" }),
 		named("明天", func(r *read) { r.Date = "2026-11-15" }),
 		named("民國", func(r *read) { r.Date = "115-11-13" }),
@@ -314,6 +334,8 @@ func TestWhatCannotBeToldWholeIsNotNotedAndSaysWhy(t *testing.T) {
 		named("沒類別", func(r *read) { r.Category = "" }),
 		named("別的卡", func(r *read) { r.Account = "台新卡" }),
 		named("別的類別", func(r *read) { r.Category = "飲食/宵夜" }),
+		// A loan pays for nothing, whatever the picture says.
+		named("貸款付的", func(r *read) { r.Account = "房貸" }),
 		named("沒匯率", func(r *read) { r.Currency = "JPY" }),
 		named("記不下來", nil),
 		named("好的", func(r *read) { r.Amount = "88" }),
@@ -324,8 +346,9 @@ func TestWhatCannotBeToldWholeIsNotNotedAndSaysWhy(t *testing.T) {
 	out, _ := s.RequestScan(t.Context(), png)
 	got, _ := s.GetScan(t.Context(), out.ID)
 	want := []string{
-		"薪水: kind", "沒金額: amount", "零元: amount", "沒日期: date", "明天: date", "民國: date", "三年前: date", "歐元: currency",
-		"沒帳戶: account", "沒類別: category", "別的卡: name", "別的類別: name", "沒匯率: rate", "記不下來: other", "好的: noted",
+		"薪水: kind", "沒金額: amount", "零元: amount", "逗號小數: amount", "指數: amount", "負的: amount",
+		"沒日期: date", "明天: date", "民國: date", "三年前: date", "歐元: currency",
+		"沒帳戶: account", "沒類別: category", "別的卡: name", "別的類別: name", "貸款付的: name", "沒匯率: rate", "記不下來: other", "好的: noted",
 	}
 	if fmt.Sprint(outcomes(got)) != fmt.Sprint(want) {
 		t.Errorf("the entries are\n%v\nwant\n%v", outcomes(got), want)
@@ -334,7 +357,7 @@ func TestWhatCannotBeToldWholeIsNotNotedAndSaysWhy(t *testing.T) {
 		t.Errorf("the scan is %s with %d drafts, want done with the one", got.Status, len(d.notes))
 	}
 	// What was read is kept as it was read, for the owner to see what was not noted.
-	if e := got.Entries[10]; e.Account != "台新卡" || e.Amount == nil || !e.Amount.Equal(dec("135")) {
+	if e := got.Entries[13]; e.Account != "台新卡" || e.Amount == nil || !e.Amount.Equal(dec("135")) {
 		t.Errorf("an entry that was not noted is kept as %+v", e)
 	}
 
@@ -352,6 +375,22 @@ func TestWhatCannotBeToldWholeIsNotNotedAndSaysWhy(t *testing.T) {
 	if got, _ := s.GetScan(t.Context(), out.ID); got.Entries[0].Account != "現金" {
 		t.Errorf("the entry says the account %q, want the one it was noted on", got.Entries[0].Account)
 	}
+	// A loan is none to fall back on.
+	withLoan := png
+	withLoan.Account = "房貸"
+	var unknown *usecase.UnknownNameError
+	if _, err := newDesk().service().RequestScan(t.Context(), withLoan); !errors.As(err, &unknown) {
+		t.Errorf("a loan to fall back on: %v, want it refused as no account", err)
+	}
+
+	// What is read is one line, with nothing that cannot be seen or that turns the text around.
+	d = newDesk()
+	d.entries = []read{lunch(func(r *read) { r.Merchant, r.Description = "店\u202e名", "便\n當\u200b\x00好" })}
+	s = d.service()
+	out, _ = s.RequestScan(t.Context(), png)
+	if got, _ := s.GetScan(t.Context(), out.ID); got.Entries[0].Description != "店 名 便 當 好" || d.notes[0].Description != "店 名 便 當 好" {
+		t.Errorf("what was read is kept as %q and noted as %q", got.Entries[0].Description, d.notes[0].Description)
+	}
 }
 
 // A list has what was noted before, and a picture may be given twice: what is there already
@@ -365,16 +404,21 @@ func TestWhatIsThereAlreadyIsNotNotedAgain(t *testing.T) {
 			{Book: "account", Name: account, Currency: "TWD", Quantity: dec(amount).Neg()},
 		}}
 	}
+	// What is paid in instalments is on the list of the card whole, on the day it was
+	// bought: in the ledger it is owed to the card, not yet charged.
+	phone := there("confirmed", "國泰Cube 信用卡", "30000")
+	phone.Postings[1].Book = "instalment"
 	d.there = []usecase.NamedTransaction{
 		there("confirmed", "國泰Cube 信用卡", "135"),
 		// Neither of these is the coffee: one is void, the other was paid in cash.
 		there("void", "國泰Cube 信用卡", "60"), there("draft", "現金", "60"),
+		phone,
 	}
-	d.entries = []read{lunch(nil), lunch(coffee), lunch(coffee)}
+	d.entries = []read{lunch(nil), lunch(coffee), lunch(coffee), lunch(func(r *read) { r.Merchant, r.Description, r.Amount = "", "手機", "30000" })}
 	s := d.service()
 	out, _ := s.RequestScan(t.Context(), png)
 	got, _ := s.GetScan(t.Context(), out.ID)
-	if want := "[池上便當 便當: twice 咖啡: noted 咖啡: noted]"; fmt.Sprint(outcomes(got)) != want {
+	if want := "[池上便當 便當: twice 咖啡: noted 咖啡: noted 手機: twice]"; fmt.Sprint(outcomes(got)) != want {
 		t.Errorf("the first time: %v, want %s", outcomes(got), want)
 	}
 	if in := d.foundIn[0]; !in.From.Equal(date(2026, 11, 13)) || !in.To.Equal(date(2026, 11, 13)) || in.Account != "國泰Cube 信用卡" {
@@ -385,7 +429,7 @@ func TestWhatIsThereAlreadyIsNotNotedAgain(t *testing.T) {
 	d.entries = append(d.entries, lunch(coffee))
 	out, _ = s.RequestScan(t.Context(), png)
 	got, _ = s.GetScan(t.Context(), out.ID)
-	if want := "[池上便當 便當: twice 咖啡: twice 咖啡: twice 咖啡: noted]"; fmt.Sprint(outcomes(got)) != want {
+	if want := "[池上便當 便當: twice 咖啡: twice 咖啡: twice 手機: twice 咖啡: noted]"; fmt.Sprint(outcomes(got)) != want {
 		t.Errorf("the second time: %v, want %s", outcomes(got), want)
 	}
 	if len(d.notes) != 3 {
@@ -442,6 +486,7 @@ func TestWhatIsNoPictureIsNotTakenAndOneIsReadAtATime(t *testing.T) {
 		"no picture":  {MediaType: "image/png"},
 		"a PDF":       {MediaType: "application/pdf", Picture: []byte("%PDF")},
 		"a HEIC":      {MediaType: "image/heic", Picture: []byte("x")},
+		"a WebP":      {MediaType: "image/webp", Picture: []byte("x")},
 		"too large":   {MediaType: "image/jpeg", Picture: make([]byte, usecase.MaxScanPicture+1)},
 		"a bad media": {Picture: []byte("x")},
 	} {

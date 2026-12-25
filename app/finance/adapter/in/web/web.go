@@ -91,13 +91,16 @@ type Ports struct {
 // handlers are the pages, which share the use cases they call.
 type handlers struct {
 	p Ports
+	// fitting lets one picture at a time be made fit to send: it takes memory by the
+	// pixels of the picture.
+	fitting chan struct{}
 }
 
 // NewRegistrar returns the registrar that adds the pages of the finance context to
 // the site: the dashboard, the overview, the accounts, the transactions, the drafts, the statements of cards, the
 // budgets, the spending, the recurring charges, the rewards, the net worth, the cash flow, the investments and the review of a month.
 func NewRegistrar(p Ports) webserver.Registrar {
-	h := &handlers{p: p}
+	h := &handlers{p: p, fitting: make(chan struct{}, 1)}
 	return func(site *webserver.Site) {
 		site.Templates(templateFS, "templates/*.gohtml")
 

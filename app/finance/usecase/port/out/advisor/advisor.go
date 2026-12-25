@@ -61,8 +61,8 @@ type Picture struct {
 }
 
 // Answer is what a model said, the model that said it, and what it took. Truncated tells
-// that the text was cut short, because it reached the most the model may write; the text
-// may then be empty.
+// that the text is not whole: it reached the most the model may write, or did not end as
+// an answer ends. The text may then be empty, and is not of the form that was asked for.
 type Answer struct {
 	Text         string
 	Truncated    bool

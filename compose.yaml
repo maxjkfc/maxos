@@ -56,8 +56,9 @@ services:
       MAXOS_TIMEZONE: ${MAXOS_TIMEZONE:-}
       MAXOS_TAILSCALE_HOST: ${MAXOS_TAILSCALE_HOST:-}
       MAXOS_TAILSCALE_LOGIN: ${MAXOS_TAILSCALE_LOGIN:-}
-      # With a key the pages can ask a model about a month's spending (README, "Asking a
-      # model about the spending"); without one that page is not there.
+      # With a key the pages can ask a model about a month's spending and give it a
+      # picture to note expenses from (README, "Asking a model about the spending" and
+      # "Noting expenses from a picture"); without one those pages are not there.
       MAXOS_ANTHROPIC_API_KEY: ${MAXOS_ANTHROPIC_API_KEY:-}
       MAXOS_ANTHROPIC_MODEL: ${MAXOS_ANTHROPIC_MODEL:-}
     command: ["view", "tailnet", "--record", "--mcp", "--container"]
