@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -73,8 +74,9 @@ func refusedFor(res response) string {
 	return next.Query().Get("refused")
 }
 
-func (n *notes) ListNotedDrafts(context.Context, usecase.ListNotedDraftsInput) (usecase.ListNotedDraftsOutput, error) {
-	return usecase.ListNotedDraftsOutput{Drafts: n.drafts}, nil
+func (n *notes) ListNotedDrafts(_ context.Context, in usecase.ListNotedDraftsInput) (usecase.ListNotedDraftsOutput, error) {
+	from, to := min(in.Offset, len(n.drafts)), min(in.Offset+in.Limit, len(n.drafts))
+	return usecase.ListNotedDraftsOutput{Drafts: n.drafts[from:to], HasMore: to < len(n.drafts)}, nil
 }
 
 func (n *notes) ConfirmNotedDrafts(context.Context, []uuid.UUID) (usecase.ConfirmNotedDraftsOutput, error) {
@@ -445,11 +447,12 @@ func TestADraftIsChangedByNotingItAgain(t *testing.T) {
 		t.Errorf("carried over: %q %q %t, and %q %q %t", a.Area, a.Project, a.NoProject, b.Area, b.Project, b.NoProject)
 	}
 	// A draft that is not there any more when the form is sent is no change: nothing is
-	// noted, and the form comes back as one that notes something new, with a new key.
+	// noted, and the form comes back as one that notes something new. It keeps its key, so
+	// that a form which changed the draft a moment ago notes nothing when it is sent again.
 	before, n.discarded = len(n.noted), nil
 	for _, id := range []string{seqID(99).String(), seqID(4).String()} {
 		res := s.send("/app/expenses", anExpense(fieldReplaces, id))
-		if refusedFor(res) != "changed" || strings.Contains(res.Header.Get("Location"), "replaces=") || strings.Contains(res.Header.Get("Location"), "key=") {
+		if refusedFor(res) != "changed" || strings.Contains(res.Header.Get("Location"), "replaces=") || !strings.Contains(res.Header.Get("Location"), "key="+seqID(77).String()) {
 			t.Errorf("a change of a draft that cannot be changed (%s) goes to %q", id, res.Header.Get("Location"))
 		}
 	}
@@ -491,6 +494,22 @@ func TestADraftIsChangedByNotingItAgain(t *testing.T) {
 	if done := change(); done != "finished" || len(n.discarded) != 1 {
 		t.Errorf("a change sent again: %s, discarded %v", done, n.discarded)
 	}
+	// Sent again, when the draft cannot be discarded either way: nothing was noted now,
+	// and neither outcome says that something was.
+	n.draftErr = model.ErrNotDraft
+	if done := change(); done != "stale" {
+		t.Errorf("a change sent again, of a draft that was confirmed: %s, want stale", done)
+	}
+	n.draftErr = errors.New("boom")
+	if done := change(); done != "pending" {
+		t.Errorf("a change sent again, with a fault while the draft is discarded: %s, want pending", done)
+	}
+	n.draftErr = nil
+	for _, done := range []string{"stale", "pending", "finished", "settled", "already", "counted"} {
+		if strings.Contains(doneMessages[done], "已記成新的草稿") || strings.Contains(doneMessages[done], "已記成草稿") {
+			t.Errorf("done=%s says that something was noted: %s", done, doneMessages[done])
+		}
+	}
 	// A key that noted the very draft it names discards nothing.
 	n.notedAs = seqID(1)
 	if done := change(); done != "already" || len(n.discarded) != 0 {
@@ -506,6 +525,22 @@ func TestADraftIsChangedByNotingItAgain(t *testing.T) {
 		wantIn(t, said, `role="status"`)
 		wantNoAvoidedWords(t, "done="+done, said)
 	}
+	// The form says what the change keeps and the form does not show.
+	wantIn(t, s.page(expenseHref+"?replaces="+seqID(11).String()), "領域「家庭」", "專案「東京行」", "改了日期也不會跟著換")
+	wantIn(t, s.page(expenseHref+"?replaces="+seqID(1).String()), "沒有領域、沒有專案")
+	// An area or a project of the draft that is in use no more is not something to choose again.
+	n.duplicate, n.status, n.noteErr = false, "", &usecase.UnknownNameError{What: "project", Name: "東京行"}
+	if res := s.send("/app/expenses", anExpense(fieldReplaces, seqID(11).String())); refusedFor(res) != "place" {
+		t.Errorf("a change whose project is in use no more goes to %q", res.Header.Get("Location"))
+	}
+	n.noteErr = nil
+	// A draft beyond those that the page lists, and beyond the first that are looked through, is found.
+	for i := 20; i < 130; i++ {
+		more := lunch
+		more.ID, more.Description = seqID(100+i), "第 "+strconv.Itoa(i)+" 筆"
+		n.drafts = append(n.drafts, more)
+	}
+	wantIn(t, s.page(expenseHref+"?replaces="+seqID(100+125).String()), "正在修改「第 125 筆」")
 	// A draft that cannot be changed and a form that was refused are both said.
 	both := s.page(expenseHref + "?replaces=" + seqID(99).String() + "&refused=amount&amount=x")
 	wantIn(t, both, "已經不在了", "金額要是大於 0 的數字")

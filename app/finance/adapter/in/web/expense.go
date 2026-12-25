@@ -72,6 +72,9 @@ var sharedFields = []string{fieldAccount, fieldCurrency, fieldAmount, fieldDate,
 // maxDescription is how many characters the field of the description takes.
 const maxDescription = 200
 
+// discardWait is how long the draft that a change takes the place of is given to go.
+const discardWait = 10 * time.Second
+
 // draftsLooked is how many noted drafts are looked through for the one that a form is a
 // change of, a page of them at a time.
 const (
@@ -101,6 +104,7 @@ var refusedMessages = map[refusal]string{
 	"sent":      "這張表單已經送過了。確認下面有沒有那一筆，沒有的話再送一次。",
 	"archived":  "選的帳戶或類別已經封存了。請再選一次。",
 	"changed":   "要修改的那筆草稿已經不在了：可能剛才已經改好（看下面的草稿），或已經確認、丟掉，或這裡改不了。這次沒有再記一筆。要記成新的一筆的話，再送一次。",
+	"place":     "原本那筆的領域或專案已經不能用了，這裡改不了它。這筆請 AI 改。",
 }
 
 // What the page says was just done, by the parameter done.
@@ -114,6 +118,8 @@ var doneMessages = map[string]string{
 	"leftover":  "已記成新的草稿，但丟掉原本那筆時出了錯，兩筆都在。請在下面丟掉舊的那一筆。",
 	"finished":  "這張表單先前已經送過：沒有再記一筆，也沒有照這次填的改。原本那筆現在丟掉了，留下的是先前送出的內容，請看下面對不對。",
 	"settled":   "這張表單先前已經送過，記下的那筆也已經確認或作廢了，這次沒有再記一筆。原本那筆草稿沒有動：還在下面的話，不需要就丟掉。",
+	"stale":     "這張表單先前已經送過，這次沒有再記一筆，留下的是先前送出的內容。原本那筆已經不是草稿了（可能已經確認），沒有動它：兩筆都在，請看要留哪一筆。",
+	"pending":   "這張表單先前已經送過，這次沒有再記一筆，留下的是先前送出的內容。丟掉原本那筆時又出了錯，兩筆都在：請在下面丟掉舊的那一筆。",
 	"confirmed": "已確認。",
 	"discarded": "已丟掉那筆草稿。",
 }
@@ -133,8 +139,11 @@ type expenseView struct {
 	// both are empty for a form that notes something new.
 	Replaces, Editing string
 	// Gone says that the draft the form was to be a change of cannot be changed here.
-	Gone       string
-	Currencies []choice
+	Gone string
+	// EditingArea and EditingProject are the area and the project of the draft, which the
+	// change keeps whatever the form says; empty for none.
+	EditingArea, EditingProject string
+	Currencies                  []choice
 	// Categories are those of the kind; a transfer has none.
 	Categories []choiceGroup
 	Accounts   []choiceGroup
@@ -207,7 +216,7 @@ func (h *handlers) expenseForm(r *http.Request) (webserver.Page, error) {
 	// The form is a change of a draft: it is filled with the draft, unless it comes back
 	// with what was filled since. A draft that is gone, or that the form cannot say all
 	// of, is not changed here.
-	var editing string
+	var editing, editingArea, editingProject string
 	gone := false
 	if replaces := q.Get(fieldReplaces); replaces != "" {
 		old, filled, err := h.changeable(ctx, names, replaces)
@@ -218,7 +227,7 @@ func (h *handlers) expenseForm(r *http.Request) (webserver.Page, error) {
 			gone = true
 			q.Del(fieldReplaces)
 		default:
-			editing = notedDraft(names, *old).Title
+			editing, editingArea, editingProject = notedDraft(names, *old).Title, old.Area, old.Project
 			if q.Get("refused") == "" && q.Get(fieldAmount) == "" {
 				for name, values := range filled {
 					q[name] = values
@@ -249,7 +258,7 @@ func (h *handlers) expenseForm(r *http.Request) (webserver.Page, error) {
 	v := expenseView{
 		Key: key.String(), Kind: kind, Day: day, Amount: q.Get(fieldAmount), Description: q.Get(fieldDescription),
 		Done: doneMessages[q.Get("done")], Refused: refusedMessages[refusal(q.Get("refused"))],
-		Replaces: q.Get(fieldReplaces), Editing: editing,
+		Replaces: q.Get(fieldReplaces), Editing: editing, EditingArea: editingArea, EditingProject: editingProject,
 		Currencies: currencyChoices(names, q.Get(fieldCurrency)),
 		Accounts:   accountChoices(names, entryAccountKinds[kind], q.Get(fieldAccount)),
 		MoreDrafts: drafts.HasMore,
@@ -514,10 +523,10 @@ func (h *handlers) noteEntry(r *http.Request) (string, error) {
 		back.Set(fieldKey, f.Get(fieldKey))
 	}
 	// A form that was a change of a draft comes back as one, unless the draft is why it
-	// was refused: then it comes back as a form that notes something new, with a new key.
-	if why == "changed" {
-		back.Del(fieldKey)
-	} else if _, err := uuid.Parse(f.Get(fieldReplaces)); err == nil {
+	// was refused: then it comes back as a form that notes something new. It keeps its
+	// key: when the draft is gone because this very form changed it a moment ago, sending
+	// it once more notes nothing.
+	if _, err := uuid.Parse(f.Get(fieldReplaces)); err == nil && why != "changed" {
 		back.Set(fieldReplaces, f.Get(fieldReplaces))
 	}
 	for _, name := range []string{fieldAccount, fieldTo, fieldCategory, fieldCurrency, fieldAmount, fieldDate, fieldDescription} {
@@ -613,24 +622,36 @@ func (h *handlers) note(r *http.Request, kind string, known bool) (string, error
 	case done == "counted":
 		done = "settled"
 	default:
-		was := done
-		discarded, err := h.p.DiscardNotedDraft.DiscardNotedDraft(r.Context(), old.ID)
+		// again is whether the key noted before: nothing was noted now, and no outcome
+		// may say that it was.
+		again := done == "already"
+		// The new draft is there already: the one who sent the form going away does not
+		// leave the old one beside it.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), discardWait)
+		discarded, err := h.p.DiscardNotedDraft.DiscardNotedDraft(ctx, old.ID)
+		cancel()
 		var notNoted *usecase.NotNotedError
+		refused := errors.As(err, &notNoted) || errors.Is(err, model.ErrNotDraft) || errors.Is(err, model.ErrPartOfPlan)
 		switch {
-		case err == nil && discarded && was == "already":
-			// The key noted before, and the draft was left then: the change is finished
-			// now, with what was sent then and not with what the form says this time.
+		case err == nil && discarded && again:
+			// The draft was left when the key noted: the change is finished now, with
+			// what was sent then and not with what the form says this time.
 			done = "finished"
 		case err == nil && discarded:
 			done = "replaced"
-		case err == nil && was == "noted":
+		case err == nil && !again:
 			done = "doubled"
 		case err == nil:
-		case errors.As(err, &notNoted), errors.Is(err, model.ErrNotDraft), errors.Is(err, model.ErrPartOfPlan):
+		case refused && again:
+			done = "stale"
+		case refused:
 			done = "kept"
 		default:
-			slog.ErrorContext(r.Context(), "discard the draft that a form was a change of", "draft", old.ID, "error", err)
+			slog.ErrorContext(r.Context(), "discard the draft that a form was a change of", "draft", old.ID, "err", err)
 			done = "leftover"
+			if again {
+				done = "pending"
+			}
 		}
 	}
 	return link(expenseHref, url.Values{
@@ -662,6 +683,10 @@ func noteRefused(err error) error {
 	var name *usecase.UnknownNameError
 	var rate *usecase.RateUnavailableError
 	switch {
+	case errors.As(err, &name) && (name.What == "area" || name.What == "project"):
+		// Only a change carries these, from its draft: the form has no field to choose
+		// another in.
+		return refusal("place")
 	case errors.As(err, &name) && name.Ambiguous:
 		return refusal("ambiguous")
 	case errors.As(err, &name):
