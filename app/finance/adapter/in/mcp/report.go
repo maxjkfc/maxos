@@ -10,6 +10,7 @@ import (
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/shopspring/decimal"
 
+	"github.com/maxjkfc/maxos/app/finance/domain/model"
 	"github.com/maxjkfc/maxos/app/finance/usecase/port/in/usecase"
 	"github.com/maxjkfc/maxos/pkg/mcpserver"
 )
@@ -470,7 +471,7 @@ func addCashFlowTool(s *sdk.Server, uc usecase.GetCashFlow) {
 		Description: "Get what is known to be paid in this month and those after it, six months in all unless months says another number, in TWD, and whether the money in the accounts pays for it: what the cards owe, by the day each statement is due, " +
 			"the instalments still to be charged, and the recurring charges that fall due after today. Only confirmed transactions count. " +
 			"It is not a guess of what will be spent: purchases that are not made yet are not in it, and no income is counted, so say that when you give left_twd. " +
-			"Not in it either: transactions dated after today, what a loan is to be paid back, and recurring charges that fell due and are not recorded, which get_recurring_charges has. " +
+			"Not in it either: what a card is to be paid after the last month that is looked at, also of what it owes already, transactions dated after today, what a loan is to be paid back, and recurring charges that fell due and are not recorded, which get_recurring_charges has. " +
 			"A recurring charge that was recorded a few days before its day is in it twice until that day.",
 		Annotations: &sdk.ToolAnnotations{Title: "Cash flow", ReadOnlyHint: true, OpenWorldHint: new(true)},
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, in cashFlowInput) (*sdk.CallToolResult, cashFlowOutput, error) {
@@ -478,7 +479,7 @@ func addCashFlowTool(s *sdk.Server, uc usecase.GetCashFlow) {
 		if in.Months != nil {
 			// Nothing asks the use case for six: said, it is as much out of range as on the page.
 			if months = *in.Months; months == 0 {
-				months = -1
+				return nil, cashFlowOutput{}, explainRead(fmt.Errorf("%w: 0 months, and 1 to %d are read", model.ErrCashFlowMonths, usecase.MaxCashFlowMonths))
 			}
 		}
 		out, err := uc.GetCashFlow(ctx, usecase.GetCashFlowInput{Months: months})

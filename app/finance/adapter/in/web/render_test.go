@@ -1412,7 +1412,7 @@ func TestTheCashFlow(t *testing.T) {
 	s := f.site(t)
 	f.cashFlow = usecase.CashFlow{Day: date(2026, time.November, 21), Months: []usecase.CashMonth{{Month: date(2026, time.November, 1)}}}
 	page := s.page("/app/cashflow")
-	wantIn(t, page, "接下來 1 個月已知要付的", "沒有已知要付的", "所以沒有「照平均」的數字")
+	wantIn(t, page, "接下來 1 個月已知要付的", "這 1 個月沒有已知要付的", "繳款日在這 1 個月之後的卡費", "所以沒有「照平均」的數字")
 	wantNotIn(t, page, "就不夠了", "查不到 ")
 	// Six months are asked for unless the address says another number, which the page offers.
 	wantIn(t, page, `<a href="/app/cashflow?months=6" aria-current="true">6 個月</a>`, `<a href="/app/cashflow?months=24">24 個月</a>`)

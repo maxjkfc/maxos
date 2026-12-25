@@ -457,7 +457,7 @@ func TestTheCashFlowSaysWhatIsToBePaidAndWhen(t *testing.T) {
 		t.Errorf("of one month: %d months that pay %s, want only the 2,000 that is past due", len(flow.Months), flow.Due)
 	}
 	b.refused("get_cash_flow", map[string]any{"months": 25}, "refused", "1 to 24")
-	b.refused("get_cash_flow", map[string]any{"months": 0}, "refused", "1 to 24")
+	b.refused("get_cash_flow", map[string]any{"months": 0}, "refused", "0 months", "1 to 24")
 	b.ok("get_cash_flow", map[string]any{}, &flow)
 	if got, want := fmt.Sprintln(flow.Cash, flow.Due, flow.Left, len(flow.Payments), len(flow.Months)), "49000 80150 -31150 11 6\n"; got != want {
 		t.Fatalf("in all %swant %s%+v", got, want, flow)
