@@ -829,6 +829,16 @@ th.num {
   color: var(--pos);
 }
 
+/* Of an investment, as the market of Taiwan writes it: a gain is red and a loss is green.
+   The sign is still there, and it is the first thing that says which one it is. */
+.gains .pos {
+  color: var(--neg);
+}
+
+.gains .neg {
+  color: var(--pos);
+}
+
 .line {
   display: block;
 }

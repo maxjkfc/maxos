@@ -3,7 +3,7 @@
 {{define "gained"}}{{with .}}{{if eq (printf "%.1s" .Text) "+"}} pos{{end}}{{end}}{{end}}
 
 {{define "content"}}{{with .Data}}
-{{if .Rows}}<section class="card hero" aria-labelledby="hero-title">
+{{if .Rows}}<div class="gains"><section class="card hero" aria-labelledby="hero-title">
 <h2 class="card-title" id="hero-title">未實現損益</h2>
 <p class="hero-figure{{template "gained" .Total.Unrealised}}">{{template "gain" .Total.Unrealised}}</p>
 {{if .Total.Unrealised}}<p class="hero-sub muted"><span class="nowrap">現值 {{template "amount" .Total.Value}}</span>　<span class="nowrap">成本 {{template "amount" .Total.Cost}}</span>{{with .Total.Rate}}　{{.}}{{end}}</p>
@@ -42,6 +42,6 @@
 </div>
 {{if .Estimated}}<p class="muted small">「含估計」：期初餘額，和原本沒有持有、對帳時才找到的數量，不知道當初付了多少，用記下那天的價格當成本。可以請 AI 照交易所顯示的平均成本訂正。合併的股數比帳上持有的多時也會標，那是漏記了股數，要先對帳。</p>
 {{end}}{{if .Corrected}}<p class="muted small">「訂正」：成本以那天使用者說的為準。用外幣說的，以那天的匯率換算，所以那天以前匯率的漲跌算在成本裡，不在損益裡。</p>
-{{end}}{{else}}<p class="empty">還沒有已確認的投資標的。</p>
+{{end}}</div>{{else}}<p class="empty">還沒有已確認的投資標的。</p>
 {{end}}
 {{end}}{{end}}

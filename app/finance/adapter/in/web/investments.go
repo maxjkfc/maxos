@@ -123,7 +123,8 @@ func buildInvestments(r *refs, in usecase.GetInvestmentsOutput) investmentsView 
 		if value != nil {
 			f.Value = new(r.base(*value))
 		}
-		// A loss is a loss: these are the figures that are red for being below nothing.
+		// A loss is a loss: these are the figures that are marked for being below nothing.
+		// The colour of the mark is the stylesheet's.
 		if unrealised != nil {
 			f.Unrealised = new(r.signed(model.BaseCurrencyID, *unrealised))
 			if cost != nil && cost.IsPositive() {
