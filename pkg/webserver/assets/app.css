@@ -2162,6 +2162,13 @@ table.wide {
   .charts {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+
+  /* A card that stands beside two others, one above the other: it is as high as both, and
+     after them it would be alone in a row with half of it empty. */
+  .charts > .card-beside {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
 }
 
 @media (min-width: 60rem) {

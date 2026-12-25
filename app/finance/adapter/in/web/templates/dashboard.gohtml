@@ -21,8 +21,12 @@
 <thead><tr><th scope="col">期間</th><th scope="col" class="num">收入</th><th scope="col" class="num">支出</th><th scope="col" class="num">存下來</th></tr></thead>
 <tbody>{{range .Steps}}<tr{{if .Current}} class="current" aria-current="true"{{end}}><th scope="row"><a href="{{.Href}}">{{.Label}}</a></th><td class="num">{{.Income.Text}}</td><td class="num">{{.Expense.Text}}</td><td class="num">{{.Saved.Text}}</td></tr>
 {{end}}</tbody></table></div></details>
+</section>
+<section class="card" aria-labelledby="income-steps-title">
+<h2 class="card-title" id="income-steps-title">{{.StepLabel}}的收入</h2>
+{{if .IncomeChart}}<div class="chart-pair">{{.IncomeChart}}{{.IncomeChartNarrow}}</div>{{else}}<p class="stat-empty">沒有已確認的收入。</p>{{end}}
 </section>{{end}}
-<section class="card" aria-labelledby="categories-title">
+<section class="card{{if gt (len .Steps) 1}} card-beside{{end}}" aria-labelledby="categories-title">
 <h2 class="card-title" id="categories-title">支出的類別</h2>
 {{if .Categories}}{{.Bars}}
 <details class="card-details"><summary>全部類別和之前比較</summary>
