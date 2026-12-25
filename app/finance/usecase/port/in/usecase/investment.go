@@ -136,9 +136,9 @@ type GetInvestmentsOutput struct {
 	// and was never recorded as held, is not in it.
 	Return *InvestmentReturn
 	// Benchmarks are what the same money would have come to in the market of what it was put
-	// in: one for each of BenchmarkMarkets that something whose return is told is still
-	// held of, in their order. There is none without a Return. One that cannot be told has
-	// its Gap, and no figures.
+	// in: one for each of BenchmarkMarkets that something is still held of, in their order,
+	// unless the return of anything of that market cannot be told. One that cannot be worked
+	// out has its Gap, and no figures. A market does not wait for the other, nor for Return.
 	Benchmarks []InvestmentBenchmark
 	// Incomplete tells that something is not known, and is in none of the sums it belongs to.
 	Incomplete bool
@@ -178,10 +178,10 @@ const (
 	BenchmarkNothingComparable BenchmarkGap = "nothing_comparable"
 )
 
-// InvestmentBenchmark is what some of the investments would be worth today had every payment
-// of theirs bought BenchmarkCode on its day instead, and each that came out sold as much of
+// InvestmentBenchmark is what the investments of a market would be worth today had every
+// payment of theirs bought Code on its day instead, and each that came out sold as much of
 // it: purchases, what sales and dividends gave, and what was first recorded at the price of
-// its day. Its prices have the dividends put back in, and no fee and no tax is counted.
+// its day. The prices of 0050 have the dividends put back in; no fee and no tax is counted.
 //
 // It is of the investments whose payments are all such. One whose cost the owner set, or
 // that a reconciliation or a change of shares put right, counts at a cost that is not what
@@ -190,9 +190,9 @@ const (
 //
 // Held is what the investments that are in it are worth and Own their return; Value is what
 // the market would be worth at its last price, which is of PriceOn: today, or the last day
-// before it that it was traded on, or that the source answered for. Market is the return of
-// the same payments on it, worked out as Own is. Lead is Held less Value: below nothing when the market did
-// better.
+// before it that it was traded on, or that the source answered for. Return is the return of
+// the same payments on it, worked out as Own is. Lead is Held less Value: below nothing when
+// the market did better.
 type InvestmentBenchmark struct {
 	// Market is which of the markets it is, and Code what that is measured by.
 	Market BenchmarkMarket

@@ -59,14 +59,33 @@ func (s *Service) investments(ctx context.Context, withMarket bool) (usecase.Get
 			since[p.InstrumentID] = p.Day // the oldest come first
 		}
 	}
-	// The markets are asked while the others are, and not after them.
+	// The markets are asked while the others are, and not after them: those that something
+	// which moved is of, so that none is asked for and then left unanswered.
 	markets := make(map[usecase.BenchmarkMarket]chan marketPrices, len(usecase.BenchmarkMarkets))
 	if withMarket {
-		for _, m := range usecase.BenchmarkMarkets {
+		instruments, err := s.instruments.List(ctx, true)
+		if err != nil {
+			return usecase.GetInvestmentsOutput{}, fmt.Errorf("list the instruments: %w", err)
+		}
+		for _, i := range instruments {
+			m := marketOf(i.Kind)
+			if _, asked := markets[m]; asked || !moved[i.ID] || i.IsCurrency {
+				continue
+			}
 			answer := make(chan marketPrices, 1)
 			markets[m] = answer
+			asks := marketInstrument(m)
+			// The prices that are kept are kept by the code alone: when the ledger has
+			// something else of the code of a market, asking for the market would write
+			// its prices over those of that.
+			if slices.ContainsFunc(instruments, func(other model.Instrument) bool {
+				return other.Code == asks.Code && string(other.Kind) != asks.Kind
+			}) {
+				answer <- marketPrices{err: fmt.Errorf("%s is something else in the ledger", asks.Code)}
+				continue
+			}
 			go func() {
-				prices, err := s.prices.Prices(ctx, marketInstrument(m), first.Add(-maxPriceAge), today)
+				prices, err := s.prices.Prices(ctx, asks, first.Add(-maxPriceAge), today)
 				answer <- marketPrices{prices, err}
 			}()
 		}
@@ -99,12 +118,13 @@ func (s *Service) investments(ctx context.Context, withMarket bool) (usecase.Get
 	returns, held := true, false
 	// compared are, for each market, those of them that it can be given the same payments
 	// as, and apart the codes of those that it cannot, held or sold. any is whether one of
-	// either sort is still held.
+	// either sort is still held, and untold whether the return of anything of the market
+	// cannot be told: the market is then not set beside, as it would be beside a part only.
 	type comparison struct {
-		payments  [][]model.Payment
-		worth     decimal.Decimal
-		held, any bool
-		apart     []string
+		payments          [][]model.Payment
+		worth             decimal.Decimal
+		held, any, untold bool
+		apart             []string
 	}
 	compared := make(map[usecase.BenchmarkMarket]*comparison, len(usecase.BenchmarkMarkets))
 	for _, m := range usecase.BenchmarkMarkets {
@@ -161,6 +181,7 @@ func (s *Service) investments(ctx context.Context, withMarket bool) (usecase.Get
 			}
 		case h.PaymentsUnknown || len(h.Payments) > 0 || !h.Quantity.IsZero():
 			returns = false
+			compared[marketOf(book.kinds[h.InstrumentID])].untold = true
 		}
 		out.Investments = append(out.Investments, i)
 	}
@@ -170,17 +191,18 @@ func (s *Service) investments(ctx context.Context, withMarket bool) (usecase.Get
 	if returns {
 		if r, ok := model.ReturnOfAll(payments, worth, today, !held); ok {
 			out.Return = &usecase.InvestmentReturn{Percent: r.Percent, Annualised: r.Annualised, Since: r.Since}
-			for _, m := range usecase.BenchmarkMarkets {
-				c := compared[m]
-				if !withMarket || !c.any {
-					continue
-				}
-				slices.Sort(c.apart)
-				b := benchmark(m, <-markets[m], c.payments, c.worth, c.held, today, book.places)
-				b.Without = c.apart
-				out.Benchmarks = append(out.Benchmarks, b)
-			}
 		}
+	}
+	// A market is set beside what is of it, whatever is not known of the other.
+	for _, m := range usecase.BenchmarkMarkets {
+		c := compared[m]
+		if !withMarket || !c.any || c.untold {
+			continue
+		}
+		slices.Sort(c.apart)
+		b := benchmark(m, <-markets[m], c.payments, c.worth, c.held, today, book.places)
+		b.Without = c.apart
+		out.Benchmarks = append(out.Benchmarks, b)
 	}
 	slices.SortStableFunc(out.Investments, func(a, b usecase.Investment) int {
 		switch {

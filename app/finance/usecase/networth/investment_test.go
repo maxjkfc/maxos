@@ -285,6 +285,10 @@ func (w withMarket) Prices(ctx context.Context, i rate.Instrument, from, to time
 		if i.Adjusted {
 			w.t.Errorf("%s was asked for adjusted, which values nothing that is held", i.Code)
 		}
+		// The coin of the other market is asked for as the coin that is held is.
+		if i.Code == usecase.BenchmarkCodes[usecase.MarketCrypto] && i.Kind != "crypto" {
+			w.t.Errorf("the market of crypto was asked for as %+v", i)
+		}
 		return marketPrices.Prices(ctx, i, from, to)
 	}
 	if !i.Adjusted || i.Kind != "stock" {
@@ -428,6 +432,61 @@ func TestWhatCountsAtACostThatIsNotItsValueIsNotSetBesideTheMarket(t *testing.T)
 	p.cost("2026-11-01", coin, "450")
 	if out := p.read(t); out.Return == nil || benchmarked(out) != apart || besideCoins(out) != "none: nothing_comparable without [BTC]" {
 		t.Errorf("of costs that were all set: %s; %s; %s", returned(out.Return), benchmarked(out), besideCoins(out))
+	}
+}
+
+// priced has prices of its own for some, and those of another for the rest.
+type priced struct {
+	rate.History
+	own priceList
+}
+
+func (p priced) Prices(ctx context.Context, i rate.Instrument, from, to time.Time) ([]rate.Rate, error) {
+	if _, ok := p.own[i.Code]; ok {
+		return p.own.Prices(ctx, i, from, to)
+	}
+	return p.History.Prices(ctx, i, from, to)
+}
+
+func TestAMarketIsOfItsOwnKindAndNamesWhatItIsWithout(t *testing.T) {
+	coins := "BTC of 11-14: 500 (25 false 2026-09-01) against 400 (0 false 2026-09-01) leads by 100 without []"
+	held := func() *portfolio {
+		// The fund is worth 30 a unit here.
+		p := &portfolio{prices: priced{withMarket{t, marketDays}, priceList{"FND": "30"}}}
+		p.trade("2026-08-03", stock, "10", "800") // worth 1,000 today
+		p.trade("2026-09-01", fund, "5", "100")   // worth 150
+		p.trade("2026-09-01", coin, "1", "400")
+		return p
+	}
+	// A fund is of the market of the shares: 800 bought 20 units of it and 100 two more at 50,
+	// which are worth 1,760. 900 went in, and are worth 1,150.
+	p := held()
+	out := p.read(t)
+	if got, want := benchmarked(out), "0050 of 11-13: 1150 (27.8 false 2026-08-03) against 1760 (95.6 false 2026-08-03) leads by -610 without []"; got != want {
+		t.Errorf("the shares and the fund: %s, want %s", got, want)
+	}
+	if got := besideCoins(out); got != coins {
+		t.Errorf("the coin: %s, want %s", got, coins)
+	}
+	// The fund at a cost that the owner set is apart, and named beside the figures of the
+	// shares alone; sold since, it is named all the same.
+	sharesAlone := "0050 of 11-13: 1000 (25 false 2026-08-03) against 1600 (100 false 2026-08-03) leads by -600 without [FND]"
+	p.cost("2026-11-01", fund, "25")
+	if got := benchmarked(p.read(t)); got != sharesAlone {
+		t.Errorf("with the fund apart: %s, want %s", got, sharesAlone)
+	}
+	p.trade("2026-11-02", fund, "-5", "150")
+	if out := p.read(t); benchmarked(out) != sharesAlone || besideCoins(out) != coins {
+		t.Errorf("with the fund apart and sold: %s and %s", benchmarked(out), besideCoins(out))
+	}
+
+	// A fund that has no price has no return: its market is not set beside, as that would be
+	// beside the shares only. The other market does not wait for it, nor for the return of all.
+	p = held()
+	p.prices = withMarket{t, marketDays}
+	out = p.read(t)
+	if out.Return != nil || benchmarked(out) != "none" || besideCoins(out) != coins {
+		t.Errorf("with a fund that has no price: %s; %s; %s", returned(out.Return), benchmarked(out), besideCoins(out))
 	}
 }
 
