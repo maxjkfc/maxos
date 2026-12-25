@@ -77,7 +77,7 @@ func TestTheOverviewIsTheNoticesOfToday(t *testing.T) {
 		"支出 查看儀表板 這個月花得比上個月同期多。 +500.00 TWD 這個月到今天 1,500.00 TWD，上個月同期 1,000.00 TWD。 主要多在 飲食 +700.00 TWD",
 		"存下來的錢 查看月回顧 10 月有存下錢。 +1,010.00 TWD 收入 3,000.00 TWD，回饋 10.00 TWD，支出 2,000.00 TWD。儲蓄率 33.6%。",
 		"淨資產 查看淨資產 淨資產這個月多了。 +2,000.00 TWD 現在 50,000.00 TWD。 其中 投資的漲跌 +2,500.00 TWD 匯率的漲跌 −120.00 TWD 期初餘額與數量修正 +300.00 TWD",
-		"投資 查看投資 投資目前是賺的。 +620.00 TWD 到今天的未實現損益，還沒賣的。有的成本含估計，那一部分是記下那天以來的漲跌。 賺最多：0050 +900.00 TWD 含估計 賠最多：BTC −300.00 TWD",
+		"投資 查看投資 投資目前是賺的。 +620.00 TWD 到今天的未實現損益，還沒賣的。有的成本含估計，損益也是估計的，原因在投資頁。 賺最多：0050 +900.00 TWD 含估計 賠最多：BTC −300.00 TWD",
 	}
 	said := noticesOf(t, page)
 	if len(said) != len(want) {
@@ -138,12 +138,17 @@ func TestTheNoticesSayLessAndNothing(t *testing.T) {
 	// A month that the ledger began in the middle of is in no savings of the use case, and is not
 	// judged; something held that has no gain to tell is said to be left out of the figure.
 	f.worth.Savings = nil
-	held := dec("5")
+	held, none := dec("5"), dec("0")
 	f.invested = usecase.GetInvestmentsOutput{Unrealised: &held, Incomplete: true, Investments: []usecase.Investment{
 		{InstrumentID: seqID(50), Code: "0050", Quantity: dec("10"), Unrealised: &held}, {InstrumentID: seqID(53), Code: "ETH", Quantity: dec("2")},
+		// Sold out: it keeps the mark of a cost that was estimated, and has nothing in the figure.
+		{InstrumentID: seqID(52), Code: "2330", Unrealised: &none, Estimated: true},
 	}}
 	said = noticesOf(t, f.site(t).page("/app/"))
 	if len(said) != 2 || !strings.HasPrefix(said[0], "支出 ") || !strings.Contains(said[1], "有持有的標的缺少價格或匯率，沒有算進去。") {
 		t.Errorf("with a month that is not whole and a holding with no price:\n%s", strings.Join(said, "\n"))
+	}
+	if len(said) == 2 && strings.Contains(said[1], "含估計") {
+		t.Errorf("a holding that is sold out makes the gain of what is held an estimate:\n%s", said[1])
 	}
 }

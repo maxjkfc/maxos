@@ -283,7 +283,8 @@ func investedNotice(r *refs, in usecase.GetInvestmentsOutput) *notice {
 			left = left || !held.Quantity.IsZero()
 			continue
 		}
-		estimated = estimated || held.Estimated
+		// One that is sold out keeps the mark of its cost, and has nothing in the figure.
+		estimated = estimated || (held.Estimated && !held.Quantity.IsZero())
 		if held.Unrealised.IsPositive() && (best == nil || held.Unrealised.GreaterThan(*best.Unrealised)) {
 			best = held
 		}
@@ -305,10 +306,10 @@ func investedNotice(r *refs, in usecase.GetInvestmentsOutput) *notice {
 			n.Lines = append(n.Lines, line)
 		}
 	}
-	// A cost that is in part the price of the day a holding was first recorded makes the gain
-	// one since that day, and not since it was bought.
+	// A cost is estimated for more than one reason, which the page of the investments tells
+	// apart: here it is enough that the gain is as much of an estimate as the cost.
 	if estimated {
-		n.Sub += "有的成本含估計，那一部分是記下那天以來的漲跌。"
+		n.Sub += "有的成本含估計，損益也是估計的，原因在投資頁。"
 	}
 	if left {
 		n.Sub += "有持有的標的缺少價格或匯率，沒有算進去。"

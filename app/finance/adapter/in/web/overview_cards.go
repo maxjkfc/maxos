@@ -14,10 +14,10 @@ import (
 	"github.com/maxjkfc/maxos/pkg/webserver"
 )
 
-// The cards of the overview and its two charts. Every number in them is a use case's: the
+// The cards of the page of the accounts and its two charts. Every number in them is a use case's: the
 // page writes it, and says nothing of what it does not have.
 
-// topCategories is how many of the categories of the month the overview draws, the largest
+// topCategories is how many of the categories of the month the page of the accounts draws, the largest
 // first as the use case lists them; the page of the spending has them all.
 const topCategories = 5
 
