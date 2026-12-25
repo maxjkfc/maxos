@@ -1,4 +1,4 @@
-{{define "compared-cells"}}<th scope="row" role="rowheader" class="nowrap">{{.Name}}</th><td role="cell" data-label="金額" class="num">{{.Amount.Text}}</td>{{if .ShowLastMonth}}<td role="cell" data-label="上個月（相差）" class="num">{{.LastMonth.Text}}<span class="line muted small"><span class="sr-only">相差 </span>{{.SinceLastMonth.Text}}</span></td>{{end}}{{if .ShowLastYear}}<td role="cell" data-label="去年同月（相差）" class="num">{{.LastYear.Text}}<span class="line muted small"><span class="sr-only">相差 </span>{{.SinceLastYear.Text}}</span></td>{{end}}{{end}}
+{{define "compared-cells"}}<th scope="row" role="rowheader" class="nowrap">{{.Name}}</th><td role="cell" data-label="這個月" class="num">{{.Amount.Text}}</td>{{if .ShowLastMonth}}<td role="cell" data-label="上個月（相差）" class="num">{{.LastMonth.Text}}<span class="line muted small"><span class="sr-only">相差 </span>{{.SinceLastMonth.Text}}</span></td>{{end}}{{if .ShowLastYear}}<td role="cell" data-label="去年同月（相差）" class="num">{{.LastYear.Text}}<span class="line muted small"><span class="sr-only">相差 </span>{{.SinceLastYear.Text}}</span></td>{{end}}{{end}}
 
 {{define "content"}}{{with .Data}}
 {{template "monthnav" .}}
