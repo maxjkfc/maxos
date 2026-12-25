@@ -267,8 +267,14 @@ func TestThePagesShowTheLedgerThroughTheRealWiring(t *testing.T) {
 		return strings.ReplaceAll(text, "+", "&#43;") + `<span class="unit"> ` + unit + `</span>`
 	}
 
-	t.Run("the overview", func(t *testing.T) {
+	// The overview is the notices: what the real use cases say of this ledger, each in a sentence.
+	t.Run("the notices", func(t *testing.T) {
 		body := page("/app/")
+		wantIn("the notices", body, "值得看一眼的事", `<h2 class="card-title">信用卡</h2>`, "有信用卡快到繳款日了。", "−3,300.00", `<h2 class="card-title">草稿</h2>`, `<h2 class="card-title">支出</h2>`, "這個月花得比上個月同期多。", "這個月到今天 23,940.00 TWD，上個月同期 0.00 TWD。", `<a href="/app/accounts">所有帳戶的餘額</a>`)
+	})
+
+	t.Run("the overview", func(t *testing.T) {
+		body := page("/app/accounts")
 		wantIn("the overview", body,
 			"<strong>max@example.com</strong>",
 			"資料截至今天（2026-11-14）",

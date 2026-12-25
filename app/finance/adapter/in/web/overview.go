@@ -18,7 +18,8 @@ import (
 	"github.com/maxjkfc/maxos/pkg/webserver"
 )
 
-// overviewView is the overview page, which is the home screen: what the accounts hold
+// overviewView is the page of the accounts, which was the overview until that became the
+// notices (notices.go), and keeps the names it had: what the accounts hold
 // (or would, once the drafts that wait are confirmed: see Preview) as one headline
 // figure for each instrument, a card for each of the things worth a look (what was
 // spent this month, the drafts that wait, what the parties owe me and I them, the
@@ -197,13 +198,13 @@ type overviewAnswers struct {
 	cards []cardStatements
 }
 
-// overview reads the balances with the drafts that wait counted in, the dealings, the
+// accounts reads the balances with the drafts that wait counted in, the dealings, the
 // plans that still have something to charge, the summary of the drafts, what was spent
 // this month and in the months of the last year, the statements of each card that has
 // a closing day, and the lists that name them. The number of calls is fixed but for the
 // cards, which have one call each: that is the number of cards, and not of
 // transactions.
-func (h *handlers) overview(r *http.Request) (webserver.Page, error) {
+func (h *handlers) accounts(r *http.Request) (webserver.Page, error) {
 	ctx := r.Context()
 	today := h.today()
 	month := model.MonthOf(today)
@@ -246,9 +247,9 @@ func (h *handlers) overview(r *http.Request) (webserver.Page, error) {
 		return webserver.Page{}, err
 	}
 	return webserver.Page{
-		Name:  "overview",
-		Title: "總覽",
-		Nav:   navOverview,
+		Name:  "accounts",
+		Title: "帳戶",
+		Nav:   navAccounts,
 		Data: buildOverview(names, overviewAnswers{
 			today: today, preview: preview, reconciled: reconciled, dealings: dealings.Dealings, plans: plans.Plans, drafts: drafts,
 			spent: spent, trend: trend.Months, cards: cards,

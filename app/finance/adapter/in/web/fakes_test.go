@@ -85,6 +85,7 @@ type fake struct {
 	cashFlowMonths int
 	report         usecase.PeriodReport
 	reportIn       usecase.GetPeriodReportInput
+	worthIn        usecase.GetNetWorthInput
 	reviewed       usecase.MonthlyReview
 	reviewedIn     usecase.GetMonthlyReviewInput
 
@@ -250,7 +251,8 @@ func (f *fake) GetSpendingComparison(_ context.Context, in usecase.GetSpendingCo
 	return f.compared, f.call("GetSpendingComparison")
 }
 
-func (f *fake) GetNetWorth(context.Context, usecase.GetNetWorthInput) (usecase.GetNetWorthOutput, error) {
+func (f *fake) GetNetWorth(_ context.Context, in usecase.GetNetWorthInput) (usecase.GetNetWorthOutput, error) {
+	f.worthIn = in
 	return f.worth, f.call("GetNetWorth")
 }
 

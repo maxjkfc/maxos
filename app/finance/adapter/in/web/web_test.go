@@ -68,6 +68,7 @@ func TestTheRoutes(t *testing.T) {
 		"GET /app",
 		"GET /app/",
 		"GET /app/{$}",
+		"GET /app/accounts",
 		"GET /app/budgets",
 		"GET /app/cards",
 		"GET /app/cards/{account}",
@@ -309,7 +310,7 @@ func TestWhatTheUseCaseRefusesIsTheUsersToSeeAndTheRestIsNot(t *testing.T) {
 	}{
 		{"a status that is none", "ListTransactions", fmt.Errorf("list: %w", model.ErrInvalidStatus), "/app/transactions?status=nope", http.StatusBadRequest, "status 必須是"},
 		{"a kind that is none", "ListTransactions", fmt.Errorf("list: %w", model.ErrInvalidKind), "/app/transactions?kind=nope", http.StatusBadRequest, "kind 不是已知的交易種類"},
-		{"a failure of the database", "GetPreviewBalances", fmt.Errorf("get preview balances: connection to db-host-secret refused"), "/app/", http.StatusInternalServerError, "伺服器發生錯誤"},
+		{"a failure of the database", "GetPreviewBalances", fmt.Errorf("get preview balances: connection to db-host-secret refused"), "/app/accounts", http.StatusInternalServerError, "伺服器發生錯誤"},
 		{"a failure in a list of names", "ListAccounts", fmt.Errorf("list accounts: connection to db-host-secret refused"), "/app/drafts", http.StatusInternalServerError, "伺服器發生錯誤"},
 		{"a failure of the catalog", "ListAreas", fmt.Errorf("list areas: connection to db-host-secret refused"), "/app/budgets", http.StatusInternalServerError, "伺服器發生錯誤"},
 		{"a failure of the spending", "GetSpending", fmt.Errorf("spending: connection to db-host-secret refused"), "/app/spending", http.StatusInternalServerError, "伺服器發生錯誤"},
@@ -334,6 +335,7 @@ func TestWhatTheUseCaseRefusesIsTheUsersToSeeAndTheRestIsNot(t *testing.T) {
 func TestPagesIssueAFixedNumberOfCalls(t *testing.T) {
 	targets := map[string]string{
 		"the overview":        "/app/",
+		"the accounts":        "/app/accounts",
 		"the dashboard":       "/app/dashboard",
 		"the transactions":    "/app/transactions?month=2026-11",
 		"a transaction":       "/app/transactions/" + seqID(1).String(),
@@ -427,10 +429,19 @@ func TestTodayIsWhatTheClockSays(t *testing.T) {
 		t.Errorf("the budgets were asked for %v", f.budgetMonth)
 	}
 	wantIn(t, s.page("/app/spending"), "<strong>2026-12</strong>")
-	wantIn(t, s.page("/app/"), "資料截至今天（2026-12-01）")
-	// The month of the overview is the month it is for the user, and not the one it is in UTC.
+	wantIn(t, s.page("/app/"), "到今天（2026-12-01）為止")
+	// The month of the notices is the month it is for the user, and not the one it is in UTC; the
+	// net worth is read for it and the one before.
+	if in := f.reportIn; in.Span != "month" || !in.From.Equal(date(2026, time.December, 1)) || !in.To.Equal(date(2026, time.December, 31)) {
+		t.Errorf("the notices asked for the report of %+v, want the month of December", in)
+	}
+	if f.worthIn.Months != 2 {
+		t.Errorf("the notices asked for %d months of the net worth, want this one and the one before", f.worthIn.Months)
+	}
+	wantIn(t, s.page("/app/accounts"), "資料截至今天（2026-12-01）")
+	// The month of the accounts is the month it is for the user, and not the one it is in UTC.
 	if !f.spentIn.Month.Equal(date(2026, time.December, 1)) {
-		t.Errorf("the overview asked for the spending of %v, want December", f.spentIn.Month)
+		t.Errorf("the accounts asked for the spending of %v, want December", f.spentIn.Month)
 	}
 	if !f.trendIn.To.Equal(date(2026, time.December, 1)) {
 		t.Errorf("the overview asked for the trend up to %v, want December", f.trendIn.To)

@@ -1668,7 +1668,7 @@ table.wide {
   }
 }
 
-/* The overview is a home screen of cards: a headline of what the accounts hold, a card for
+/* The page of the accounts is a screen of cards: a headline of what the accounts hold, a card for
    each thing worth a look, two charts, then the accounts by kind. A card is the surface one
    level above the page, with a hairline, corners a little round, and a faint light at its
    top; no shadow. What a card is about is a small muted title, the figure under it is large and
@@ -2069,6 +2069,48 @@ table.wide {
 
 .card-details {
   margin: 0.25rem 0;
+}
+
+/* The notices of the overview: each a card that says one thing in a sentence, the figure it
+   is about, and the few lines that say where. One under the other on a phone, two beside
+   each other from 60rem, each as high as it is. The edge marks it as something said. */
+.notices {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 0.75rem;
+  margin: 0 0 1rem;
+  padding: 0;
+  list-style: none;
+}
+
+@media (min-width: 60rem) {
+  .notices {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.heads-up {
+  border-left: 3px solid var(--accent);
+}
+
+.notice-say {
+  margin: 0.1rem 0 0.15rem;
+  font-size: 1.0625rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.notice-lead {
+  margin: 0.5rem 0 0;
+}
+
+.heads-up .stat-rows {
+  margin-top: 0.25rem;
+}
+
+.notice-more {
+  margin: 0 0 1.5rem;
 }
 
 /* What says how a figure is worked out is folded away under it: the page is its figures, and

@@ -37,7 +37,7 @@ func hasCard(page, id string) bool {
 // accountsOf is the part of the page that lists the accounts: the groups by kind and the folded list
 // of those that hold nothing.
 func accountsOf(page string) string {
-	return between(page, "<h2>帳戶</h2>", "<h2>未到期分期</h2>")
+	return between(page, "<h2>各帳戶的餘額</h2>", "<h2>未到期分期</h2>")
 }
 
 var groupHeading = regexp.MustCompile(`<h3 class="group-name">([^ <]+) <span class="muted small">(\d+) 個帳戶</span></h3>`)
@@ -138,7 +138,7 @@ func TestTheOverview(t *testing.T) {
 	f.drafts = usecase.GetDraftSummaryOutput{Count: 3, OwnTransfers: 1, Amounts: []usecase.DraftAmount{
 		{InstrumentID: twd, Outflow: dec("1500"), Inflow: dec("200"), Net: dec("-1300")},
 	}}
-	page := f.site(t).page("/app/")
+	page := f.site(t).page("/app/accounts")
 	accounts := accountsOf(page)
 
 	t.Run("the accounts by kind, each instrument on its own line", func(t *testing.T) {
@@ -184,7 +184,7 @@ func TestTheOverview(t *testing.T) {
 // dealings, the cards to be paid) are not there.
 func TestTheOverviewWhenThereIsNothing(t *testing.T) {
 	f := newFake()
-	page := f.site(t).page("/app/")
+	page := f.site(t).page("/app/accounts")
 
 	wantIn(t, cardOf(t, page, "hero-title"), "還沒有已確認的餘額")
 	wantNotIn(t, cardOf(t, page, "hero-title"), `class="hero-figure"`, "預覽")
@@ -207,7 +207,7 @@ func TestTheOverviewWhenThereIsNothing(t *testing.T) {
 func TestAnArchivedAccountThatHoldsSomethingIsShown(t *testing.T) {
 	f := newFake()
 	f.balances = []usecase.PreviewBalance{held(oldSaving, twd, "5")}
-	page := f.site(t).page("/app/")
+	page := f.site(t).page("/app/accounts")
 	wantIn(t, page, "舊存摺", `<span class="badge">已封存</span>`, amount("5.00", "TWD"))
 }
 
@@ -228,7 +228,7 @@ func TestTheAccountsAreGroupedByKindInTheOrderOfTheKinds(t *testing.T) {
 	f.accounts = append(f.accounts, usecase.Account{ID: second, Name: "帳戶 bank 2", Kind: "bank"})
 	f.balances = append(f.balances, held(second, twd, "20"))
 
-	page := f.site(t).page("/app/")
+	page := f.site(t).page("/app/accounts")
 
 	want := []string{"銀行戶頭 2", "信用卡 1", "現金 1", "投資帳戶 1", "交易所 1", "錢包 1", "貸款 1", "future 1"}
 	if got := groupsOf(page); !slices.Equal(got, want) {
@@ -249,7 +249,7 @@ func TestTheHeadOfAGroupSaysWhatItsAccountsAddUpToAnInstrumentAtATime(t *testing
 		held(cash, twd, "75"),
 	}
 	f.drafts = usecase.GetDraftSummaryOutput{Count: 1}
-	page := f.site(t).page("/app/")
+	page := f.site(t).page("/app/accounts")
 
 	bank := groupOf(page, "銀行戶頭")
 	head := between(bank, "<ul", "</ul>")
@@ -271,7 +271,7 @@ func TestTheHeadOfAGroupSaysNothingOfAnInstrumentThatAddsUpToNothing(t *testing.
 		held(emptyAcct, usd, "-5"),
 	}
 	f.drafts = usecase.GetDraftSummaryOutput{Count: 1}
-	page := f.site(t).page("/app/")
+	page := f.site(t).page("/app/accounts")
 
 	wantNotIn(t, groupOf(page, "銀行戶頭"), `<ul class="tiles"`)
 	// The rows say what each holds.
@@ -289,7 +289,7 @@ func TestTheHeadOfAGroupFollowsTheRuleOfTheRedOfItsRows(t *testing.T) {
 		{AccountID: card, InstrumentID: twd, Held: figure("0", "-900"), Unbilled: figure("0", "0")},
 		{AccountID: spareCard, InstrumentID: twd, Held: figure("0", "-100"), Unbilled: figure("0", "0")},
 	}
-	page := f.site(t).page("/app/")
+	page := f.site(t).page("/app/accounts")
 	wantNotIn(t, groupOf(page, "信用卡"), `class="amt neg"`)
 	if got, want := tilesOf(between(groupOf(page, "信用卡"), "<ul", "</ul>")), []string{"−1,000.00 TWD 尚未確認"}; !slices.Equal(got, want) {
 		t.Errorf("the head of the group of cards says %q, want %q", got, want)
@@ -300,7 +300,7 @@ func TestTheHeadOfAGroupFollowsTheRuleOfTheRedOfItsRows(t *testing.T) {
 		{AccountID: card, InstrumentID: twd, Held: figure("-500", "-900"), Unbilled: figure("0", "0")},
 		{AccountID: spareCard, InstrumentID: twd, Held: figure("0", "-100"), Unbilled: figure("0", "0")},
 	}
-	page = f.site(t).page("/app/")
+	page = f.site(t).page("/app/accounts")
 	head := between(groupOf(page, "信用卡"), "<ul", "</ul>")
 	wantIn(t, head, `<span class="amt neg">−1,500.00<span class="unit"> TWD</span></span>`)
 	if got, want := tilesOf(head), []string{"−1,500.00 TWD 已確認 −500.00 TWD"}; !slices.Equal(got, want) {
@@ -318,7 +318,7 @@ func TestAFigureThatOnlyTheDraftsMakeNegativeIsNotTheColourOfALoss(t *testing.T)
 		{AccountID: checking, InstrumentID: twd, Held: figure("1000", "-5000"), Unbilled: figure("0", "0")},
 		{AccountID: emptyAcct, InstrumentID: twd, Held: figure("-200", "-300"), Unbilled: figure("0", "0")},
 	}
-	page := f.site(t).page("/app/")
+	page := f.site(t).page("/app/accounts")
 
 	row := balanceRow(page, checking)
 	wantIn(t, row, `<span class="amt">−4,000.00`)
@@ -346,7 +346,7 @@ func TestAnAccountSaysWhenItWasLastReconciled(t *testing.T) {
 		{AccountID: cash, InstrumentID: twd, Day: date(2026, time.November, 3)},
 		{AccountID: checking, InstrumentID: twd, Day: date(2026, time.October, 15)},
 	}
-	page := f.site(t).page("/app/")
+	page := f.site(t).page("/app/accounts")
 	wantIn(t, groupOf(page, "現金"), "上次對帳 2026-11-03")
 	wantIn(t, groupOf(page, "銀行戶頭"), "上次對帳 TWD 2026-10-15、USD 2026-09-01")
 	wantIn(t, groupOf(page, "信用卡"), "還沒對過帳")

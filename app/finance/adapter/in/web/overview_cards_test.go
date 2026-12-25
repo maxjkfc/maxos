@@ -69,7 +69,7 @@ func TestTheHeadlineIsTheTotalOfTheBaseCurrencyAndEachOtherInstrumentIsBesideItW
 		held(checking, jpy, "1500"),
 		held(emptyAcct, btc, "0.12345678"),
 	}
-	hero := cardOf(t, f.site(t).page("/app/"), "hero-title")
+	hero := cardOf(t, f.site(t).page("/app/accounts"), "hero-title")
 
 	if got := paragraph(hero, "hero-figure"); got != "1,250.50 TWD" {
 		t.Errorf("the headline says %q, want the base currency's total, and only that", got)
@@ -82,7 +82,7 @@ func TestTheHeadlineIsTheTotalOfTheBaseCurrencyAndEachOtherInstrumentIsBesideItW
 	// What is held of another instrument does not move the headline: nothing is converted into it.
 	g := newFake()
 	g.balances = f.balances[:2]
-	if got := paragraph(cardOf(t, g.site(t).page("/app/"), "hero-title"), "hero-figure"); got != "1,250.50 TWD" {
+	if got := paragraph(cardOf(t, g.site(t).page("/app/accounts"), "hero-title"), "hero-figure"); got != "1,250.50 TWD" {
 		t.Errorf("the headline says %q without the other instruments, which is not what it says with them", got)
 	}
 }
@@ -156,7 +156,7 @@ func TestTheHeadlineSaysWhatItIsMadeOfAsTheBalancesDo(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			f := newFake()
 			tt.world(f)
-			hero := cardOf(t, f.site(t).page("/app/"), "hero-title")
+			hero := cardOf(t, f.site(t).page("/app/accounts"), "hero-title")
 
 			if got := paragraph(hero, "hero-figure"); got != tt.figure {
 				t.Errorf("the headline says %q, want %q", got, tt.figure)
@@ -186,7 +186,7 @@ func TestTheHeadlineHasWhatIsNotYetDueApartFromTheBalance(t *testing.T) {
 		held(cash, twd, "3000"),
 	}
 	f.drafts = usecase.GetDraftSummaryOutput{Count: 1}
-	hero := cardOf(t, f.site(t).page("/app/"), "hero-title")
+	hero := cardOf(t, f.site(t).page("/app/accounts"), "hero-title")
 
 	if got := paragraph(hero, "hero-figure"); got != "500.00 TWD" {
 		t.Errorf("the headline says %q, want what the accounts hold, without what is not yet due", got)
@@ -209,7 +209,7 @@ func TestTheHeadlineHasWhatIsNotYetDueApartFromTheBalance(t *testing.T) {
 func TestWhenTheBaseCurrencyHoldsNothingTheFirstInstrumentThatIsHeldIsTheHeadline(t *testing.T) {
 	f := newFake()
 	f.balances = []usecase.PreviewBalance{held(checking, usd, "5"), held(emptyAcct, jpy, "1500"), held(cash, btc, "0.5")}
-	hero := cardOf(t, f.site(t).page("/app/"), "hero-title")
+	hero := cardOf(t, f.site(t).page("/app/accounts"), "hero-title")
 
 	if got := paragraph(hero, "hero-figure"); got != "0.50000000 BTC" {
 		t.Errorf("the headline says %q, want the first instrument that is held, by code", got)
@@ -222,7 +222,7 @@ func TestWhenTheBaseCurrencyHoldsNothingTheFirstInstrumentThatIsHeldIsTheHeadlin
 	// Only one is held: it is the headline, and there is nothing beside it.
 	g := newFake()
 	g.balances = []usecase.PreviewBalance{held(checking, usd, "5")}
-	hero = cardOf(t, g.site(t).page("/app/"), "hero-title")
+	hero = cardOf(t, g.site(t).page("/app/accounts"), "hero-title")
 	if got := paragraph(hero, "hero-figure"); got != "5.00 USD" {
 		t.Errorf("the headline says %q, want the one instrument that is held", got)
 	}
@@ -238,7 +238,7 @@ func TestTheHeadlineWhenWhatTheAccountsHoldAddsUpToNothing(t *testing.T) {
 		held(cash, twd, "5000"), held(card, twd, "-5000"),
 		held(checking, usd, "12.5"), held(emptyAcct, usd, "-12.5"),
 	}
-	page := f.site(t).page("/app/")
+	page := f.site(t).page("/app/accounts")
 	hero := cardOf(t, page, "hero-title")
 
 	if got := paragraph(hero, "hero-figure"); got != "0.00 TWD" {
@@ -261,7 +261,7 @@ func TestAHeadlineOfManyCharactersIsWrittenSmallerByHowManyThereAre(t *testing.T
 	} {
 		f := newFake()
 		f.balances = []usecase.PreviewBalance{held(cash, twd, tt.quantity)}
-		page := f.site(t).page("/app/")
+		page := f.site(t).page("/app/accounts")
 
 		if got := paragraph(cardOf(t, page, "hero-title"), "hero-figure"); got != tt.figure+" TWD" {
 			t.Errorf("%s: the headline says %q", tt.quantity, got)
@@ -278,7 +278,7 @@ func TestAHeadlineOfManyCharactersIsWrittenSmallerByHowManyThereAre(t *testing.T
 func TestTheHeadlineWhenDraftsWaitAndNoAccountHoldsAnythingToday(t *testing.T) {
 	f := newFake()
 	f.drafts = usecase.GetDraftSummaryOutput{Count: 2}
-	hero := cardOf(t, f.site(t).page("/app/"), "hero-title")
+	hero := cardOf(t, f.site(t).page("/app/accounts"), "hero-title")
 
 	wantIn(t, hero, `<span class="pill pill-draft">預覽（含 2 筆草稿）</span>`, "還沒有已確認的餘額")
 	wantNotIn(t, hero, `class="hero-figure"`, `class="tiles"`, "全是草稿")
@@ -289,7 +289,7 @@ func TestHowManyDraftsWaitIsWrittenWithTheCommasOfItsThousands(t *testing.T) {
 	f := newFake()
 	f.balances = []usecase.PreviewBalance{held(cash, twd, "1")}
 	f.drafts = usecase.GetDraftSummaryOutput{Count: 2945}
-	page := f.site(t).page("/app/")
+	page := f.site(t).page("/app/accounts")
 
 	wantIn(t, cardOf(t, page, "hero-title"), "預覽（含 2,945 筆草稿）")
 	if got := paragraph(cardOf(t, page, "drafts-title"), "stat-figure"); got != "2,945 筆" {
@@ -301,7 +301,7 @@ func TestTheSpendingCardIsWhatWasConfirmedAndSpentThisMonth(t *testing.T) {
 	f := newFake()
 	f.spent = spentThisMonth()
 	f.trend = monthsEndingNow(aYear...)
-	page := f.site(t).page("/app/")
+	page := f.site(t).page("/app/accounts")
 	spending := cardOf(t, page, "spending-title")
 
 	// This month's total, and what the month before it was, from the months of the trend.
@@ -325,7 +325,7 @@ func TestTheSpendingCardIsWhatWasConfirmedAndSpentThisMonth(t *testing.T) {
 func TestTheSpendingCardOfAMonthInWhichNothingIsConfirmed(t *testing.T) {
 	f := newFake()
 	f.drafts = usecase.GetDraftSummaryOutput{Count: 12}
-	page := f.site(t).page("/app/")
+	page := f.site(t).page("/app/accounts")
 	spending := cardOf(t, page, "spending-title")
 
 	wantIn(t, spending, "還沒有已確認的支出", `<a class="nowrap" href="/app/drafts">查看草稿</a>`)
@@ -334,13 +334,13 @@ func TestTheSpendingCardOfAMonthInWhichNothingIsConfirmed(t *testing.T) {
 
 	// With no draft there is nowhere to point to.
 	f.drafts = usecase.GetDraftSummaryOutput{}
-	spending = cardOf(t, f.site(t).page("/app/"), "spending-title")
+	spending = cardOf(t, f.site(t).page("/app/accounts"), "spending-title")
 	wantIn(t, spending, "還沒有已確認的支出")
 	wantNotIn(t, spending, `href="/app/drafts"`, "筆草稿")
 
 	// A month with nothing in it that follows a month with something says what that was.
 	f.trend = monthsEndingNow("0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "39600", "0")
-	spending = cardOf(t, f.site(t).page("/app/"), "spending-title")
+	spending = cardOf(t, f.site(t).page("/app/accounts"), "spending-title")
 	wantAmounts(t, spending, "39,600.00 TWD")
 }
 
@@ -351,7 +351,7 @@ func TestTheDraftsCardSaysHowManyWaitAndWhatConfirmingThemWouldChange(t *testing
 		{InstrumentID: usd, Outflow: dec("300"), Net: dec("-300")},
 		{InstrumentID: btc, Inflow: dec("0.5"), Net: dec("0.5")},
 	}}
-	drafts := cardOf(t, f.site(t).page("/app/"), "drafts-title")
+	drafts := cardOf(t, f.site(t).page("/app/accounts"), "drafts-title")
 
 	if got := paragraph(drafts, "stat-figure"); got != "3 筆" {
 		t.Errorf("the card says %q, want how many wait", got)
@@ -368,7 +368,7 @@ func TestTheDraftsCardWhenTheyWouldChangeNothingToday(t *testing.T) {
 	f := newFake()
 	// Dated later, or of no account: they wait, and move no balance today.
 	f.drafts = usecase.GetDraftSummaryOutput{Count: 2, OwnTransfers: 2}
-	drafts := cardOf(t, f.site(t).page("/app/"), "drafts-title")
+	drafts := cardOf(t, f.site(t).page("/app/accounts"), "drafts-title")
 
 	if got := paragraph(drafts, "stat-figure"); got != "2 筆" {
 		t.Errorf("the card says %q, want how many wait", got)
@@ -385,18 +385,18 @@ func TestTheDraftsCardDoesNotWriteAChangeOfNothing(t *testing.T) {
 		{InstrumentID: twd, Outflow: dec("3000"), Inflow: dec("3000"), Net: dec("0")},
 		{InstrumentID: usd, Outflow: dec("12"), Net: dec("-12")},
 	}}
-	drafts := cardOf(t, f.site(t).page("/app/"), "drafts-title")
+	drafts := cardOf(t, f.site(t).page("/app/accounts"), "drafts-title")
 
 	wantAmounts(t, drafts, "−12.00 USD")
 
 	f.drafts.Amounts = f.drafts.Amounts[:1]
-	drafts = cardOf(t, f.site(t).page("/app/"), "drafts-title")
+	drafts = cardOf(t, f.site(t).page("/app/accounts"), "drafts-title")
 	wantIn(t, drafts, "不會有變動")
 	wantNotIn(t, drafts, `class="stat-nets"`, "0.00")
 }
 
 func TestTheDraftsCardWhenNoneWait(t *testing.T) {
-	drafts := cardOf(t, newFake().site(t).page("/app/"), "drafts-title")
+	drafts := cardOf(t, newFake().site(t).page("/app/accounts"), "drafts-title")
 
 	wantIn(t, drafts, "沒有等著確認的草稿")
 	wantNotIn(t, drafts, `class="stat-figure"`, `href="/app/drafts"`)
@@ -416,7 +416,7 @@ func TestTheDraftsCardSaysWhatTheAccountsOfTheDraftsChange(t *testing.T) {
 		{InstrumentID: twd, Outflow: dec("120"), Inflow: dec("49000"), Net: dec("48880")},
 		{InstrumentID: usd, Outflow: dec("10"), Net: dec("-10")},
 	}}
-	page := f.site(t).page("/app/")
+	page := f.site(t).page("/app/accounts")
 
 	got := draftsOfTheBalances(t, rowsOf(accountsOf(page)))
 	nets := map[string]decimal.Decimal{}
@@ -446,7 +446,7 @@ func TestTheDealingsCardIsThereOnlyWhenSomethingIsOwed(t *testing.T) {
 		{PartyID: alice, InstrumentID: usd, Quantity: dec("-12.5")},
 		{PartyID: bob, InstrumentID: twd, Quantity: dec("0")},
 	}
-	page := f.site(t).page("/app/")
+	page := f.site(t).page("/app/accounts")
 	dealings := cardOf(t, page, "dealings-title")
 
 	// A party is a row, with a line for each instrument, which says whose the amount is; the party whose
@@ -459,11 +459,11 @@ func TestTheDealingsCardIsThereOnlyWhenSomethingIsOwed(t *testing.T) {
 
 	// What is all nothing is nothing to show: there is no card.
 	f.dealings = []usecase.Dealing{{PartyID: bob, InstrumentID: twd, Quantity: dec("0")}}
-	if page = f.site(t).page("/app/"); hasCard(page, "dealings-title") {
+	if page = f.site(t).page("/app/accounts"); hasCard(page, "dealings-title") {
 		t.Errorf("the page has a card of dealings when all of them are nothing:\n%s", page)
 	}
 	f.dealings = nil
-	if page = f.site(t).page("/app/"); hasCard(page, "dealings-title") {
+	if page = f.site(t).page("/app/accounts"); hasCard(page, "dealings-title") {
 		t.Errorf("the page has a card of dealings when there are none:\n%s", page)
 	}
 }
@@ -497,7 +497,7 @@ func TestThePaymentsCardSaysWhatEachCardOwesAndWhenItIsDue(t *testing.T) {
 		statement(date(2026, 10, 6), date(2026, 11, 5), new(date(2026, 11, 22)), true, "8000", "-8000"),
 		statement(date(2026, 9, 6), date(2026, 10, 5), new(date(2026, 10, 20)), true, "5000", "-5000"),
 	}
-	page := f.site(t).page("/app/")
+	page := f.site(t).page("/app/accounts")
 	payments := cardOf(t, page, "payments-title")
 
 	// Each card in use that has a closing day is a tile: the statement that closed last while it is to be paid, and the one that
@@ -563,7 +563,7 @@ func TestThePaymentsCardListsTheLastStatementUntilTheDayAfterItIsDue(t *testing.
 				statement(date(2026, 11, 6), date(2026, 12, 5), new(date(2026, 12, 20)), false, "3650", "-3650"),
 				tt.closed,
 			}
-			payments := cardOf(t, f.site(t).page("/app/"), "payments-title")
+			payments := cardOf(t, f.site(t).page("/app/accounts"), "payments-title")
 
 			if got := strings.Contains(payments, "上一期"); got != tt.wantLast {
 				t.Errorf("the card lists the statement that closed = %v, want %v:\n%s", got, tt.wantLast, payments)
@@ -583,7 +583,7 @@ func TestThePaymentsCardWritesOfAStatementThatClosedOnlyWhatTheCardOwed(t *testi
 	closed := statement(date(2026, 10, 6), date(2026, 11, 5), new(date(2026, 11, 28)), true, "100", "-100")
 	closed.Figures = append(closed.Figures, usecase.StatementFigures{InstrumentID: usd, Charges: dec("1"), Closing: dec("25")})
 	f.statements = []usecase.CardStatementSummary{statement(date(2026, 11, 6), date(2026, 12, 5), new(date(2026, 12, 20)), false, "", ""), closed}
-	payments := cardOf(t, f.site(t).page("/app/"), "payments-title")
+	payments := cardOf(t, f.site(t).page("/app/accounts"), "payments-title")
 
 	wantAmounts(t, payments, "−100.00 TWD")
 	wantNotIn(t, payments, "USD")
@@ -596,7 +596,7 @@ func TestThePaymentsCardOfAStatementWithNothingConfirmedOnIt(t *testing.T) {
 	second := usecase.Account{ID: seqID(310), Name: "第二張卡", Kind: "card", ClosingDay: new(12), PaymentDueDay: new(28)}
 	f.accounts = append(f.accounts, second)
 	f.statements = []usecase.CardStatementSummary{statement(date(2026, 11, 6), date(2026, 12, 5), new(date(2026, 12, 28)), false, "", "")}
-	payments := cardOf(t, f.site(t).page("/app/"), "payments-title")
+	payments := cardOf(t, f.site(t).page("/app/accounts"), "payments-title")
 
 	rows := regexp.MustCompile(`(?s)<li>(.*?)</li>`).FindAllStringSubmatch(payments, -1)
 	if len(rows) != 2 || textOf(rows[0][1]) != "信用卡 本期 繳款日 2026-12-28 37 天後" || textOf(rows[1][1]) != "第二張卡 本期 繳款日 2026-12-28 37 天後" {
@@ -615,7 +615,7 @@ func TestThePaymentsCardCountsTheCardsThatHaveNothingToSayAndDoesNotListThem(t *
 	second := usecase.Account{ID: seqID(310), Name: "第二張卡", Kind: "card", ClosingDay: new(12)}
 	f.accounts = append(f.accounts, second)
 	f.statements = []usecase.CardStatementSummary{statement(date(2026, 11, 6), date(2026, 12, 5), nil, false, "", "")}
-	payments := cardOf(t, f.site(t).page("/app/"), "payments-title")
+	payments := cardOf(t, f.site(t).page("/app/accounts"), "payments-title")
 
 	wantIn(t, payments, "2 張卡目前沒有要繳的款項。", `href="/app/cards"`)
 	wantNotIn(t, payments, "<li>", `class="due-name"`, "另有", "帳單只算已確認的款項")
@@ -624,7 +624,7 @@ func TestThePaymentsCardCountsTheCardsThatHaveNothingToSayAndDoesNotListThem(t *
 	f.statementsOf = map[uuid.UUID][]usecase.CardStatementSummary{
 		card: {statement(date(2026, 11, 6), date(2026, 12, 5), new(date(2026, 12, 20)), false, "", "")},
 	}
-	payments = cardOf(t, f.site(t).page("/app/"), "payments-title")
+	payments = cardOf(t, f.site(t).page("/app/accounts"), "payments-title")
 	if n := strings.Count(payments, "<li>"); n != 1 {
 		t.Errorf("%d cards listed, want the one that has a day to pay", n)
 	}
@@ -636,7 +636,7 @@ func TestThePaymentsCardCountsTheCardsThatHaveNothingToSayAndDoesNotListThem(t *
 		card:      {statement(date(2026, 11, 6), date(2026, 12, 5), nil, false, "50", "")},
 		second.ID: {statement(date(2026, 11, 6), date(2026, 12, 5), nil, false, "", "")},
 	}
-	payments = cardOf(t, f.site(t).page("/app/"), "payments-title")
+	payments = cardOf(t, f.site(t).page("/app/accounts"), "payments-title")
 	wantIn(t, textOf(payments), "信用卡 本期 繳款日 — 本期消費 50.00 TWD", "另有 1 張卡目前沒有要繳的款項。")
 }
 
@@ -658,7 +658,7 @@ func TestACardThatOwedWhenItClosedIsListedWhateverItsDayToPayAndIsNotOneWithNoth
 		// It has no figure at all.
 		third.ID: {nothingYet},
 	}
-	payments := cardOf(t, f.site(t).page("/app/"), "payments-title")
+	payments := cardOf(t, f.site(t).page("/app/accounts"), "payments-title")
 
 	rows := regexp.MustCompile(`(?s)<li>(.*?)</li>`).FindAllStringSubmatch(payments, -1)
 	if len(rows) != 1 || textOf(rows[0][1]) != "信用卡 上一期 繳款日 — 期末餘額 −50.00 TWD 本期 繳款日 —" {
@@ -692,7 +692,7 @@ func TestThePaymentsCardListsTheCardWhosePaymentComesFirstFirst(t *testing.T) {
 		// What closed last is to be paid on the 22nd, and the one that is open on the 5th of January.
 		fifth: {open(new(date(2027, 1, 5)), ""), statement(date(2026, 10, 6), date(2026, 11, 5), new(date(2026, 11, 22)), true, "100", "-100")},
 	}
-	payments := cardOf(t, f.site(t).page("/app/"), "payments-title")
+	payments := cardOf(t, f.site(t).page("/app/accounts"), "payments-title")
 
 	var names []string
 	for _, m := range regexp.MustCompile(`<p class="due-name">([^<]*)</p>`).FindAllStringSubmatch(payments, -1) {
@@ -741,7 +741,7 @@ func TestThePaymentsCardIsThereOnlyForCardsThatHaveStatements(t *testing.T) {
 	f := newFake()
 	f.accounts = slices.DeleteFunc(f.accounts, func(a usecase.Account) bool { return a.ClosingDay != nil })
 	f.statements = []usecase.CardStatementSummary{statement(date(2026, 11, 6), date(2026, 12, 5), new(date(2026, 12, 20)), false, "1", "-1")}
-	page := f.site(t).page("/app/")
+	page := f.site(t).page("/app/accounts")
 
 	if hasCard(page, "payments-title") || len(f.statementIn) != 0 {
 		t.Errorf("a card of payments, or a call for statements (%d), for a ledger of no card that has a closing day", len(f.statementIn))
@@ -752,7 +752,7 @@ func TestTheSpendingTrendIsTwelveColumnsEachOfAMonthWithItsNumbersInATable(t *te
 	f := newFake()
 	f.trend = monthsEndingNow(aYear...)
 	f.spent = spentThisMonth()
-	page := f.site(t).page("/app/")
+	page := f.site(t).page("/app/accounts")
 	trend := cardOf(t, page, "trend-title")
 
 	// It is drawn twice, for a wide screen and for a phone, and each is twelve columns of which this month is the one that stands
@@ -810,7 +810,7 @@ func TestTheSpendingTrendIsTwelveColumnsEachOfAMonthWithItsNumbersInATable(t *te
 func TestTheKeyOfTheTrendWhenNothingHasBeenSpentSoFarThisMonth(t *testing.T) {
 	f := newFake()
 	f.trend = monthsEndingNow("31200", "28400", "35100", "29800", "41500", "38200", "33900", "36700", "30100", "44800", "39600", "0")
-	trend := cardOf(t, f.site(t).page("/app/"), "trend-title")
+	trend := cardOf(t, f.site(t).page("/app/accounts"), "trend-title")
 
 	key := textOf(between(trend, `<p class="chart-key">`, "</p>"))
 	wantIn(t, key, "本月（未滿）", "還沒有已確認的支出")
@@ -854,7 +854,7 @@ func TestTheYearIsWrittenUnderTheFirstMonthAndUnderEachJanuary(t *testing.T) {
 // With nothing spent in any of the months there is nothing to draw: the card says that, and the chart is not twelve
 // columns of nothing.
 func TestTheSpendingTrendOfALedgerThatSpentNothingIsNoChart(t *testing.T) {
-	trend := cardOf(t, newFake().site(t).page("/app/"), "trend-title")
+	trend := cardOf(t, newFake().site(t).page("/app/accounts"), "trend-title")
 
 	wantIn(t, trend, "還沒有已確認的支出")
 	wantNotIn(t, trend, "<svg", "<table")
@@ -863,7 +863,7 @@ func TestTheSpendingTrendOfALedgerThatSpentNothingIsNoChart(t *testing.T) {
 func TestTheTopCategoriesAreTheFirstFiveTheUseCaseListsAsBars(t *testing.T) {
 	f := newFake()
 	f.spent = spentThisMonth()
-	top := cardOf(t, f.site(t).page("/app/"), "top-title")
+	top := cardOf(t, f.site(t).page("/app/accounts"), "top-title")
 
 	// Three categories are three bars, the largest first, as the use case lists them, and each says what was spent; they are drawn
 	// twice, for a wide screen and for a phone, and no bar is a link: the heading of the card has the link.
@@ -893,7 +893,7 @@ func TestTheTopCategoriesAreTheFirstFiveTheUseCaseListsAsBars(t *testing.T) {
 	for i := range 4 {
 		f.spent.TopLevel = append(f.spent.TopLevel, usecase.TopLevelSpending{CategoryID: seqID(8100 + i), Total: dec(fmt.Sprint(100 - i)), Own: dec("1")})
 	}
-	top = cardOf(t, f.site(t).page("/app/"), "top-title")
+	top = cardOf(t, f.site(t).page("/app/accounts"), "top-title")
 	for i, chart := range svgsOf(top) {
 		if n := strings.Count(chart, `class="chart-track"`); n != 5 {
 			t.Errorf("chart %d: %d bars of seven categories, want 5", i, n)
@@ -903,7 +903,7 @@ func TestTheTopCategoriesAreTheFirstFiveTheUseCaseListsAsBars(t *testing.T) {
 }
 
 func TestTheTopCategoriesOfAMonthWithNothingSpentAreNoBars(t *testing.T) {
-	top := cardOf(t, newFake().site(t).page("/app/"), "top-title")
+	top := cardOf(t, newFake().site(t).page("/app/accounts"), "top-title")
 
 	wantIn(t, top, "還沒有已確認的支出")
 	wantNotIn(t, top, "<svg")
@@ -926,7 +926,7 @@ func TestTheHeadlineAndTheHeadsOfTheGroupsAreWhatTheRowsAddUpTo(t *testing.T) {
 		held(emptyAcct, btc, "0.25"),
 	}
 	f.drafts = usecase.GetDraftSummaryOutput{Count: 9}
-	page := f.site(t).page("/app/")
+	page := f.site(t).page("/app/accounts")
 
 	// What each instrument is in all the rows, and in the rows of a group.
 	sumOf := func(markup string) map[string]decimal.Decimal {
@@ -983,7 +983,7 @@ func TestTheOverviewReadsInAFixedNumberOfCallsAndOneMoreForEachCardThatHasAClosi
 		"ListInstruments": 1, "ListAccounts": 1, "ListInstitutions": 1, "ListParties": 1, "ListCategories": 1,
 	}
 	f := newFake() // one card has a closing day
-	f.site(t).page("/app/")
+	f.site(t).page("/app/accounts")
 	want := map[string]int{"ListCardStatements": 1}
 	for use, n := range fixed {
 		want[use] = n
@@ -997,7 +997,7 @@ func TestTheOverviewReadsInAFixedNumberOfCallsAndOneMoreForEachCardThatHasAClosi
 	for i := range 3 {
 		g.accounts = append(g.accounts, usecase.Account{ID: seqID(330 + i), Name: fmt.Sprintf("卡 %d", i), Kind: "card", ClosingDay: new(10 + i)})
 	}
-	g.site(t).page("/app/")
+	g.site(t).page("/app/accounts")
 	want["ListCardStatements"] = 4
 	if fmt.Sprint(g.calls) != fmt.Sprint(want) {
 		t.Errorf("calls with four cards:\n%v\nwant\n%v", g.calls, want)

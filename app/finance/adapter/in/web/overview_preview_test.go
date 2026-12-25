@@ -101,7 +101,7 @@ func TestTheOverviewOfLedgerWithDraftsShowsWhatTheBalancesWouldBeAndWhatIsConfir
 		{InstrumentID: usd, Outflow: dec("10"), Net: dec("-10")},
 		{InstrumentID: jpy, Outflow: dec("3000"), Net: dec("-3000")},
 	}}
-	page := f.site(t).page("/app/")
+	page := f.site(t).page("/app/accounts")
 	hero := cardOf(t, page, "hero-title")
 	balances := accountsOf(page)
 
@@ -192,7 +192,7 @@ func TestAnAccountWhoseBalanceTheDraftsMakeNothingIsListedWithWhatIsConfirmedOfI
 		held(cash, twd, "30"),
 	}
 	f.drafts = usecase.GetDraftSummaryOutput{Count: 1}
-	page := f.site(t).page("/app/")
+	page := f.site(t).page("/app/accounts")
 
 	wantCell(t, balanceRow(page, emptyAcct), "num", "0.00 TWD 已確認 100.00 TWD")
 	// What no draft changes has nothing beside it, in a ledger that has drafts too.
@@ -214,7 +214,7 @@ func TestAnAccountOwingInInstalmentsWhoseQuantityTheDraftsMakeNothingStillSaysWh
 		owing(checking, twd, "-3000"),
 	}
 	f.drafts = usecase.GetDraftSummaryOutput{Count: 1}
-	page := f.site(t).page("/app/")
+	page := f.site(t).page("/app/accounts")
 
 	wantCell(t, balanceRow(page, card), "num", "0.00 TWD 已確認 500.00 TWD 未到期分期 −11,000.00 TWD")
 	wantCell(t, balanceRow(page, checking), "num", "未到期分期 −3,000.00 TWD")
@@ -233,7 +233,7 @@ func TestTheOverviewOfLedgerOfDraftsOnlySaysThatEveryNumberIsADraftsAndIsRedNowh
 		{AccountID: emptyAcct, InstrumentID: twd, Held: figure("0", "0"), Unbilled: figure("0", "-4000")},
 	}
 	f.drafts = usecase.GetDraftSummaryOutput{Count: 4}
-	page := f.site(t).page("/app/")
+	page := f.site(t).page("/app/accounts")
 	hero := cardOf(t, page, "hero-title")
 	balances := accountsOf(page)
 
@@ -254,7 +254,7 @@ func TestTheOverviewOfLedgerOfDraftsOnlySaysThatEveryNumberIsADraftsAndIsRedNowh
 	// The first account whose balance is confirmed: the balances are no longer all drafts', and the
 	// note says what is added to what is confirmed. The lines of drafts alone are the same.
 	f.balances = append(f.balances, held(spareCard, usd, "100"))
-	page = f.site(t).page("/app/")
+	page = f.site(t).page("/app/accounts")
 	wantNotIn(t, cardOf(t, page, "hero-title"), "全是草稿")
 	wantCell(t, balanceRow(page, cash), "num", "−900.00 TWD 尚未確認")
 	wantCell(t, balanceRow(page, spareCard), "num", "100.00 USD")
@@ -268,7 +268,7 @@ func TestTheOverviewOfLedgerWithNoDraftIsTheBalancesAndSaysNothingOfAPreview(t *
 	}
 	next := date(2026, 12, 5)
 	f.plans = []usecase.InstalmentPlanSummary{{PlanID: seqID(77), AccountID: card, InstrumentID: twd, Principal: dec("12000"), Charged: dec("1000"), Remaining: dec("11000"), NextDueOn: &next}}
-	page := f.site(t).page("/app/")
+	page := f.site(t).page("/app/accounts")
 
 	// The heading is the heading, and a balance is its amount and nothing more.
 	wantIn(t, page, `<h2 class="card-title" id="hero-title">帳戶餘額</h2>`, `<th scope="col" role="columnheader" class="num">餘額</th>`, "沒有等著確認的草稿。")
