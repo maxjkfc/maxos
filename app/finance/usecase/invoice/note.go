@@ -94,6 +94,14 @@ type found struct {
 // begun tells that the noting of the invoice was begun before: it waits with a category.
 func (f found) begun() bool { return f.stored != nil && f.stored.Category != "" }
 
+// attempts is how often the invoice was tried and left waiting.
+func (f found) attempts() int {
+	if f.stored == nil {
+		return 0
+	}
+	return f.stored.Attempts
+}
+
 // run reads the invoices and deals with those that were not dealt with. Those whose noting
 // was begun before are noted first. Of the rest, what cannot be noted whatever its category
 // is told so, a model is asked the categories of the others, and each is noted as a draft.
@@ -150,22 +158,34 @@ func (s *Service) run(ctx context.Context, fetch model.InvoiceFetch) (repo.Invoi
 	for _, name := range names.ExpenseCategories {
 		a.categories[oneLine(name, maxName)] = name
 	}
-	asked, answered := 0, 0
+	// Those that were asked of least come first, and of those the earliest: what the
+	// model does not answer is not what a fetch spends its asking on before the rest.
+	slices.SortStableFunc(ask, func(x, y found) int { return x.attempts() - y.attempts() })
+	// Asking has its own time, less than the fetch has: when it runs out, what was chosen
+	// by then is still noted.
+	whileAsking, done := context.WithTimeout(ctx, s.askTime)
+	defer done()
+	// first is how many invoices were asked of for the first time, and answered how many
+	// of all that were asked of the model told something of.
+	first, answered := 0, 0
 	for part := range slices.Chunk(ask, batch) {
 		// What was chosen before the model failed is noted before the fetch stops for it.
-		chosen, failed := a.choose(ctx, part)
+		chosen, failed := a.choose(whileAsking, part)
 		for i, f := range part {
-			switch c := chosen[i]; c.said {
+			c := chosen[i]
+			if c.said != notAsked && f.attempts() == 0 {
+				first++
+			}
+			switch c.said {
 			case notAsked:
 				// It is as it was: nothing was tried of it, and nothing is stored.
 			case saidNothing:
-				asked++
 				err = n.wait(ctx, f, "", model.ScanSkippedCategory)
 			case saidNone:
-				asked, answered = asked+1, answered+1
+				answered++
 				err = n.store(ctx, n.invoice(f, ""), model.ScanSkippedCategory)
 			case saidCategory:
-				asked, answered = asked+1, answered+1
+				answered++
 				err = n.note(ctx, f, c.category)
 			}
 			if err != nil {
@@ -176,9 +196,11 @@ func (s *Service) run(ctx context.Context, fetch model.InvoiceFetch) (repo.Invoi
 			return result, failed
 		}
 	}
-	// A model that told nothing of any invoice it was asked of is one that is out, and
-	// that is said: the invoices wait, and are asked of again.
-	if asked > 0 && answered == 0 {
+	// A model that told nothing of any invoice, of which some it was asked of for the
+	// first time, is one that is out, and that is said: the invoices wait, and are asked
+	// of again. When all it was asked of are invoices it did not answer before, it is
+	// those invoices: the page lists them as waiting, and the fetch is done.
+	if first > 0 && answered == 0 {
 		return result, a.why
 	}
 	return result, nil
@@ -194,6 +216,8 @@ func (s *Service) run(ctx context.Context, fetch model.InvoiceFetch) (repo.Invoi
 func (n *noting) fresh(ctx context.Context, result *repo.InvoiceFetchResult) ([]found, error) {
 	s, today := n.s, n.names.Today
 	var out []found
+	// read is how many invoices the source had that could be read, dealt with or not.
+	read := 0
 	for _, term := range termsBetween(s.settings.Since, today) {
 		stored, err := s.repo.OfTerm(ctx, term)
 		if err != nil {
@@ -214,6 +238,7 @@ func (n *noting) fresh(ctx context.Context, result *repo.InvoiceFetchResult) ([]
 				s.logger.Warn("invoices: some of a page could not be read, and are left out", "term", term, "page", page, "invoices", got.Unread)
 			}
 			pages = got.Pages
+			read += len(got.Invoices)
 			for _, inv := range got.Invoices {
 				day := model.DateOf(inv.At.In(n.now.Location()))
 				was, dealt := stored[inv.Number]
@@ -246,6 +271,12 @@ func (n *noting) fresh(ctx context.Context, result *repo.InvoiceFetchResult) ([]
 				}
 			}
 		}
+	}
+	// A source that has invoices of which none can be read writes them another way now:
+	// that is no fetch that found nothing new. One that cannot be read among others that
+	// can is left out, and they are dealt with.
+	if read == 0 && result.Unread > 0 {
+		return nil, fmt.Errorf("%w: none of the %d invoices it has can be read as one", errSource, result.Unread)
 	}
 	slices.SortStableFunc(out, func(a, b found) int {
 		if c := a.inv.At.Compare(b.inv.At); c != 0 {

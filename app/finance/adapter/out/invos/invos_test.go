@@ -114,11 +114,6 @@ func TestWhatIsNoPageOfInvoicesIsAnErrorWithoutTheKey(t *testing.T) {
 		"a list that is none":           {http.StatusOK, "application/json", structured(`{"invoices":null,"paging":{"total_pages":1}}`), false},
 		"an answer that is nothing":     {http.StatusOK, "application/json", `{"jsonrpc":"2.0","id":1,"result":{"content":[],"structuredContent":null}}`, false},
 		"more invoices than a page has": {http.StatusOK, "application/json", structured(`{"invoices":[` + strings.Repeat(`{},`, 500) + `{}],"paging":{"total_pages":1}}`), false},
-		// Every invoice of the page is written another way than is known: that is no
-		// page with nothing new on it.
-		"invoices that are all written another way": {http.StatusOK, "application/json", structured(`{"invoices":[
-			{"invoice_number":"AB12345678","invoice_datetime":"2026-12-01T03:00:00+08:00","currency":"TWD","price":"99"},
-			{"invoice_number":"AB12345679","invoice_datetime":"2026-12-02T03:00:00+08:00","currency":"TWD","price":"10"}],"paging":{"total_pages":1}}`), false},
 	} {
 		s := server(t, tt.status, tt.contentType, tt.body, nil, nil)
 		_, err := invos.New(s.URL, "inv_secret").List(t.Context(), "11512", 1)
@@ -171,6 +166,13 @@ func TestWhatOfAPageCannotBeReadIsLeftOutAndCounted(t *testing.T) {
 	got, err := invos.New(s.URL, "k").List(t.Context(), "11512", 1)
 	if err != nil || len(got.Invoices) != 1 || got.Invoices[0].Number != "AB12345678" || got.Unread != len(bad) {
 		t.Errorf("a page with %d that cannot be read and one that can: %d read, %d left out, %v", len(bad), len(got.Invoices), got.Unread, err)
+	}
+	// A page of which none can be read is a page all the same, with how many there were:
+	// whether the source writes its invoices another way now is for the one who asks to
+	// tell from all its pages.
+	s = server(t, http.StatusOK, "application/json", structured(`{"invoices":[`+bad[2]+`],"paging":{"total_pages":1}}`), nil, nil)
+	if got, err := invos.New(s.URL, "k").List(t.Context(), "11602", 1); err != nil || len(got.Invoices) != 0 || got.Unread != 1 || got.Pages != 1 {
+		t.Errorf("a page with one invoice that cannot be read: %+v, %v", got, err)
 	}
 }
 

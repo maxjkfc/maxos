@@ -44,9 +44,11 @@ type desk struct {
 	fetches []model.InvoiceFetch
 	stored  []model.Invoice
 
-	// terms are the invoices of each term at the source, pageSize to a page; listFails
-	// makes the source fail, and listed are the terms and pages that were asked for.
+	// terms are the invoices of each term at the source, pageSize to a page, and unread
+	// how many more each term has that cannot be read; listFails makes the source fail,
+	// and listed are the terms and pages that were asked for.
 	terms     map[string][]invoices.Invoice
+	unread    map[string]int
 	pageSize  int
 	listFails error
 	listed    []string
@@ -61,9 +63,10 @@ type desk struct {
 	text     string
 	cut      bool
 	fails    error
-	// busyAt, when set, is which time it is asked that it is busy: the first is 1.
-	busyAt int
-	asked  []advisor.Question
+	// busyAt, when set, is which time it is asked that it is busy: the first is 1. hangsAt
+	// is which time it does not answer for as long as it is waited for.
+	busyAt, hangsAt int
+	asked           []advisor.Question
 
 	// there are the transactions that are in the ledger already, and notes what
 	// NoteExpense was asked; refuses makes it fail for a description. inbox are the words
@@ -80,7 +83,7 @@ type desk struct {
 
 func newDesk() *desk {
 	return &desk{
-		now: time.Date(2026, 12, 25, 9, 30, 0, 0, taipei), terms: map[string][]invoices.Invoice{}, pageSize: 150,
+		now: time.Date(2026, 12, 25, 9, 30, 0, 0, taipei), terms: map[string][]invoices.Invoice{}, unread: map[string]int{}, pageSize: 150,
 		choose: map[string]string{}, silent: map[string]bool{}, declines: map[string]bool{}, refuses: map[string]error{}, inbox: map[string]string{},
 	}
 }
@@ -131,7 +134,7 @@ func (d *desk) FinishFetch(_ context.Context, id uuid.UUID, r repo.InvoiceFetchR
 	if f == nil {
 		return false, nil
 	}
-	f.Status, f.Found, f.Model, f.InputTokens, f.OutputTokens, f.FinishedAt = model.AnalysisDone, r.Found, r.Model, r.InputTokens, r.OutputTokens, &at
+	f.Status, f.Found, f.Unread, f.Model, f.InputTokens, f.OutputTokens, f.FinishedAt = model.AnalysisDone, r.Found, r.Unread, r.Model, r.InputTokens, r.OutputTokens, &at
 	return true, nil
 }
 
@@ -140,7 +143,7 @@ func (d *desk) FailFetch(_ context.Context, id uuid.UUID, why model.AnalysisFail
 	if f == nil {
 		return false, nil
 	}
-	f.Status, f.Failure, f.Found, f.Model, f.InputTokens, f.OutputTokens, f.FinishedAt = model.AnalysisFailed, why, r.Found, r.Model, r.InputTokens, r.OutputTokens, &at
+	f.Status, f.Failure, f.Found, f.Unread, f.Model, f.InputTokens, f.OutputTokens, f.FinishedAt = model.AnalysisFailed, why, r.Found, r.Unread, r.Model, r.InputTokens, r.OutputTokens, &at
 	return true, nil
 }
 
@@ -176,7 +179,11 @@ func (d *desk) PendingFetchSince(_ context.Context, since time.Time) (*uuid.UUID
 
 var errPut = errors.New("the database is gone")
 
-func (d *desk) Put(_ context.Context, inv model.Invoice) error {
+func (d *desk) Put(ctx context.Context, inv model.Invoice) error {
+	// As a database does: nothing is stored for one who no longer waits.
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if d.putsBefore > 0 {
 		d.putsBefore--
 	} else if d.putFails > 0 {
@@ -240,14 +247,22 @@ func (d *desk) List(_ context.Context, term string, page int) (invoices.Page, er
 	all := d.terms[term]
 	pages := max(1, (len(all)+d.pageSize-1)/d.pageSize)
 	from := min(len(all), (page-1)*d.pageSize)
-	return invoices.Page{Invoices: all[from:min(len(all), from+d.pageSize)], Pages: pages}, nil
+	out := invoices.Page{Invoices: all[from:min(len(all), from+d.pageSize)], Pages: pages}
+	if page == 1 {
+		out.Unread = d.unread[term]
+	}
+	return out, nil
 }
 
 // Ask answers as a model would: for each line of the list, the category of its seller.
-func (d *desk) Ask(_ context.Context, q advisor.Question) (advisor.Answer, error) {
+func (d *desk) Ask(ctx context.Context, q advisor.Question) (advisor.Answer, error) {
 	d.asked = append(d.asked, q)
 	if d.fails != nil {
 		return advisor.Answer{}, d.fails
+	}
+	if d.hangsAt == len(d.asked) {
+		<-ctx.Done()
+		return advisor.Answer{}, ctx.Err()
 	}
 	if d.busyAt == len(d.asked) {
 		return advisor.Answer{}, advisor.ErrBusy
@@ -577,10 +592,10 @@ func TestAnInvoiceTheModelDoesNotAnswerDoesNotKeepTheOthersBack(t *testing.T) {
 	if !slices.Contains(outcomes(got), "JJ00000002: noted in 飲食") || !slices.Contains(outcomes(got), "JJ00000006: waiting") || len(d.asked) == before || strings.Contains(last, "店0") {
 		t.Errorf("the next fetch: %v, asked\n%s", outcomes(got), last)
 	}
-	// Of the other alone it declines again: a fetch in which it told nothing of anything
-	// says so, and the invoice waits on.
-	if got = fetched(t, s); got.Last.Status != "failed" || got.Last.Failure != "refused" || !slices.Contains(outcomes(got), "JJ00000006: waiting") {
-		t.Errorf("a fetch in which the model told nothing: %+v, %v", got.Last, outcomes(got))
+	// Of the other alone it declines again. That is of the invoice, which it declined
+	// before, and not a model that is out: the fetch is done, and the invoice waits on.
+	if got = fetched(t, s); got.Last.Status != "done" || !slices.Contains(outcomes(got), "JJ00000006: waiting") {
+		t.Errorf("a fetch in which only what was declined before is declined: %+v, %v", got.Last, outcomes(got))
 	}
 	// It is asked of for as long as an invoice waits, and then told as one whose
 	// category nothing tells, and asked of no more.
@@ -627,9 +642,32 @@ func TestAModelThatIsOutForDaysLosesNothing(t *testing.T) {
 	}
 }
 
-// The model declines a list, answers the first half of it, and is busy at the second: what
-// it chose by then is noted before the fetch stops, and the next goes on with the rest.
+// The model declines a list, answers the first half of it, and at the second is busy, or
+// does not answer for as long as asking may take: what it chose by then is noted before
+// the fetch stops, and the next goes on with the rest.
 func TestWhatTheModelChoseBeforeItFailedIsNoted(t *testing.T) {
+	for name, fail := range map[string]func(*desk){
+		"busy":               func(d *desk) { d.busyAt = 3 },
+		"asked for too long": func(d *desk) { d.hangsAt = 3 },
+	} {
+		d := newDesk()
+		for i := range 4 {
+			d.terms["11512"] = append(d.terms["11512"], issued(fmt.Sprintf("PP%08d", i), time.December, 1+i, fmt.Sprint(100+i), fmt.Sprintf("店%d", i)))
+			d.choose[fmt.Sprintf("店%d", i)] = "飲食"
+		}
+		d.declines["店3"] = true
+		fail(d)
+		s := d.service()
+		s.askTime = 30 * time.Millisecond
+		got := fetched(t, s)
+		if got.Last.Status != "failed" || got.Last.Failure != "busy" || len(d.asked) != 3 {
+			t.Fatalf("%s at the second half: %+v, asked %d times", name, got.Last, len(d.asked))
+		}
+		if want := []string{"PP00000000: noted in 飲食", "PP00000001: noted in 飲食"}; !reflect.DeepEqual(outcomes(got), want) {
+			t.Errorf("what was chosen before it was %s: %v, want %v", name, outcomes(got), want)
+		}
+	}
+
 	d := newDesk()
 	for i := range 4 {
 		d.terms["11512"] = append(d.terms["11512"], issued(fmt.Sprintf("PP%08d", i), time.December, 1+i, fmt.Sprint(100+i), fmt.Sprintf("店%d", i)))
@@ -638,17 +676,61 @@ func TestWhatTheModelChoseBeforeItFailedIsNoted(t *testing.T) {
 	d.declines["店3"] = true
 	d.busyAt = 3
 	s := d.service()
-	got := fetched(t, s)
-	if got.Last.Status != "failed" || got.Last.Failure != "busy" || len(d.asked) != 3 {
-		t.Fatalf("busy at the second half: %+v, asked %d times", got.Last, len(d.asked))
-	}
-	if want := []string{"PP00000000: noted in 飲食", "PP00000001: noted in 飲食"}; !reflect.DeepEqual(outcomes(got), want) {
-		t.Errorf("what was chosen before it was busy: %v, want %v", outcomes(got), want)
-	}
+	fetched(t, s)
 	d.busyAt = 0
-	got = fetched(t, s)
+	got := fetched(t, s)
 	if want := []string{"PP00000000: noted in 飲食", "PP00000001: noted in 飲食", "PP00000002: noted in 飲食", "PP00000003: waiting"}; !reflect.DeepEqual(outcomes(got), want) {
 		t.Errorf("the next fetch: %v, want %v", outcomes(got), want)
+	}
+}
+
+// Invoices that the model declines, issued before many it would answer, do not use up what
+// a fetch may ask before the others are asked of: those it did not answer before are asked
+// of last.
+func TestWhatTheModelDoesNotAnswerIsAskedOfLast(t *testing.T) {
+	d := newDesk()
+	for i := range 8 {
+		d.terms["11512"] = append(d.terms["11512"], issued(fmt.Sprintf("RR%08d", i), time.November, 1, fmt.Sprint(100+i), fmt.Sprintf("壞店%d", i)))
+		d.declines[fmt.Sprintf("壞店%d", i)] = true
+	}
+	for i := range 45 {
+		d.terms["11512"] = append(d.terms["11512"], issued(fmt.Sprintf("SS%08d", i), time.November, 2+i%20, fmt.Sprint(500+i), "好店"))
+	}
+	d.choose = map[string]string{"好店": "飲食"}
+	s := d.service()
+	for range 4 {
+		d.now = d.now.Add(6 * time.Hour)
+		fetched(t, s)
+	}
+	if len(d.notes) != 45 {
+		t.Errorf("after four fetches %d of the 45 the model answers are noted", len(d.notes))
+	}
+}
+
+// An invoice that cannot be read among others that can is left out and counted; a source
+// of which no invoice at all can be read writes them another way now, and the fetch fails.
+func TestInvoicesThatCannotBeReadAreCountedAndNoneAtAllIsAFailure(t *testing.T) {
+	d := newDesk()
+	d.unread["11512"] = 2
+	got := fetched(t, d.service())
+	if got.Last.Status != "failed" || got.Last.Failure != "invoices" || got.Last.Unread != 2 {
+		t.Errorf("a source of which nothing can be read: %+v", got.Last)
+	}
+
+	// One that cannot be read, alone in its term, beside a term that can be read.
+	d = newDesk()
+	d.unread["11512"] = 1
+	d.terms["11510"] = []invoices.Invoice{issued("TT00000001", time.October, 20, "50", "早餐店")}
+	d.choose = map[string]string{"早餐店": "飲食"}
+	s := d.service()
+	s.settings.Since = date(2026, 10, 1)
+	got = fetched(t, s)
+	if got.Last.Status != "done" || got.Last.Unread != 1 || got.Last.Found != 1 || len(d.notes) != 1 {
+		t.Errorf("one that cannot be read beside one that can: %+v, %d drafts", got.Last, len(d.notes))
+	}
+	// And so when all that can be read were dealt with before.
+	if got = fetched(t, s); got.Last.Status != "done" || got.Last.Unread != 1 || got.Last.Found != 0 {
+		t.Errorf("fetched again: %+v", got.Last)
 	}
 }
 

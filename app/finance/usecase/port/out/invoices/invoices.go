@@ -33,7 +33,8 @@ type Invoice struct {
 
 // Page is a page of the invoices of a term, and how many pages the term has. Unread is
 // how many of the page the source had and could not be read as invoices: they are left
-// out, and the rest of the page is there.
+// out, and the rest of the page is there. A source of which nothing at all can be read
+// is for the one who asks to tell from them.
 type Page struct {
 	Invoices []Invoice
 	Pages    int

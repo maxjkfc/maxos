@@ -24,8 +24,11 @@ import (
 )
 
 const (
-	// fetchTimeout is how long fetching the invoices and noting them may take.
+	// fetchTimeout is how long fetching the invoices and noting them may take, and
+	// askTimeout how long of it may go to asking the model: what it chose by then is
+	// still to be noted in what is left.
 	fetchTimeout = 10 * time.Minute
+	askTimeout   = 7 * time.Minute
 	// lostAfter is how long a fetch may be pending before it is read as interrupted. It is
 	// longer than fetchTimeout, so that one that is still at it never is.
 	lostAfter = 13 * time.Minute
@@ -64,6 +67,8 @@ type Service struct {
 	logger   *slog.Logger
 	// spawn runs a fetch apart from the request that asked for it.
 	spawn func(func())
+	// askTime is how long of a fetch may go to asking the model.
+	askTime time.Duration
 }
 
 var (
@@ -76,7 +81,7 @@ var (
 func New(r repo.InvoiceRepo, t tx.Transactor, src invoices.Source, a advisor.Advisor, books Books, settings Settings, clk clock.Clock, logger *slog.Logger) *Service {
 	return &Service{
 		repo: r, tx: t, source: src, advisor: a, books: books, settings: settings, clock: clk, logger: logger,
-		spawn: func(f func()) { go f() },
+		spawn: func(f func()) { go f() }, askTime: askTimeout,
 	}
 }
 
