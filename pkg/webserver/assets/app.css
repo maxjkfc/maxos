@@ -858,6 +858,14 @@ table.wide {
   min-width: 54rem;
 }
 
+/* A table of many columns has less room between them, so that all of it is seen in the
+   widest the page gets. */
+table.dense th,
+table.dense td {
+  padding-left: 0.5rem;
+  padding-right: 0.5rem;
+}
+
 @media (max-width: 40rem) {
   .site-nav a {
     padding: 0.55rem 0.5rem;

@@ -1,4 +1,4 @@
-{{define "compared-cells"}}<th scope="row" class="nowrap">{{.Name}}</th><td class="num">{{.Amount.Text}}</td>{{if .ShowLastMonth}}<td class="num">{{.LastMonth.Text}}<span class="line muted small"><span class="sr-only">相差 </span>{{.SinceLastMonth.Text}}</span></td>{{end}}{{if .ShowLastYear}}<td class="num">{{.LastYear.Text}}<span class="line muted small"><span class="sr-only">相差 </span>{{.SinceLastYear.Text}}</span></td>{{end}}{{end}}
+{{define "compared-cells"}}<th scope="row" role="rowheader" class="nowrap">{{.Name}}</th><td role="cell" data-label="金額" class="num">{{.Amount.Text}}</td>{{if .ShowLastMonth}}<td role="cell" data-label="上個月（相差）" class="num">{{.LastMonth.Text}}<span class="line muted small"><span class="sr-only">相差 </span>{{.SinceLastMonth.Text}}</span></td>{{end}}{{if .ShowLastYear}}<td role="cell" data-label="去年同月（相差）" class="num">{{.LastYear.Text}}<span class="line muted small"><span class="sr-only">相差 </span>{{.SinceLastYear.Text}}</span></td>{{end}}{{end}}
 
 {{define "content"}}{{with .Data}}
 {{template "monthnav" .}}
@@ -28,12 +28,12 @@
 {{with .Compared}}<h2>和之前比較</h2>
 {{if or .HasLastMonth .HasLastYear}}<p class="muted small">{{if .Partial}}這個月還沒過完，所以只和同樣的天數比：{{end}}{{.Days}}{{if .HasLastMonth}}，上個月是 {{.LastMonth}}{{end}}{{if .HasLastYear}}，去年同月是 {{.LastYear}}{{end}}。{{if not .HasLastMonth}}上個月同期沒有支出，不列出來。{{end}}{{if not .HasLastYear}}去年同期沒有支出，不列出來。{{end}}每格下面的小字是相差：這個月減去那個月，單位是 {{.Total.Amount.Unit}}。</p>
 <div class="table-wrap">
-<table>
+<table class="stack" role="table">
 <caption>各類別的支出和之前比較</caption>
-<thead><tr><th scope="col">類別</th><th scope="col" class="num">{{.Month}}</th>{{if .HasLastMonth}}<th scope="col" class="num">上個月（相差）</th>{{end}}{{if .HasLastYear}}<th scope="col" class="num">去年同月（相差）</th>{{end}}</tr></thead>
-<tbody>
-<tr class="group-row">{{template "compared-cells" .Total}}</tr>
-{{range .Rows}}<tr>{{template "compared-cells" .}}</tr>
+<thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">類別</th><th scope="col" role="columnheader" class="num">{{.Month}}</th>{{if .HasLastMonth}}<th scope="col" role="columnheader" class="num">上個月（相差）</th>{{end}}{{if .HasLastYear}}<th scope="col" role="columnheader" class="num">去年同月（相差）</th>{{end}}</tr></thead>
+<tbody role="rowgroup">
+<tr role="row" class="group-row">{{template "compared-cells" .Total}}</tr>
+{{range .Rows}}<tr role="row">{{template "compared-cells" .}}</tr>
 {{end}}</tbody>
 </table>
 </div>
