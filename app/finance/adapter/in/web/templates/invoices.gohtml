@@ -1,0 +1,34 @@
+{{define "invoicerow"}}<div class="noted-head"><span>{{with .Description}}{{.}}{{else}}（沒有店家與品項）{{end}}</span><span class="num">{{.Amount}}</span></div>
+<div class="muted small">{{.Day}}{{with .Category}}・{{.}}{{end}}・發票 {{.Number}}</div>{{end}}
+
+{{define "content"}}{{with .Data}}
+{{with .Refused}}<p class="notice notice-refused" role="alert">{{.}}</p>
+{{end}}{{if .Pending}}<p class="notice" role="status">正在抓發票，通常不到一分鐘；新發票多的時候會久一點。這一頁每 {{.Refresh}} 秒會自己再載入一次，也可以<a href="{{.Href}}">現在就再載入</a>。</p>
+{{else}}{{if .Failed}}<p class="notice notice-refused" role="alert">{{.Failure}}</p>
+{{end}}<form class="entry" method="post" action="/app/invoices/fetch" aria-labelledby="fetch-title">
+<h2 id="fetch-title">從發票存摺抓發票，記成草稿</h2>
+<input type="hidden" name="token" value="{{$.Token}}">
+<button class="button-primary" type="submit">現在抓一次</button>
+</form>
+{{end}}<p class="muted small ask-note">{{if .Asked}}上一次是 {{.Asked}} 抓的，找到 {{.Found}} 張新發票。{{with .Unread}}另有 {{.}} 張發票存摺給的資料讀不出來，沒有處理；原因在伺服器的 log 裡。{{end}}{{else}}還沒有抓過。{{end}}每隔幾個小時也會自己抓一次。只抓 {{.Since}} 以後的發票；每一張記成「{{.Account}}」的支出草稿，因為發票上看不出是用哪個帳戶付的，不是這個帳戶付的請在確認前改掉。同一天、同金額的支出已經有了的不會再記。</p>
+<p class="muted small">要記成草稿的新發票，它的店家、買的東西、金額與幣別，連同支出類別的名稱，會送到 Anthropic 的 Claude API 請它判斷類別；因為已經有同日同額的支出而不記的不會送。發票號碼、開立時間、帳戶與其他交易不會送。{{if .Model}}上一次用了 {{.Input}} 個輸入 token、{{.Output}} 個輸出 token（{{.Model}}）。{{end}}</p>
+
+<h2>記成草稿的（{{len .Noted}} 張）</h2>
+{{if .Noted}}<p class="ask-note"><a class="button" href="{{.Drafts}}">到「記帳」頁確認或丟掉</a></p>
+<ul class="noted">
+{{range .Noted}}<li class="card">
+{{template "invoicerow" .}}
+<div class="small"><a href="{{.Href}}">看這一筆</a></div>
+</li>
+{{end}}</ul>
+{{else}}<p class="empty">沒有。</p>
+{{end}}
+{{if .Skipped}}<h2>沒有記的（{{len .Skipped}} 張）</h2>
+<ul class="noted">
+{{range .Skipped}}<li class="card">
+{{template "invoicerow" .}}
+<div class="small neg">{{.Why}}</div>
+</li>
+{{end}}</ul>
+{{end}}
+{{end}}{{end}}

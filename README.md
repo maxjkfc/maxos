@@ -161,6 +161,24 @@ With the same key, the pages get 圖片記帳 (`/app/scans/new`): give it a phot
 - **Twice**: a transaction of the same day, account and amount that is there already is not noted again, so a list that overlaps what you noted before, or the same picture given twice, adds nothing.
 - **It can misread**: check the amount, the day and the account before you confirm. A day has at most 30 pictures, one at a time, and a picture at most 40 entries. A JPEG or PNG of up to 12 MiB is taken, and made smaller before it is sent. A screenshot of a very long list is refused, because it would be too small to read: give it in parts. HEIC is not read: take a screenshot, or let the phone convert it.
 
+#### Fetching invoices
+
+With a key of [發票存摺](https://invos.com.tw) as well, the pages get 發票 (`/app/invoices`): the e-invoices of your carrier (載具) are fetched every few hours, and when you press the button, and each new one becomes a **draft** of an expense, which you confirm or discard on the page that notes transactions. `make record-migrate` once more for it (migration 0021), before `make record-up`: with the key and without the migration the app does not start, and says so.
+
+```sh
+MAXOS_INVOS_KEY=inv_...            # 發票存摺 App: 個人設定 › 隱私與通知 › 我的金鑰
+MAXOS_INVOS_ACCOUNT=...            # the name of the account the drafts charge
+MAXOS_INVOS_SINCE=2026-11-01       # only invoices of this day or later are noted
+```
+
+- **Where they come from**: the MCP server of 發票存摺 (`mdata-mcp.invos.com.tw`), which is a service of a company, not of the Ministry of Finance: its API is not given to a person. The key only reads, and **runs out after at most 180 days**: the overview then says so, and you make another in the app. Only invoices of carriers that are joined (歸戶) to your mobile barcode are there.
+- **What leaves the machine**: of each new invoice that is to be noted, the seller, what was bought, the amount and the currency, with the names of your expense categories, go to the Claude API, which tells the category. Not the number, when it was issued, or any account or transaction; and nothing of an invoice that is not noted because an expense like it is there already. It needs `MAXOS_ANTHROPIC_API_KEY`: a key of the invoices without one is refused at the start.
+- **The account is a guess**: an invoice does not say what paid it, so every draft charges `MAXOS_INVOS_ACCOUNT`. Change the account of a draft before you confirm it when another paid.
+- **Twice**: an invoice whose day and amount an expense that is there already has, in any account, is not noted. One that you noted with another day or amount (a discount, two receipts as one) is not told as the same, and becomes a draft you discard.
+- **From abroad**: an invoice in another currency is noted in that currency, at the rate of its day.
+- **Waiting**: an invoice whose category the model did not tell, or whose rate was not to be had, waits and is tried again by the next fetches, for two weeks at the most; the page lists it as not noted yet. An invoice the source gives and that cannot be read is left out, and the page says how many there were.
+- An invoice is dealt with once: discarding its draft does not bring it back. The owner may fetch 24 times a day, and the clock 12.
+
 ## Import from MOZE
 
 - `maxos import moze` brings a MOZE CSV export into the ledger, always as drafts first. `plan` works out what the export comes to, adds the entries the mapping file (`mapping.yaml`) lacks to it, each marked `# guessed`, and writes a report, without touching the database. `apply` creates the reference data and records every row as a draft; running it again adds nothing twice. `confirm --month YYYY-MM` confirms one month in order (MOZE's balance adjustments included) and compares the month-end balances with the export. `verify` compares every confirmed month, and `status` shows how far each month has got.

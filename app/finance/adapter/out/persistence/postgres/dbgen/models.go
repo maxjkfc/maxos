@@ -77,6 +77,37 @@ type FinInstrument struct {
 	ArchivedAt *time.Time
 }
 
+type FinInvoice struct {
+	Term          string
+	Number        string
+	Day           time.Time
+	Amount        decimal.Decimal
+	Currency      string
+	Seller        string
+	Description   string
+	Category      string
+	TransactionID uuid.NullUUID
+	Skipped       string
+	Attempts      int32
+	FetchID       uuid.UUID
+	FirstSeenAt   time.Time
+}
+
+type FinInvoiceFetch struct {
+	ID           uuid.UUID
+	Status       string
+	Failure      string
+	Found        int32
+	Unread       int32
+	Model        string
+	InputTokens  int32
+	OutputTokens int32
+	Actor        string
+	Scheduled    bool
+	RequestedAt  time.Time
+	FinishedAt   *time.Time
+}
+
 type FinMatchedBalance struct {
 	IdempotencyKey string
 	AccountID      uuid.UUID

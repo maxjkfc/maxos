@@ -100,6 +100,60 @@ func LoadAdvisor() (Advisor, bool) {
 	return a, a.Key != ""
 }
 
+// The environment variables of the invoices.
+const (
+	InvosKeyVariable     = "MAXOS_INVOS_KEY"
+	InvosAccountVariable = "MAXOS_INVOS_ACCOUNT"
+	InvosSinceVariable   = "MAXOS_INVOS_SINCE"
+)
+
+// Invoices is where the owner's invoices are fetched from, and how they are noted.
+type Invoices struct {
+	// Key is a key of 發票存摺, which the owner makes in its app. It is a secret: nothing
+	// logs or shows it.
+	Key string
+	// Account is the name of the account that the drafts charge.
+	Account string
+	// Since is the first day whose invoices are noted, a date at midnight UTC.
+	Since time.Time
+}
+
+// LoadInvoices reads the settings of the invoices. Without a key there are none, and
+// nothing fetches them: it reports false. A key has the form of one, and with it the
+// account and the day to begin at are required: nothing is noted to an account that was
+// not named, or from a day that was not chosen. An error does not repeat a value it refuses.
+func LoadInvoices() (Invoices, bool, error) {
+	i := Invoices{
+		Key:     strings.TrimSpace(os.Getenv(InvosKeyVariable)),
+		Account: strings.TrimSpace(os.Getenv(InvosAccountVariable)),
+	}
+	if i.Key == "" {
+		return Invoices{}, false, nil
+	}
+	// A key of 發票存摺 begins so. Another secret that was put here by mistake is not sent
+	// to it.
+	if !strings.HasPrefix(i.Key, "inv_") || strings.ContainsFunc(i.Key, func(r rune) bool { return r <= ' ' || r > '~' }) {
+		return Invoices{}, false, fmt.Errorf("%s is not a key of 發票存摺, which begins with inv_", InvosKeyVariable)
+	}
+	since := strings.TrimSpace(os.Getenv(InvosSinceVariable))
+	var missing []string
+	if i.Account == "" {
+		missing = append(missing, InvosAccountVariable)
+	}
+	if since == "" {
+		missing = append(missing, InvosSinceVariable)
+	}
+	if len(missing) > 0 {
+		return Invoices{}, false, fmt.Errorf("%s is set, and these are missing: %s", InvosKeyVariable, strings.Join(missing, ", "))
+	}
+	day, err := time.Parse(time.DateOnly, since)
+	if err != nil {
+		return Invoices{}, false, fmt.Errorf("%s must be a day written as 2026-11-01", InvosSinceVariable)
+	}
+	i.Since = day
+	return i, true, nil
+}
+
 // The environment variables of `view tailnet`.
 const (
 	TailscaleHostVariable  = "MAXOS_TAILSCALE_HOST"

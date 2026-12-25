@@ -119,7 +119,12 @@ func (h *handlers) overview(r *http.Request) (webserver.Page, error) {
 	if n := len(worth.Months); n > 0 {
 		v.WorthMissing = worth.Months[n-1].Missing
 	}
+	invoices, err := h.invoiceNotice(ctx)
+	if err != nil {
+		return webserver.Page{}, fail(err)
+	}
 	for _, n := range []*notice{
+		invoices,
 		dueNotice(names, today, cards),
 		draftsNotice(drafts),
 		spendingNotice(names, report),

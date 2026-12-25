@@ -1,0 +1,59 @@
+package repo
+
+import (
+	"context"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/shopspring/decimal"
+
+	"github.com/maxjkfc/maxos/app/finance/domain/model"
+)
+
+// InvoiceFetchResult is what a fetch found, how many invoices it could not read, and what
+// the model it asked took.
+type InvoiceFetchResult struct {
+	Found        int
+	Unread       int
+	Model        string
+	InputTokens  int
+	OutputTokens int
+}
+
+// InvoiceRepo stores the fetches of the owner's invoices and the invoices they dealt with.
+type InvoiceRepo interface {
+	// Lock lets one caller at a time through until its database transaction ends, as
+	// AnalysisRepo.Lock does. It must be called in a transaction.
+	Lock(ctx context.Context) error
+	// CreateFetch stores a pending fetch.
+	CreateFetch(ctx context.Context, f model.InvoiceFetch) error
+	// FinishFetch makes a pending fetch done and FailFetch makes it failed, with why.
+	// Each reports whether it did: a fetch that is not pending is left as it is.
+	FinishFetch(ctx context.Context, id uuid.UUID, result InvoiceFetchResult, at time.Time) (bool, error)
+	FailFetch(ctx context.Context, id uuid.UUID, why model.AnalysisFailure, result InvoiceFetchResult, at time.Time) (bool, error)
+	// LastFetch returns the fetch that was asked for last, or nil when there was none.
+	LastFetch(ctx context.Context) (*model.InvoiceFetch, error)
+	// CountFetchesSince returns how many were asked for at since or after it, by the clock
+	// or by the owner.
+	CountFetchesSince(ctx context.Context, since time.Time, scheduled bool) (int, error)
+	// PendingFetchSince returns the last fetch asked for at since or after it that is
+	// still pending, or nil when there is none.
+	PendingFetchSince(ctx context.Context, since time.Time) (*uuid.UUID, error)
+
+	// Put stores an invoice, anew when the one that is stored is waiting, but for when it
+	// was first seen, which stays. One that was dealt with stays as it is.
+	Put(ctx context.Context, inv model.Invoice) error
+	// OfTerm returns the invoices of a term that are stored, by number.
+	OfTerm(ctx context.Context, term string) (map[string]model.Invoice, error)
+	// DraftsSince returns the transactions that invoices of since or a later day were
+	// noted as.
+	DraftsSince(ctx context.Context, since time.Time) ([]uuid.UUID, error)
+	// StandingFor returns how many invoices of a day, a currency and an amount stand for
+	// an expense that is or may be in the ledger and is not known as theirs: those that
+	// were not noted because an expense like them was there already, and those that were
+	// noted and whose draft is gone, discarded or changed into another transaction. A
+	// later invoice like them is not told as there by those expenses again.
+	StandingFor(ctx context.Context, day time.Time, currency string, amount decimal.Decimal) (int, error)
+	// Recent returns the invoices of the latest days, the latest first, at most limit.
+	Recent(ctx context.Context, limit int) ([]model.Invoice, error)
+}

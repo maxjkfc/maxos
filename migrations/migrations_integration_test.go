@@ -143,7 +143,7 @@ func wantSameSchema(t *testing.T, name string, got, want []string) {
 // latestVersion is the version of the newest migration, which the test database is
 // at. The tests of an older migration begin at its version, by rolling the newer
 // ones back, which an empty database lets them do.
-const latestVersion = 20
+const latestVersion = 21
 
 // atVersion returns a database that has the migrations up to the version applied:
 // the template has them all, so the newer ones are rolled back.
@@ -1134,6 +1134,56 @@ func TestMigration0015GoesDownUnlessAGoalIsSet(t *testing.T) {
 		t.Fatalf("up to 0015 again: %v", err)
 	}
 	wantSameSchema(t, "the schema after up again", schema(t, pool), atFifteen)
+}
+
+func TestMigration0021GoesDownUnlessInvoicesWereFetched(t *testing.T) {
+	ctx := context.Background()
+	pool, provider := atVersion(t, 21)
+	fetch := `INSERT INTO fin_invoice_fetch (id, actor, requested_at, status, finished_at, found) VALUES ($1, 'schedule', now(), $2, $3, $4)`
+	id := "018f0000-0000-7000-8000-000000000001"
+	if _, err := pool.Exec(ctx, fetch, id, "pending", nil, 0); err != nil {
+		t.Fatalf("begin a fetch: %v", err)
+	}
+	for name, row := range map[string][3]any{
+		"fin_invoice_fetch_status_check":   {"fetched", "2026-12-25T00:00:00Z", 0},
+		"fin_invoice_fetch_finished_check": {"done", nil, 0},
+		"fin_invoice_fetch_counts_check":   {"pending", nil, -1},
+	} {
+		if _, err := pool.Exec(ctx, fetch, "018f0000-0000-7000-8000-000000000002", row[0], row[1], row[2]); err == nil || pgError(t, err).ConstraintName != name {
+			t.Errorf("a row that %s refuses: %v", name, err)
+		}
+	}
+	invoice := `INSERT INTO fin_invoice (term, number, day, amount, currency, fetch_id, first_seen_at) VALUES ($1, 'AB12345678', '2026-12-01', 100, 'TWD', $2, now())`
+	if _, err := pool.Exec(ctx, invoice, "11512", id); err != nil {
+		t.Fatalf("keep an invoice: %v", err)
+	}
+	// A number is kept once in a term, and again in another.
+	if _, err := pool.Exec(ctx, invoice, "11512", id); err == nil || pgError(t, err).ConstraintName != "fin_invoice_pkey" {
+		t.Errorf("the same invoice twice: %v", err)
+	}
+	if _, err := pool.Exec(ctx, invoice, "11612", id); err != nil {
+		t.Errorf("the same number in another term: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE fin_invoice SET attempts = -1 WHERE term = '11612'`); err == nil || pgError(t, err).ConstraintName != "fin_invoice_attempts_check" {
+		t.Errorf("fewer attempts than none: %v", err)
+	}
+	if _, err := provider.Down(ctx); err == nil {
+		t.Fatal("Down succeeded and dropped what was fetched")
+	}
+	if _, err := pool.Exec(ctx, `DELETE FROM fin_invoice; DELETE FROM fin_invoice_fetch`); err != nil {
+		t.Fatalf("clear it, which the refusal has to have left: %v", err)
+	}
+	if _, err := provider.Down(ctx); err != nil {
+		t.Fatalf("Down with none: %v", err)
+	}
+	atTwenty := schema(t, pool)
+	if _, err := provider.UpTo(ctx, 21); err != nil {
+		t.Fatalf("up to 0021 again: %v", err)
+	}
+	if _, err := provider.Down(ctx); err != nil {
+		t.Fatalf("Down again: %v", err)
+	}
+	wantSameSchema(t, "the schema after up and down again", schema(t, pool), atTwenty)
 }
 
 func TestMigration0020GoesDownUnlessAPictureWasGiven(t *testing.T) {
