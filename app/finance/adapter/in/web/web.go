@@ -86,6 +86,11 @@ type Ports struct {
 	// What the pages that give a picture to a model call, on the same terms.
 	RequestScan usecase.RequestScan
 	GetScan     usecase.GetScan
+
+	// What the page of the invoices calls, on the same terms; an app has them when it
+	// has a key of where the invoices are kept as well.
+	FetchInvoices usecase.FetchInvoices
+	GetInvoices   usecase.GetInvoices
 }
 
 // handlers are the pages, which share the use cases they call.
@@ -155,6 +160,11 @@ func NewRegistrar(p Ports) webserver.Registrar {
 			site.PostFiles(scansHref, maxUpload, h.requestScan)
 			site.Get(scansHref+"/{id}", h.scan)
 		}
+		if site.Writes() && p.FetchInvoices != nil && p.GetInvoices != nil {
+			site.Nav(webserver.NavItem{Order: 3, Key: navInvoices, Label: "發票", Href: invoicesHref})
+			site.Get(invoicesHref, h.invoices)
+			site.Post(invoicesHref+"/fetch", h.fetchInvoices)
+		}
 	}
 }
 
@@ -177,6 +187,7 @@ const (
 	navExpense      = "expense"
 	navAnalyses     = "analyses"
 	navScan         = "scan"
+	navInvoices     = "invoices"
 )
 
 // today is the day it is for the user, as a date at midnight UTC.

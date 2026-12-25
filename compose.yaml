@@ -61,6 +61,11 @@ services:
       # "Noting expenses from a picture"); without one those pages are not there.
       MAXOS_ANTHROPIC_API_KEY: ${MAXOS_ANTHROPIC_API_KEY:-}
       MAXOS_ANTHROPIC_MODEL: ${MAXOS_ANTHROPIC_MODEL:-}
+      # With a key of 發票存摺 as well, the invoices are fetched every few hours and noted
+      # as drafts (README, "Fetching invoices"); the account and the day are then required.
+      MAXOS_INVOS_KEY: ${MAXOS_INVOS_KEY:-}
+      MAXOS_INVOS_ACCOUNT: ${MAXOS_INVOS_ACCOUNT:-}
+      MAXOS_INVOS_SINCE: ${MAXOS_INVOS_SINCE:-}
     command: ["view", "tailnet", "--record", "--mcp", "--container"]
     ports:
       - "127.0.0.1:8091:8091"

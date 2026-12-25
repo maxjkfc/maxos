@@ -1,0 +1,61 @@
+-- name: LockInvoiceFetches :exec
+-- An advisory lock, let go at the end of the database transaction: one request at a time
+-- looks at the fetches and begins one more.
+SELECT pg_advisory_xact_lock(hashtextextended('fin_invoice_fetch', 0));
+
+-- name: InsertInvoiceFetch :exec
+INSERT INTO fin_invoice_fetch (id, actor, requested_at)
+VALUES ($1, $2, $3);
+
+-- name: FinishInvoiceFetch :execrows
+UPDATE fin_invoice_fetch
+SET status = 'done', found = $2, model = $3, input_tokens = $4, output_tokens = $5, finished_at = $6
+WHERE id = $1 AND status = 'pending';
+
+-- name: FailInvoiceFetch :execrows
+-- What it found and what the model took before it failed are kept with it.
+UPDATE fin_invoice_fetch
+SET status = 'failed', failure = $2, found = $3, model = $4, input_tokens = $5, output_tokens = $6, finished_at = $7
+WHERE id = $1 AND status = 'pending';
+
+-- name: GetLastInvoiceFetch :one
+-- The ids are made in the order of time, which tells two of the same moment apart.
+SELECT id, status, failure, found, model, input_tokens, output_tokens, actor, requested_at, finished_at
+FROM fin_invoice_fetch
+ORDER BY requested_at DESC, id DESC
+LIMIT 1;
+
+-- name: CountInvoiceFetchesSince :one
+SELECT count(*) FROM fin_invoice_fetch WHERE requested_at >= $1;
+
+-- name: GetPendingInvoiceFetchSince :one
+SELECT id FROM fin_invoice_fetch
+WHERE status = 'pending' AND requested_at >= $1
+ORDER BY requested_at DESC, id DESC
+LIMIT 1;
+
+-- name: InsertInvoice :exec
+-- An invoice that is here already stays as it is: it was dealt with.
+INSERT INTO fin_invoice (term, number, day, amount, currency, seller, description, category, transaction_id, skipped, fetch_id)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+ON CONFLICT (term, number) DO NOTHING;
+
+-- name: ListInvoiceNumbers :many
+SELECT number FROM fin_invoice WHERE term = $1;
+
+-- name: ListInvoiceDraftsSince :many
+-- The transactions that invoices of a day at or after the one given were noted as.
+SELECT transaction_id FROM fin_invoice
+WHERE day >= $1 AND transaction_id IS NOT NULL;
+
+-- name: ListRecentInvoices :many
+SELECT term, number, day, amount, currency, seller, description, category, transaction_id, skipped, fetch_id, created_at
+FROM fin_invoice
+ORDER BY day DESC, term DESC, number DESC
+LIMIT $1;
+
+-- name: CountInvoicesToldAsThere :one
+-- How many invoices of a day, a currency and an amount were not noted because an expense
+-- like them was there already: each stands for one such expense.
+SELECT count(*) FROM fin_invoice
+WHERE day = $1 AND currency = $2 AND amount = $3 AND skipped = 'twice';

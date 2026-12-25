@@ -1,0 +1,168 @@
+package web
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/url"
+
+	"github.com/maxjkfc/maxos/app/finance/domain/model"
+	"github.com/maxjkfc/maxos/app/finance/usecase/port/in/usecase"
+	"github.com/maxjkfc/maxos/pkg/webserver"
+)
+
+// The page of the invoices that were fetched from where the owner's invoices are kept and
+// noted as drafts, and the form that fetches them now. They are there only on a site that
+// takes forms and has the use cases, which an app has only when it was given a key of the
+// invoices and one of the model. Nothing is confirmed here: an invoice is a draft.
+
+const invoicesHref = "/app/invoices"
+
+// What the form that fetches says it was refused for, by the parameter refused.
+var invoiceRefused = map[string]string{
+	"limit": "今天抓的次數已經到上限了，明天再抓。",
+}
+
+// Why a fetch failed, where the sentence of an analysis that failed for it does not fit.
+var invoiceFailures = map[string]string{
+	"invoice-key": "發票存摺不收這把金鑰：可能到期了（最長 180 天）、被刪了，或貼錯了。請在發票存摺 App 的「個人設定 › 隱私與通知 › 我的金鑰」建一把新的，換掉 MAXOS_INVOS_KEY 之後重新啟動。",
+	"invoices":    "發票存摺那邊讀不到發票，可能是它暫時連不上，或回的格式變了。過一會兒再抓；一直這樣的話，原因在伺服器的 log 裡。",
+	"account":     "設定要記的帳戶（MAXOS_INVOS_ACCOUNT）不是現在能付支出的帳戶。請改成現有帳戶的名稱，一字不差。",
+	"unread":      "模型判斷類別的回答讀不出來。已經記下的草稿留著，剩下的下次抓的時候再試。",
+	"refused":     "模型拒絕判斷這一批發票的類別。已經記下的草稿留著，剩下的下次抓的時候再試。",
+	"interrupted": "抓到一半程式停了，例如剛好重新啟動。已經記下的草稿留著，剩下的下次抓的時候接著做。",
+}
+
+// Why an invoice was not noted, as the page says it.
+var invoiceSkipped = map[string]string{
+	"twice":    "同一天、同金額的支出已經有一筆了",
+	"category": "判斷不出類別",
+	"currency": "幣別不是用過的那幾種",
+	"amount":   "金額不是能記的數字",
+	"name":     "帳戶或類別已經不能用了",
+}
+
+// invoiceSkippedOther is what the page says of an invoice that was skipped for a reason it
+// has no words for.
+const invoiceSkippedOther = "沒有記成，原因在伺服器的 log 裡"
+
+// invoicesView is the page of the invoices.
+type invoicesView struct {
+	Href           string
+	Account, Since string
+	Refused        string
+	// Asked is when the last fetch was asked for; empty when there was none.
+	Asked           string
+	Pending, Failed bool
+	Refresh         int
+	// Failure is why the last fetch failed, as a sentence.
+	Failure string
+	// Found is how many new invoices the last fetch found, as text.
+	Found         string
+	Model         string
+	Input, Output string
+	// Noted are the invoices that were noted as drafts, and Skipped those that were not.
+	Noted, Skipped []invoiceRow
+	Drafts         string
+}
+
+// invoiceRow is one invoice that was dealt with.
+type invoiceRow struct {
+	// Href is the draft; empty for an invoice that was not noted.
+	Href                               string
+	Day, Amount, Category, Description string
+	Number                             string
+	Why                                string
+}
+
+// invoiceFailure is why a fetch failed, as a sentence.
+func invoiceFailure(why string) string {
+	switch {
+	case invoiceFailures[why] != "":
+		return invoiceFailures[why]
+	case analysisFailures[why] != "":
+		return analysisFailures[why]
+	}
+	return "這次沒有抓成，原因在伺服器的 log 裡。"
+}
+
+func (h *handlers) invoices(r *http.Request) (webserver.Page, error) {
+	got, err := h.p.GetInvoices.GetInvoices(r.Context())
+	if err != nil {
+		return webserver.Page{}, fail(err)
+	}
+	v := invoicesView{
+		Href: invoicesHref, Account: got.Account, Since: webserver.FormatDate(got.Since),
+		Refused: invoiceRefused[r.URL.Query().Get("refused")], Drafts: expenseHref,
+	}
+	page := webserver.Page{Name: "invoices", Title: "發票", Nav: navInvoices}
+	if last := got.Last; last != nil {
+		v.Asked = webserver.FormatMoment(last.RequestedAt, h.location())
+		v.Found = countText(last.Found)
+		if last.Model != "" {
+			v.Model, v.Input, v.Output = last.Model, countText(last.InputTokens), countText(last.OutputTokens)
+		}
+		switch last.Status {
+		case string(model.AnalysisDone):
+		case string(model.AnalysisFailed):
+			v.Failed, v.Failure = true, invoiceFailure(last.Failure)
+		default:
+			v.Pending, v.Refresh = true, analysisRefresh
+			page.Refresh, page.RefreshTo = analysisRefresh, invoicesHref
+		}
+	}
+	for _, e := range got.Entries {
+		row := invoiceRow{
+			Day: webserver.FormatDate(e.Day), Amount: e.Amount.String() + " " + e.Currency,
+			Category: e.Category, Description: e.Description, Number: e.Number,
+		}
+		switch {
+		case e.TransactionID != nil:
+			row.Href = "/app/transactions/" + e.TransactionID.String()
+			v.Noted = append(v.Noted, row)
+		case e.Skipped == "":
+			// It was noted, and the draft is no longer there.
+			row.Why = "記成過草稿，那筆草稿後來丟掉了"
+			v.Skipped = append(v.Skipped, row)
+		default:
+			if row.Why = invoiceSkipped[e.Skipped]; row.Why == "" {
+				row.Why = invoiceSkippedOther
+			}
+			v.Skipped = append(v.Skipped, row)
+		}
+	}
+	page.Data = v
+	return page, nil
+}
+
+// fetchInvoices has the invoices fetched now, and goes back to the page, which waits.
+func (h *handlers) fetchInvoices(r *http.Request) (string, error) {
+	user, _ := webserver.UserFrom(r.Context())
+	_, err := h.p.FetchInvoices.FetchInvoices(r.Context(), usecase.FetchInvoicesInput{Actor: user.Name})
+	switch {
+	case errors.Is(err, model.ErrInvoiceFetchLimit):
+		return link(invoicesHref, url.Values{"refused": {"limit"}}), nil
+	case err != nil:
+		return "", fail(err)
+	}
+	return invoicesHref, nil
+}
+
+// invoiceNotice says on the overview that the last fetch of the invoices failed for a
+// reason that lasts until the owner does something: a key that is refused, of the invoices
+// or of the model, or an account that cannot pay. Nil when there is nothing to say, and
+// when the invoices cannot be read at all: the overview is not kept back for them.
+func (h *handlers) invoiceNotice(ctx context.Context) *notice {
+	if h.p.GetInvoices == nil {
+		return nil
+	}
+	got, err := h.p.GetInvoices.GetInvoices(ctx)
+	if err != nil || got.Last == nil || got.Last.Status != string(model.AnalysisFailed) {
+		return nil
+	}
+	switch got.Last.Failure {
+	case string(model.InvoiceFetchFailedKey), string(model.InvoiceFetchFailedAccount), string(model.AnalysisFailedKey), string(model.AnalysisFailedCredit):
+		return &notice{Topic: "發票", Say: "發票抓不下來了：" + invoiceFailure(got.Last.Failure), Href: invoicesHref, Link: "看發票"}
+	}
+	return nil
+}

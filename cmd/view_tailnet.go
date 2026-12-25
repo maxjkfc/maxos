@@ -67,6 +67,15 @@ func newViewTailnetCmd() *cobra.Command {
 				var more []fx.Option
 				if model, ok := config.LoadAdvisor(); ok {
 					more = append(more, ModelModule(model))
+					// The invoices are fetched when there is a key of where they are kept
+					// as well: a model is what tells the category of each.
+					source, ok, err := config.LoadInvoices()
+					if err != nil {
+						return err
+					}
+					if ok {
+						more = append(more, InvoiceModule(source))
+					}
 				}
 				return runUntilStopped(TailnetRecordApp(cfg, owner, port, cmd.OutOrStdout(), more...))
 			}

@@ -180,3 +180,31 @@ func TestMozeDirIsWhatTheVariableSaysOrUnderTheHome(t *testing.T) {
 		}
 	})
 }
+
+func TestLoadInvoicesIsThereOnlyWithAKeyAndThenNeedsTheRest(t *testing.T) {
+	t.Setenv("MAXOS_INVOS_KEY", "  ")
+	t.Setenv("MAXOS_INVOS_ACCOUNT", "")
+	t.Setenv("MAXOS_INVOS_SINCE", "")
+	if got, ok, err := config.LoadInvoices(); ok || err != nil {
+		t.Errorf("LoadInvoices without a key = %+v, %v, %v, want none", got, ok, err)
+	}
+
+	t.Setenv("MAXOS_INVOS_KEY", " inv_secret \n")
+	_, ok, err := config.LoadInvoices()
+	if ok || err == nil || !strings.Contains(err.Error(), "MAXOS_INVOS_ACCOUNT") || !strings.Contains(err.Error(), "MAXOS_INVOS_SINCE") || strings.Contains(err.Error(), "inv_secret") {
+		t.Errorf("LoadInvoices with a key alone: %v, %v, want both that are missing named, and no key", ok, err)
+	}
+
+	t.Setenv("MAXOS_INVOS_ACCOUNT", " 聯邦卡 ")
+	t.Setenv("MAXOS_INVOS_SINCE", "11/01")
+	if _, ok, err := config.LoadInvoices(); ok || err == nil || !strings.Contains(err.Error(), "MAXOS_INVOS_SINCE") || strings.Contains(err.Error(), "11/01") {
+		t.Errorf("LoadInvoices with a day that is none: %v, %v", ok, err)
+	}
+
+	t.Setenv("MAXOS_INVOS_SINCE", " 2026-11-01 ")
+	got, ok, err := config.LoadInvoices()
+	want := config.Invoices{Key: "inv_secret", Account: "聯邦卡", Since: time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)}
+	if err != nil || !ok || got != want {
+		t.Errorf("LoadInvoices = %+v, %v, %v, want %+v", got, ok, err, want)
+	}
+}

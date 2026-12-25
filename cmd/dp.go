@@ -18,6 +18,7 @@ import (
 	catalogtag "github.com/maxjkfc/maxos/app/catalog/usecase/tag"
 	financemcp "github.com/maxjkfc/maxos/app/finance/adapter/in/mcp"
 	financeclaude "github.com/maxjkfc/maxos/app/finance/adapter/out/claude"
+	financeinvos "github.com/maxjkfc/maxos/app/finance/adapter/out/invos"
 	financepg "github.com/maxjkfc/maxos/app/finance/adapter/out/persistence/postgres"
 	financerateout "github.com/maxjkfc/maxos/app/finance/adapter/out/rate"
 	financeaccount "github.com/maxjkfc/maxos/app/finance/usecase/account"
@@ -27,12 +28,14 @@ import (
 	financecategory "github.com/maxjkfc/maxos/app/finance/usecase/category"
 	financeinstitution "github.com/maxjkfc/maxos/app/finance/usecase/institution"
 	financeinstrument "github.com/maxjkfc/maxos/app/finance/usecase/instrument"
+	financeinvoice "github.com/maxjkfc/maxos/app/finance/usecase/invoice"
 	financeledger "github.com/maxjkfc/maxos/app/finance/usecase/ledger"
 	financenetworth "github.com/maxjkfc/maxos/app/finance/usecase/networth"
 	financeperiod "github.com/maxjkfc/maxos/app/finance/usecase/period"
 	financeusecase "github.com/maxjkfc/maxos/app/finance/usecase/port/in/usecase"
 	financeadvisor "github.com/maxjkfc/maxos/app/finance/usecase/port/out/advisor"
 	financeclock "github.com/maxjkfc/maxos/app/finance/usecase/port/out/clock"
+	financeinvoices "github.com/maxjkfc/maxos/app/finance/usecase/port/out/invoices"
 	financerate "github.com/maxjkfc/maxos/app/finance/usecase/port/out/rate"
 	financerepo "github.com/maxjkfc/maxos/app/finance/usecase/port/out/repo"
 	financetx "github.com/maxjkfc/maxos/app/finance/usecase/port/out/tx"
@@ -207,6 +210,76 @@ func ModelModuleWith(model financeadvisor.Advisor) fx.Option {
 		financeanalysis.Module(),
 		financescan.Module(),
 	)
+}
+
+// How often the invoices are fetched without being asked for, and how long after the app
+// started the first time is: after what else starts with it.
+const (
+	invoicesEvery = 6 * time.Hour
+	invoicesFirst = time.Minute
+	// invoiceClock is who the fetches that nobody asked for are noted as asked by.
+	invoiceClock = "schedule"
+)
+
+// InvoiceModule wires the use cases that fetch the owner's invoices from 發票存摺 with its
+// key and note each new one as a draft, and has them fetched every few hours while the app
+// runs. An app has it only when there is a key. It needs ModelModule, whose model tells
+// the category of an invoice, BookkeepingModule, which notes the drafts, and a connection
+// that writes. A test supplies a source of its own instead (InvoiceModuleWith).
+func InvoiceModule(source config.Invoices) fx.Option {
+	return fx.Options(
+		InvoiceModuleWith(financeinvos.New(financeinvos.URL, source.Key), financeinvoice.Settings{Account: source.Account, Since: source.Since}),
+		fx.Invoke(fetchInvoicesByTheClock),
+	)
+}
+
+// InvoiceModuleWith is InvoiceModule with the source that is given, and no clock.
+func InvoiceModuleWith(source financeinvoices.Source, settings financeinvoice.Settings) fx.Option {
+	return fx.Module("invoice",
+		fx.Provide(
+			fx.Annotate(financepg.NewInvoiceRepo, fx.As(new(financerepo.InvoiceRepo))),
+			func() financeinvoices.Source { return source },
+			func() financeinvoice.Settings { return settings },
+		),
+		financeinvoice.Module(),
+	)
+}
+
+// fetchInvoicesByTheClock has the invoices fetched a while after the app starts and every
+// few hours after, until it stops. A fetch that is refused, as one more than a day may
+// have, is logged and left: the next comes by itself.
+func fetchInvoicesByTheClock(lc fx.Lifecycle, fetch financeusecase.FetchInvoices, logger *slog.Logger) {
+	ctx, stop := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	lc.Append(fx.Hook{
+		OnStart: func(context.Context) error {
+			go func() {
+				defer close(done)
+				wait := time.NewTimer(invoicesFirst)
+				defer wait.Stop()
+				for {
+					select {
+					case <-ctx.Done():
+						return
+					case <-wait.C:
+					}
+					if _, err := fetch.FetchInvoices(ctx, financeusecase.FetchInvoicesInput{Actor: invoiceClock}); err != nil && ctx.Err() == nil {
+						logger.Warn("invoices: not fetched by the clock", "err", err)
+					}
+					wait.Reset(invoicesEvery)
+				}
+			}()
+			return nil
+		},
+		OnStop: func(ctx context.Context) error {
+			stop()
+			select {
+			case <-done:
+			case <-ctx.Done():
+			}
+			return nil
+		},
+	})
 }
 
 // BookkeepingModule wires the MCP tools of the finance context and the use cases

@@ -25,6 +25,8 @@ type fakeModel struct {
 	gate  chan struct{}
 	// read is what it answers a question that comes with a picture.
 	read string
+	// chosen is what it answers a question that comes with a form and no picture.
+	chosen string
 }
 
 func (m *fakeModel) Ask(ctx context.Context, q financeadvisor.Question) (financeadvisor.Answer, error) {
@@ -40,6 +42,9 @@ func (m *fakeModel) Ask(ctx context.Context, q financeadvisor.Question) (finance
 	}
 	if q.Picture != nil {
 		return financeadvisor.Answer{Text: m.read, Model: "claude-test", InputTokens: 1500, OutputTokens: 120}, nil
+	}
+	if len(q.Schema) > 0 {
+		return financeadvisor.Answer{Text: m.chosen, Model: "claude-test", InputTokens: 700, OutputTokens: 30}, nil
 	}
 	return financeadvisor.Answer{Text: "## 結論\n這個月只花了一筆。\n\n- 飲食 135", Model: "claude-test", InputTokens: 900, OutputTokens: 40}, nil
 }
