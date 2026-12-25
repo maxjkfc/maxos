@@ -80,6 +80,20 @@ func TestLoadRefusesATimezoneThatIsNotOne(t *testing.T) {
 	}
 }
 
+func TestLoadAdvisorIsThereOnlyWithAKey(t *testing.T) {
+	t.Setenv("MAXOS_ANTHROPIC_API_KEY", "  ")
+	t.Setenv("MAXOS_ANTHROPIC_MODEL", "claude-opus-5-6")
+	if got, ok := config.LoadAdvisor(); ok {
+		t.Errorf("LoadAdvisor with a key of spaces = %+v, want none", got)
+	}
+
+	t.Setenv("MAXOS_ANTHROPIC_API_KEY", " sk-ant-test \n")
+	got, ok := config.LoadAdvisor()
+	if want := (config.Advisor{Key: "sk-ant-test", Model: "claude-opus-5-6"}); !ok || got != want {
+		t.Errorf("LoadAdvisor = %+v, %v, want %+v", got, ok, want)
+	}
+}
+
 func TestLoadTailnetTakesTheNameAndTheAccount(t *testing.T) {
 	// As `tailscale status --json` writes the name, with the final dot.
 	t.Setenv("MAXOS_TAILSCALE_HOST", " mac-mini.example-tailnet.ts.net. ")

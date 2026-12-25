@@ -136,6 +136,22 @@ What differs from running it on the machine, and has to stay as `compose.yaml` h
 - `--container` refuses to start outside a container, where it would listen on every interface of the machine.
 - The first `make` target that starts the database after this was added (`record-up`, but `up`, `view`, `backup` and `check` too) starts it again, to put it on that network: connections to it are cut for a moment.
 
+#### Asking a model about the spending
+
+With a key of the Claude API in `.env`, the pages of `view tailnet --record` get one more, 分析 (`/app/analyses`): pick one of the last twelve months, add a question if you have one, and a model says how the month's spending went. Without a key the page is not there.
+
+```sh
+MAXOS_ANTHROPIC_API_KEY=sk-ant-...        # https://platform.claude.com/settings/keys
+# MAXOS_ANTHROPIC_MODEL=claude-sonnet-5-6  # the default
+```
+
+Then `make record-migrate` once (migration 0019) and `make record-up`.
+
+- **What leaves the machine**, to Anthropic, each time you ask: the totals of the month and of the days it is compared with (income, rewards, spending, what was left), the spending by category beside the month before and the same month a year before, the spending of each of the last twelve months, the spending of each day of the month, the 40 largest expenses of the month (day, category, amount, merchant and description) and your question. Not the names or balances of accounts, nor the net worth or the investments; but what you wrote in the description of an expense is sent as it is. Of a transfer or another kind that has a fee, only its kind is sent, not its description, which often names accounts. The page says so under the button.
+- **What it costs**: each answer is paid from the credit of the key's organization; the page of an answer shows the tokens it took, which include what the model thought before it answered (at most 16,000 of output for one answer). A day has at most 10, and one at a time. Give the key a workspace of its own with a spend limit: when it is reached, the page says that the credit or the limit is used up.
+- **What the answer is**: words of a model, which can be wrong. It is stored (`fin_analysis`) and shown, and nothing else reads it; the page links to the dashboard and the spending of the same month, which are what counts. The model is given no tools: it cannot read anything else or write anything.
+- The page waits for the answer by loading itself again every few seconds. An answer that has not come after eight minutes, as when the container was restarted meanwhile, is shown as failed: ask again.
+
 ## Import from MOZE
 
 - `maxos import moze` brings a MOZE CSV export into the ledger, always as drafts first. `plan` works out what the export comes to, adds the entries the mapping file (`mapping.yaml`) lacks to it, each marked `# guessed`, and writes a report, without touching the database. `apply` creates the reference data and records every row as a draft; running it again adds nothing twice. `confirm --month YYYY-MM` confirms one month in order (MOZE's balance adjustments included) and compares the month-end balances with the export. `verify` compares every confirmed month, and `status` shows how far each month has got.

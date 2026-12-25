@@ -278,6 +278,36 @@ func TestARequestTheGuardLetsThroughWithoutAUserIsRefused(t *testing.T) {
 	}
 }
 
+// A page that waits loads itself again, to itself or to another page of the site, and to
+// nowhere else; a page that does not wait has no such thing.
+func TestAPageThatWaitsLoadsItselfAgain(t *testing.T) {
+	pages := build(t, &logBuffer{}, func(site *webserver.Site) {
+		site.Templates(templates, "t/*.gohtml")
+		for path, page := range map[string]webserver.Page{
+			"/app/still":   {Refresh: 0},
+			"/app/waits":   {Refresh: 5},
+			"/app/goes":    {Refresh: 5, RefreshTo: "/app/waits?a=1&b=<2>"},
+			"/app/strays":  {Refresh: 5, RefreshTo: "https://example.com/app/"},
+			"/app/nowhere": {RefreshTo: "/app/waits"},
+		} {
+			page.Name, page.Title = "hello", "x"
+			site.Get(path, func(*http.Request) (webserver.Page, error) { return page, nil })
+		}
+	})
+	for path, want := range map[string]string{
+		"/app/still":   "",
+		"/app/waits":   `<meta http-equiv="refresh" content="5">`,
+		"/app/goes":    `<meta http-equiv="refresh" content="5; url=/app/waits?a=1&amp;b=&lt;2&gt;">`,
+		"/app/strays":  `<meta http-equiv="refresh" content="5">`,
+		"/app/nowhere": "",
+	} {
+		body := do(pages, http.MethodGet, path, true).Body.String()
+		if want == "" && strings.Contains(body, "http-equiv") || !strings.Contains(body, want) {
+			t.Errorf("%s: want %q in the head:\n%s", path, want, body)
+		}
+	}
+}
+
 func TestHandlersKnowTheUser(t *testing.T) {
 	var got webserver.User
 	var ok bool

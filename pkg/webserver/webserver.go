@@ -77,6 +77,11 @@ type Page struct {
 	Title string
 	// Nav is the Key of the NavItem to mark as the current one; empty marks none.
 	Nav string
+	// Refresh has the browser load the page again after that many seconds, for a page that
+	// waits for something: zero, as for nearly every page, never does. RefreshTo is the
+	// path under Prefix that it then loads; empty is the address the page was asked at.
+	Refresh   int
+	RefreshTo string
 	// Data is what the template sees as .Data.
 	Data any
 }
@@ -352,6 +357,11 @@ type layoutData struct {
 	// Token is what a form of the page carries in the field TokenField; empty on
 	// pages that only read.
 	Token string
+	// Refresh is the content of the meta refresh of a Page that has one: the seconds,
+	// and where to when the Page says. It is empty for a page that does not load itself
+	// again. It is written whole here: the template escaper does not take a content that
+	// is put together in the template.
+	Refresh string
 	// Data is the data of the page.
 	Data any
 }
@@ -372,6 +382,13 @@ func (s *Site) render(w http.ResponseWriter, r *http.Request, status int, page P
 	}
 	user, _ := UserFrom(r.Context())
 	view := layoutData{Title: page.Title, Prefix: Prefix, Style: StylesheetPath, User: user, Token: s.token(user), Data: data}
+	if page.Refresh > 0 {
+		view.Refresh = strconv.Itoa(page.Refresh)
+		// Only to a page of the site: anything else is left out, and the page loads itself.
+		if strings.HasPrefix(page.RefreshTo, Prefix+"/") {
+			view.Refresh += "; url=" + page.RefreshTo
+		}
+	}
 	for _, item := range s.nav {
 		view.Nav = append(view.Nav, navView{NavItem: item, Current: item.Key == page.Nav})
 	}

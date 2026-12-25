@@ -76,6 +76,30 @@ func Load(requireAccess bool) (Config, error) {
 	return c, nil
 }
 
+// The environment variables of the model that is asked about the spending.
+const (
+	AnthropicKeyVariable   = "MAXOS_ANTHROPIC_API_KEY"
+	AnthropicModelVariable = "MAXOS_ANTHROPIC_MODEL"
+)
+
+// Advisor is the model that is asked about the spending, and the key it is asked with.
+type Advisor struct {
+	// Key is a key of the Claude API. It is a secret: nothing logs or shows it.
+	Key string
+	// Model is the id of the model; empty leaves the choice to the adapter.
+	Model string
+}
+
+// LoadAdvisor reads the settings of the model. Without a key there is none, and the pages
+// that ask it are not there: it reports false.
+func LoadAdvisor() (Advisor, bool) {
+	a := Advisor{
+		Key:   strings.TrimSpace(os.Getenv(AnthropicKeyVariable)),
+		Model: strings.TrimSpace(os.Getenv(AnthropicModelVariable)),
+	}
+	return a, a.Key != ""
+}
+
 // The environment variables of `view tailnet`.
 const (
 	TailscaleHostVariable  = "MAXOS_TAILSCALE_HOST"

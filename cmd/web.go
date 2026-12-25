@@ -82,6 +82,11 @@ type financeWebPorts struct {
 	ListNotedDrafts    usecase.ListNotedDrafts    `optional:"true"`
 	ConfirmNotedDrafts usecase.ConfirmNotedDrafts `optional:"true"`
 	DiscardNotedDraft  usecase.DiscardNotedDraft  `optional:"true"`
+
+	// Only an app that has AnalysisModule provides these.
+	RequestAnalysis usecase.RequestAnalysis `optional:"true"`
+	GetAnalysis     usecase.GetAnalysis     `optional:"true"`
+	ListAnalyses    usecase.ListAnalyses    `optional:"true"`
 }
 
 func newFinanceWebRegistrar(p financeWebPorts) webserver.Registrar {
@@ -123,5 +128,8 @@ func newFinanceWebRegistrar(p financeWebPorts) webserver.Registrar {
 		ListNotedDrafts:       p.ListNotedDrafts,
 		ConfirmNotedDrafts:    p.ConfirmNotedDrafts,
 		DiscardNotedDraft:     p.DiscardNotedDraft,
+		RequestAnalysis:       p.RequestAnalysis,
+		GetAnalysis:           p.GetAnalysis,
+		ListAnalyses:          p.ListAnalyses,
 	})
 }

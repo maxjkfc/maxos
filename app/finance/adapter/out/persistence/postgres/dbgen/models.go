@@ -22,6 +22,22 @@ type FinAccount struct {
 	PaymentDueDay *int16
 }
 
+type FinAnalysis struct {
+	ID           uuid.UUID
+	Month        time.Time
+	Question     string
+	Status       string
+	Answer       string
+	Truncated    bool
+	Failure      string
+	Model        string
+	InputTokens  int32
+	OutputTokens int32
+	Actor        string
+	RequestedAt  time.Time
+	FinishedAt   *time.Time
+}
+
 type FinBudget struct {
 	ID            uuid.UUID
 	Scope         string
