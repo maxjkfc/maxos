@@ -191,7 +191,8 @@ func TestTheFormAsksForAnAnalysisAndGoesOnToIt(t *testing.T) {
 	if res.Code != http.StatusSeeOther || res.Header.Get("Location") != "/app/analyses/"+waited.String()+"?waiting=1" {
 		t.Fatalf("a form while one is waited for: %d to %q", res.Code, res.Header.Get("Location"))
 	}
-	wantIn(t, s.page(res.Header.Get("Location")), `role="alert"`, "剛才那張表單沒有再問一次", "2026-09 的支出分析")
+	// It says so once: the page then loads itself again without it.
+	wantIn(t, s.page(res.Header.Get("Location")), `role="alert"`, "剛才那張表單沒有再問一次", "2026-09 的支出分析", `content="5; url=/app/analyses/`+waited.String()+`">`)
 	wantNotIn(t, s.page("/app/analyses/"+waited.String()), "剛才那張表單沒有再問一次")
 }
 
@@ -212,7 +213,7 @@ func TestThePageOfAnAnalysisWaitsShowsTheAnswerOrSaysWhyThereIsNone(t *testing.T
 
 	// While it waits the page loads itself again, and says so.
 	page := s.page(analysesHref + "/" + pending.String())
-	wantIn(t, page, "<title>2026-10 的支出分析・maxos</title>", `<meta http-equiv="refresh" content="5">`, `role="status"`, "每 5 秒會自己再載入一次",
+	wantIn(t, page, "<title>2026-10 的支出分析・maxos</title>", `<meta http-equiv="refresh" content="5; url=/app/analyses/`+pending.String()+`">`, `role="status"`, "每 5 秒會自己再載入一次",
 		`<a href="/app/analyses/`+pending.String()+`">現在就再載入</a>`, "2026-11-21 09:59 問的。", "另外問：為什麼購物多")
 	wantNotIn(t, page, `class="card answer"`)
 

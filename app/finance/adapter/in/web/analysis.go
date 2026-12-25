@@ -46,7 +46,7 @@ var analysisFailures = map[string]string{
 	"key":         "模型不收這把金鑰。請確認 MAXOS_ANTHROPIC_API_KEY 設的是還有效的金鑰。",
 	"credit":      "API 的額度用完了，或到了設定的花費上限。額度在下一個計費週期會再有；上限在 Claude Console 調整。在那之前再問也不會成功。",
 	"busy":        "模型現在太忙，或這個帳號問得太頻繁。過一會兒再問。",
-	"empty":       "模型沒有寫出回答：它把能寫的長度都用在思考上了。再問一次，或把想問的寫得具體一點。",
+	"empty":       "模型沒有寫出回答，可能是把能寫的長度都用在思考上了。再問一次，或把想問的寫得具體一點。",
 	"refused":     "模型拒絕回答這一次。換個問法再問。",
 	"interrupted": "等回答的時候程式停了，例如剛好重新啟動，這次沒有結果。再問一次。",
 }
@@ -215,7 +215,8 @@ func (h *handlers) analysis(r *http.Request) (webserver.Page, error) {
 	default:
 		v.Pending, v.Refresh = true, analysisRefresh
 		v.Instead = r.URL.Query().Get("waiting") != ""
-		page.Refresh = analysisRefresh
+		// To the page itself, without what the form that led here added: that is said once.
+		page.Refresh, page.RefreshTo = analysisRefresh, v.Href
 	}
 	page.Data = v
 	return page, nil

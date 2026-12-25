@@ -129,6 +129,7 @@ func (s *Service) answer(a model.Analysis) {
 	defer cancel()
 
 	said, err := s.ask(ctx, a)
+	why := failureOf(err)
 	if err == nil {
 		// What is stored is stored though the time to answer is used up.
 		store, cancel := context.WithTimeout(context.Background(), storeTimeout)
@@ -137,13 +138,14 @@ func (s *Service) answer(a model.Analysis) {
 			return
 		}
 		// An answer that cannot be stored is a failure that is said, not one that is waited
-		// out as if the program had stopped.
-		err = fmt.Errorf("store the answer: %w", err)
+		// out as if the program had stopped; and it is not the model's, whatever kept it
+		// from being stored: asking again at once would pay for the same answer twice.
+		err, why = fmt.Errorf("store the answer: %w", err), model.AnalysisFailedOther
 	}
 	s.logger.Error("analysis: no answer", "analysis", a.ID, "err", err)
 	store, cancel := context.WithTimeout(context.Background(), storeTimeout)
 	defer cancel()
-	if _, err := s.repo.Fail(store, a.ID, failureOf(err), s.clock.Now()); err != nil {
+	if _, err := s.repo.Fail(store, a.ID, why, s.clock.Now()); err != nil {
 		s.logger.Error("analysis: the failure was not stored", "analysis", a.ID, "err", err)
 	}
 }
