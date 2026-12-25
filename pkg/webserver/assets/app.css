@@ -1960,6 +1960,15 @@ table.wide {
   border-radius: 8px;
 }
 
+.notice-refused {
+  border-left-color: var(--neg);
+}
+
+.spans + .notice,
+.spans + .entry {
+  margin-top: 0.85rem;
+}
+
 .noted {
   display: grid;
   gap: 0.6rem;

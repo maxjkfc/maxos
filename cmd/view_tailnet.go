@@ -55,7 +55,7 @@ func newViewTailnetCmd() *cobra.Command {
 			return runUntilStopped(TailnetViewApp(cfg, owner, port, cmd.OutOrStdout()))
 		},
 	}
-	cmd.Flags().BoolVar(&record, "record", false, "also let the owner note expenses as drafts, and confirm or discard noted drafts")
+	cmd.Flags().BoolVar(&record, "record", false, "also let the owner note expenses, incomes and transfers as drafts, and confirm or discard noted drafts")
 	// Not the port of view, so that both can run.
 	cmd.Flags().Uint16Var(&port, "port", 8091, "port to listen on")
 	return cmd
@@ -70,11 +70,11 @@ func TailnetViewApp(cfg config.Config, owner config.Tailnet, port uint16, out io
 }
 
 // TailnetRecordApp is the app that view tailnet --record runs: that of view tailnet,
-// with a connection that writes, and the page that notes an expense as a draft and
+// with a connection that writes, and the page that notes a transaction as a draft and
 // confirms or discards the drafts that were noted. It is the only app whose pages write.
 func TailnetRecordApp(cfg config.Config, owner config.Tailnet, port uint16, out io.Writer, more ...fx.Option) *fx.App {
 	return localApp(cfg, port, false, TailnetRecordModule(owner), func(addr string) string {
-		return fmt.Sprintf("\n  listening on %s, for `tailscale serve` to forward to\n  the owner can note expenses: these pages write\n\n  Ctrl-C to stop\n\n", addr)
+		return fmt.Sprintf("\n  listening on %s, for `tailscale serve` to forward to\n  the owner can note transactions: these pages write\n\n  Ctrl-C to stop\n\n", addr)
 	}, out, more...)
 }
 

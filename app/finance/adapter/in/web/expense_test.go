@@ -24,6 +24,8 @@ import (
 // it was asked, and answers with what the test says.
 type notes struct {
 	noted     []usecase.NoteExpenseInput
+	incomes   []usecase.NoteIncomeInput
+	transfers []usecase.NoteTransferInput
 	duplicate bool
 	// status is that of the transaction that a note answers with; a draft when empty.
 	status   string
@@ -34,11 +36,35 @@ type notes struct {
 
 func (n *notes) NoteExpense(_ context.Context, in usecase.NoteExpenseInput) (usecase.NoteOutput, error) {
 	n.noted = append(n.noted, in)
+	return n.answer()
+}
+
+func (n *notes) NoteIncome(_ context.Context, in usecase.NoteIncomeInput) (usecase.NoteOutput, error) {
+	n.incomes = append(n.incomes, in)
+	return n.answer()
+}
+
+func (n *notes) NoteTransfer(_ context.Context, in usecase.NoteTransferInput) (usecase.NoteOutput, error) {
+	n.transfers = append(n.transfers, in)
+	return n.answer()
+}
+
+func (n *notes) answer() (usecase.NoteOutput, error) {
 	status := n.status
 	if status == "" {
 		status = string(model.StatusDraft)
 	}
 	return usecase.NoteOutput{Duplicate: n.duplicate, Transaction: usecase.NamedTransaction{Status: status}}, n.noteErr
+}
+
+// refusedFor is the reason the form that was sent is shown again for; empty when the
+// answer is anything else.
+func refusedFor(res response) string {
+	next, err := url.Parse(res.Header.Get("Location"))
+	if res.Code != http.StatusSeeOther || err != nil || next.Path != expenseHref {
+		return ""
+	}
+	return next.Query().Get("refused")
 }
 
 func (n *notes) ListNotedDrafts(context.Context, usecase.ListNotedDraftsInput) (usecase.ListNotedDraftsOutput, error) {
@@ -58,7 +84,7 @@ func (n *notes) DiscardNotedDraft(context.Context, uuid.UUID) (bool, error) {
 func (f *fake) writingSite(t *testing.T, n *notes) *site {
 	t.Helper()
 	p := f.ports()
-	p.NoteExpense, p.ListNotedDrafts, p.ConfirmNotedDrafts, p.DiscardNotedDraft = n, n, n, n
+	p.NoteExpense, p.NoteIncome, p.NoteTransfer, p.ListNotedDrafts, p.ConfirmNotedDrafts, p.DiscardNotedDraft = n, n, n, n, n, n
 	access := webtest.NewAccess(t)
 	pages, err := webserver.NewRegistry(slog.New(slog.DiscardHandler), []webserver.Registrar{NewRegistrar(p)}).
 		PagesThatWrite(userFromAccess, access.Verifier().Middleware, []byte(strings.Repeat("k", 32)))
@@ -158,19 +184,101 @@ func TestThePageThatNotesAnExpense(t *testing.T) {
 	// An amount is digits, commas between thousands and a point; nothing else reaches the ledger.
 	before := len(n.noted)
 	for _, amount := range []string{"", "0", "-5", "+5", "1e3", "1E3", "85,5", "1,5", "1,2345", ",100", "0,500", "000,123", "1.", ".5", "abc", "0x10", "１２０", strings.Repeat("9", 41)} {
-		res := s.send("/app/expenses", anExpense(fieldAmount, amount))
-		if res.Code != http.StatusBadRequest {
-			t.Errorf("amount %q: %d, want 400", amount, res.Code)
+		if why := refusedFor(s.send("/app/expenses", anExpense(fieldAmount, amount))); why != "amount" {
+			t.Errorf("amount %q: refused for %q, want the amount", amount, why)
 		}
-		wantNoAvoidedWords(t, "the refusal of amount "+amount, res.Body)
 	}
-	for _, bad := range [][2]string{{fieldDate, "13/11/2026"}, {fieldDate, "0001-01-01"}, {fieldKey, ""}, {fieldCategory, ""}, {fieldCurrency, ""}} {
-		if res := s.send("/app/expenses", anExpense(bad[0], bad[1])); res.Code != http.StatusBadRequest {
-			t.Errorf("%s %q: %d, want 400", bad[0], bad[1], res.Code)
+	for _, bad := range [][3]string{
+		{fieldDate, "13/11/2026", "date"}, {fieldDate, "0001-01-01", "date"}, {fieldKey, "", "form"}, {fieldKind, "trade", "form"},
+		{fieldCategory, "", "choose"}, {fieldCurrency, "", "choose"}, {fieldAccount, "", "choose"},
+	} {
+		if why := refusedFor(s.send("/app/expenses", anExpense(bad[0], bad[1]))); why != bad[2] {
+			t.Errorf("%s %q: refused for %q, want %s", bad[0], bad[1], why, bad[2])
 		}
 	}
 	if len(n.noted) != before {
 		t.Errorf("%d forms that do not read reached the use case", len(n.noted)-before)
+	}
+	// A form that was refused comes back filled as it was, and says why in the words of
+	// the glossary; a field too long to go back in the address comes back empty.
+	back := s.send("/app/expenses", anExpense(fieldAmount, "85,5", fieldDate, "2026-11-02", fieldDescription, `"><b>便當`, fieldAccount, "信用卡"))
+	again := s.page(back.Header.Get("Location"))
+	wantIn(t, again, `role="alert"`, "金額要是大於 0 的數字", `name="amount" value="85,5"`, `name="date" value="2026-11-02"`,
+		`value="&#34;&gt;&lt;b&gt;便當"`, `<option value="信用卡" selected`, `<option value="飲食" selected`)
+	// All that the form takes for a description comes back; what is longer than a form
+	// sends does not.
+	whole := strings.Repeat("字", 200)
+	if long := s.send("/app/expenses", anExpense(fieldAmount, "x", fieldDescription, whole)); !strings.Contains(s.page(long.Header.Get("Location")), `value="`+whole+`"`) {
+		t.Error("a description of 200 characters did not come back with the form")
+	}
+	if long := s.send("/app/expenses", anExpense(fieldAmount, "x", fieldDescription, strings.Repeat("字", 300))); strings.Contains(long.Header.Get("Location"), "description=") {
+		t.Errorf("a description of 900 bytes went back in the address: %q", long.Header.Get("Location"))
+	}
+	// The form comes back with its key, so that a key which noted before notes nothing
+	// more once the form is put right; a key that is none is not kept.
+	wantIn(t, again, `name="key" value="`+seqID(77).String()+`"`)
+	if res := s.send("/app/expenses", anExpense(fieldKey, "x")); strings.Contains(res.Header.Get("Location"), "key=") {
+		t.Errorf("a key that is none went back: %q", res.Header.Get("Location"))
+	}
+	// What the form came back with and is not offered any more is not replaced by the
+	// first that is: nothing is chosen.
+	gone := s.page(expenseHref + "?refused=gone&account=" + url.QueryEscape("舊存摺") + "&category=" + url.QueryEscape("沒有的") + "&currency=XXX")
+	if n := strings.Count(gone, `<option value="" selected>請選擇</option>`); n != 3 || strings.Count(gone, " selected>") != 3 {
+		t.Errorf("%d of the three fields that are not offered any more have nothing chosen, and %d options are chosen in all", n, strings.Count(gone, " selected>"))
+	}
+	if strings.Contains(s.page(expenseHref), `<option value="" selected>`) {
+		t.Error("a form that is new has a field with nothing chosen")
+	}
+	for why := range refusedMessages {
+		said := s.page(expenseHref + "?refused=" + string(why))
+		wantIn(t, said, `role="alert"`)
+		wantNoAvoidedWords(t, "the form refused for "+string(why), said)
+	}
+	if strings.Contains(s.page(expenseHref+"?refused=other"), `role="alert"`) {
+		t.Error("a refused that is none says something")
+	}
+
+	// An income and a transfer are noted by the same form, of their kind.
+	wantIn(t, s.page(expenseHref+"?kind=income"), `name="kind" value="income"`, `<option value="薪水"`, `aria-current="true">收入<`)
+	transferPage := s.page(expenseHref + "?kind=transfer")
+	wantIn(t, transferPage, `name="kind" value="transfer"`, `name="to"`, "轉出帳戶", "轉入帳戶")
+	if strings.Contains(transferPage, `name="category"`) {
+		t.Error("the form of a transfer asks for a category")
+	}
+	// A transfer goes to no account until one is chosen, and the links to the other kinds
+	// keep what every kind has.
+	if !strings.Contains(transferPage, `<option value="">請選擇</option>`) || strings.Count(transferPage, " selected>") != 1 {
+		t.Errorf("a new transfer has an account chosen to go to:\n%s", transferPage)
+	}
+	wantIn(t, s.page(expenseHref+"?kind=transfer&amount=500&to="+url.QueryEscape("信用卡")+"&refused=same"),
+		`href="/app/expenses/new?amount=500&amp;kind=income"`, `<option value="信用卡" selected`, `name="amount" value="500"`)
+	wantIn(t, s.page(expenseHref+"?kind=transfer&key="+seqID(9).String()), `href="/app/expenses/new?key=`+seqID(9).String()+`&amp;kind=income"`)
+	if res := s.get(expenseHref + "?kind=trade"); res.Code != http.StatusBadRequest {
+		t.Errorf("the form of a kind that is none: %d, want 400", res.Code)
+	}
+	res = s.send("/app/expenses", anExpense(fieldKind, "income", fieldCategory, "薪水", fieldAccount, "活期戶頭", fieldAmount, "50,000"))
+	if next, _ := url.Parse(res.Header.Get("Location")); res.Code != http.StatusSeeOther || next.Query().Get("done") != "noted" || next.Query().Get(fieldKind) != "income" {
+		t.Fatalf("the income: %d to %q", res.Code, res.Header.Get("Location"))
+	}
+	if len(n.incomes) != 1 || n.incomes[0].Account != "活期戶頭" || n.incomes[0].Currency != "TWD" || n.incomes[0].Lines[0].Category != "薪水" ||
+		!n.incomes[0].Lines[0].Amount.Equal(dec("50000")) || n.incomes[0].Source != "web" || n.incomes[0].Description != "便當" {
+		t.Errorf("the income was noted as %+v", n.incomes)
+	}
+	res = s.send("/app/expenses", anExpense(fieldKind, "transfer", fieldCategory, "", fieldAccount, "活期戶頭", fieldTo, "信用卡", fieldAmount, "3,000"))
+	if next, _ := url.Parse(res.Header.Get("Location")); res.Code != http.StatusSeeOther || next.Query().Get("done") != "noted" || next.Query().Get(fieldTo) != "信用卡" {
+		t.Fatalf("the transfer: %d to %q", res.Code, res.Header.Get("Location"))
+	}
+	if len(n.transfers) != 1 || n.transfers[0].FromAccount != "活期戶頭" || n.transfers[0].ToAccount != "信用卡" || n.transfers[0].Instrument != "TWD" ||
+		!n.transfers[0].Amount.Equal(dec("3000")) || n.transfers[0].IdempotencyKey != seqID(77).String() {
+		t.Errorf("the transfer was noted as %+v", n.transfers)
+	}
+	for _, tt := range [][3]string{{fieldTo, "", "choose"}, {fieldTo, "活期戶頭", "same"}} {
+		if why := refusedFor(s.send("/app/expenses", anExpense(fieldKind, "transfer", fieldAccount, "活期戶頭", tt[0], tt[1]))); why != tt[2] {
+			t.Errorf("a transfer to %q: refused for %q, want %s", tt[1], why, tt[2])
+		}
+	}
+	if len(n.transfers) != 1 || len(n.noted) != before {
+		t.Errorf("a transfer that does not read reached a use case")
 	}
 	// No date is today.
 	s.send("/app/expenses", anExpense(fieldDate, ""))
@@ -178,31 +286,38 @@ func TestThePageThatNotesAnExpense(t *testing.T) {
 		t.Errorf("an expense with no date is of %s, want today", last.OccurredOn)
 	}
 
-	// What the ledger refuses and the owner can put right is said, in words of the glossary;
-	// what is a fault is a 500 that says nothing of it.
+	// What the ledger refuses and the owner can put right brings the form back, which says
+	// it; what is a fault is a 500 that says nothing of it.
 	for _, tt := range []struct {
 		err  error
-		want int
 		says string
 	}{
-		{&usecase.UnknownNameError{What: "account", Name: "錢包"}, 400, "不能用了"},
-		{&usecase.UnknownNameError{What: "account", Name: "錢包", Ambiguous: true}, 400, "分不出"},
-		{&usecase.RateUnavailableError{Currency: "USD"}, 400, "匯率"},
-		{model.ErrTooManyDecimals, 400, "小數位數"},
-		{model.ErrAmountNotPositive, 400, "太小"},
-		{usecase.ErrWorthTooLittle, 400, "太小"},
-		{model.ErrWordsDiffer, 400, "已經送過"},
-		{model.ErrDiscarded, 400, "已經送過"},
-		{model.ErrArchived, 400, "封存"},
-		{model.ErrTextHasNUL, 400, "字元"},
-		{errors.New("connection to db-secret-host refused"), 500, "伺服器發生錯誤"},
+		{&usecase.UnknownNameError{What: "account", Name: "錢包"}, "不能用了"},
+		{&usecase.UnknownNameError{What: "account", Name: "錢包", Ambiguous: true}, "分不出"},
+		{&usecase.RateUnavailableError{Currency: "USD"}, "匯率"},
+		{model.ErrTooManyDecimals, "小數位數"},
+		{model.ErrAmountNotPositive, "太小"},
+		{usecase.ErrWorthTooLittle, "太小"},
+		{model.ErrWordsDiffer, "已經送過"},
+		{model.ErrDiscarded, "已經送過"},
+		{model.ErrKindDiffers, "已經送過"},
+		{model.ErrArchived, "封存"},
+		{model.ErrTextHasNUL, "字元"},
+		{model.ErrSameAccount, "兩個不同的帳戶"},
 	} {
 		n.noteErr = tt.err
 		res := s.send("/app/expenses", anExpense())
-		if res.Code != tt.want || !strings.Contains(res.Body, tt.says) || strings.Contains(res.Body, "db-secret-host") {
-			t.Errorf("an expense refused with %v: %d, want %d saying %q:\n%s", tt.err, res.Code, tt.want, tt.says, res.Body)
+		if why := refusedFor(res); why == "" || !strings.Contains(s.page(res.Header.Get("Location")), tt.says) {
+			t.Errorf("an expense refused with %v: %d to %q, want the form saying %q", tt.err, res.Code, res.Header.Get("Location"), tt.says)
 		}
-		wantNoAvoidedWords(t, "the refusal of an expense", res.Body)
+		// A key that the ledger has done with does not come back: it would be refused again.
+		if sent := refusedFor(res) == "sent"; sent == strings.Contains(res.Header.Get("Location"), "key=") {
+			t.Errorf("an expense refused with %v goes to %q: the key comes back unless it is what was refused", tt.err, res.Header.Get("Location"))
+		}
+	}
+	n.noteErr = errors.New("connection to db-secret-host refused")
+	if res := s.send("/app/expenses", anExpense()); res.Code != http.StatusInternalServerError || strings.Contains(res.Body, "db-secret-host") {
+		t.Errorf("a fault: %d\n%s", res.Code, res.Body)
 	}
 	n.noteErr = nil
 
@@ -211,6 +326,13 @@ func TestThePageThatNotesAnExpense(t *testing.T) {
 		path := "/app/expenses/" + seqID(5).String() + "/" + action
 		if res := s.send(path, url.Values{}); res.Code != http.StatusSeeOther || !strings.HasPrefix(res.Header.Get("Location"), expenseHref+"?done=") {
 			t.Errorf("%s: %d to %q", action, res.Code, res.Header.Get("Location"))
+		}
+		// The page goes back to the form of the kind it was of.
+		if res := s.send(path, url.Values{fieldKind: {"transfer"}}); !strings.Contains(res.Header.Get("Location"), "kind=transfer") {
+			t.Errorf("%s from the form of a transfer goes to %q", action, res.Header.Get("Location"))
+		}
+		if res := s.send(path, url.Values{fieldKind: {"x"}}); strings.Contains(res.Header.Get("Location"), "kind=") {
+			t.Errorf("%s with a kind that is none goes to %q", action, res.Header.Get("Location"))
 		}
 		for _, tt := range []struct {
 			err  error
@@ -233,7 +355,7 @@ func TestThePagesOfServeHaveNoForm(t *testing.T) {
 	f := populated()
 	n := &notes{}
 	p := f.ports()
-	p.NoteExpense, p.ListNotedDrafts, p.ConfirmNotedDrafts, p.DiscardNotedDraft = n, n, n, n
+	p.NoteExpense, p.NoteIncome, p.NoteTransfer, p.ListNotedDrafts, p.ConfirmNotedDrafts, p.DiscardNotedDraft = n, n, n, n, n, n
 	access := webtest.NewAccess(t)
 	pages, err := webserver.NewRegistry(slog.New(slog.DiscardHandler), []webserver.Registrar{NewRegistrar(p)}).Pages(userFromAccess, access.Verifier().Middleware)
 	if err != nil {

@@ -20,7 +20,7 @@ make up                  # start PostgreSQL (127.0.0.1:55432)
 make migrate             # apply migrations to the database maxos
 make view                # show the pages at http://127.0.0.1:8090/app/, on this machine only; shows the database MAXOS_DB_NAME in .env names
 make view-tailnet        # the same pages for your own Tailscale account, through `tailscale serve` (see Web pages below)
-make record-tailnet      # view-tailnet, and you can note expenses from the phone (see Web pages below)
+make record-tailnet      # view-tailnet, and you can note expenses, incomes and transfers from the phone (see Web pages below)
 make check               # go vet + golangci-lint + go test against a real Postgres (maxos_test) + sqlc drift check
 make sqlc                # regenerate app/*/adapter/out/persistence/postgres/dbgen (Docker)
 make backup              # write the real ledger to ~/maxos-backups and check that the file restores
@@ -87,15 +87,15 @@ tailscale serve --https=443 off
 # and Ctrl-C in the terminal of make view-tailnet
 ```
 
-#### Noting expenses from the phone
+#### Noting transactions from the phone
 
-`maxos view tailnet --record` (`make record-tailnet`, in place of `make view-tailnet`) adds one page that writes, 記支出 (`/app/expenses/new`): an amount, a category, an account, a day and a description are noted as a draft, the way the tools of the AI note one, and the page lists the noted drafts with a button to confirm and one to discard each. Nothing counts until it is confirmed. Everything else is as `view tailnet`: the same guard, no `/mcp`, `127.0.0.1` only. What differs is that the connection to the database can write.
+`maxos view tailnet --record` (`make record-tailnet`, in place of `make view-tailnet`) adds one page that writes, 記帳 (`/app/expenses/new`): an expense, an income or a transfer between two accounts (`?kind=expense|income|transfer`: an amount, a category or the account it goes to, an account, a day and a description) is noted as a draft, the way the tools of the AI note one, and the page lists the noted drafts with a button to confirm and one to discard each. Nothing counts until it is confirmed. Everything else is as `view tailnet`: the same guard, no `/mcp`, `127.0.0.1` only. What differs is that the connection to the database can write.
 
 With `--record` the limits below are no longer about reading only: every device of your Tailscale account, and any program on this machine that connects to the port, can note, confirm and discard drafts too.
 
 A form is taken only from a page of the site itself (the browser has to say `Sec-Fetch-Site: same-origin`: Safari and every browser of iOS from 16.4, Chrome from 76, Firefox from 90; an older one gets a `403` that says so) and with the token the page was given, which is good for twelve hours and for one run of the program: after a restart, load the page again. `view`, `view tailnet` without the flag and `serve` have no such page and answer a form with `405`.
 
-What it does not do: income, transfers and the other kinds, an expense in several lines or paid by someone else, changing a draft (discard it and note it again), voiding what is confirmed. Those are for the AI.
+A form that does not read (an amount, a day, a transfer to the account it is from) comes back filled as it was, with the key it was sent with, and says what to put right; what was filled is in the address of that page. What it does not do: exchanges, trades and the other kinds, an expense or income in several lines or paid by someone else, a fee of a transfer, changing a draft (discard it and note it again), voiding what is confirmed. Those are for the AI.
 
 Limits:
 

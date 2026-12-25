@@ -17,9 +17,9 @@ import (
 	"github.com/maxjkfc/maxos/pkg/webserver"
 )
 
-// The one page that writes: an expense is noted as a draft, as the tools of the AI note
-// one, and the drafts that were noted are confirmed or discarded. It is there only on
-// pages that take forms (webserver.Site.Writes).
+// The one page that writes: an expense, an income or a transfer is noted as a draft, as
+// the tools of the AI note one, and the drafts that were noted are confirmed or
+// discarded. It is there only on pages that take forms (webserver.Site.Writes).
 
 const (
 	expenseHref = "/app/expenses/new"
@@ -34,6 +34,8 @@ const (
 // The fields of the form.
 const (
 	fieldKey         = "key"
+	fieldKind        = "kind"
+	fieldTo          = "to"
 	fieldAmount      = "amount"
 	fieldCurrency    = "currency"
 	fieldCategory    = "category"
@@ -42,9 +44,51 @@ const (
 	fieldDescription = "description"
 )
 
+// The kinds of transaction the form notes, by the field kind; an expense when it is not
+// given.
+const (
+	entryExpense  = "expense"
+	entryIncome   = "income"
+	entryTransfer = "transfer"
+)
+
+var entryKinds = []string{entryExpense, entryIncome, entryTransfer}
+
+// maxFieldLength is the longest a field that is filled may be, in bytes, for the form to
+// be shown again with it: what was filled goes back in the address. It is more than the
+// 200 characters the form takes for a description.
+const maxFieldLength = 800
+
+// sharedFields are the fields that every kind of the form has: the links to the other
+// kinds keep them.
+var sharedFields = []string{fieldAccount, fieldCurrency, fieldAmount, fieldDate, fieldDescription, fieldKey}
+
+// refusal is a form that noted nothing for a reason the one who filled it can put right:
+// the form is shown again, filled as it was, and says which.
+type refusal string
+
+func (r refusal) Error() string { return "the form was refused: " + string(r) }
+
+// What the form says it was refused for, by the parameter refused.
+var refusedMessages = map[refusal]string{
+	"form":      "表單不完整，這次沒有記下來。請再送一次。",
+	"amount":    "金額要是大於 0 的數字，例如 120、1,250 或 85.5。請用半形數字，小數點用句點。",
+	"date":      "日期要是 YYYY-MM-DD，例如 2026-11-14。",
+	"choose":    "帳戶、類別與幣別都要選。",
+	"same":      "轉出與轉入要是兩個不同的帳戶。",
+	"ambiguous": "有兩個名稱只差大小寫或空白的帳戶或類別，這裡分不出選的是哪一個。這筆請 AI 記。",
+	"gone":      "選的帳戶、類別或幣別已經不能用了。請再選一次。",
+	"text":      "說明裡有不能存的字元。",
+	"rate":      "查不到這一天的匯率，這筆外幣的沒有記下來。請稍後再試，或請 AI 記並給它台幣金額。",
+	"decimals":  "金額的小數位數比這個幣別能有的多。",
+	"small":     "金額太小，記不下來。",
+	"sent":      "這張表單已經送過了。確認下面有沒有那一筆，沒有的話再送一次。",
+	"archived":  "選的帳戶或類別已經封存了。請再選一次。",
+}
+
 // What the page says was just done, by the parameter done.
 var doneMessages = map[string]string{
-	"noted":     "已記成草稿。確認之後才算進餘額與支出。",
+	"noted":     "已記成草稿。確認之後才算進餘額。",
 	"already":   "這張表單先前已經送過，這次沒有再記一筆，也沒有改掉原本那筆。要改的話，丟掉下面那筆草稿再記一次。",
 	"counted":   "這張表單先前已經送過，記下的那筆也已經處理過了（已確認或已作廢），這次沒有再記一筆。要改的話請 AI 處理。",
 	"confirmed": "已確認。",
@@ -53,14 +97,27 @@ var doneMessages = map[string]string{
 
 type expenseView struct {
 	// Key is the idempotency key of the form: sending it twice notes one expense.
-	Key        string
-	Today      string
-	Done       string
+	Key string
+	// Kind is what the form notes, and Kinds are the links to the form of each.
+	Kind  string
+	Kinds []spanLink
+	// Day, Amount and Description are what the form is filled with.
+	Day, Amount, Description string
+	Done                     string
+	// Refused is why the form that was sent noted nothing.
+	Refused    string
 	Currencies []choice
+	// Categories are those of the kind; a transfer has none.
 	Categories []choiceGroup
 	Accounts   []choiceGroup
-	Drafts     []notedDraftRow
-	MoreDrafts bool
+	// ToAccounts are the accounts a transfer goes to.
+	ToAccounts []choiceGroup
+	// CurrencyGone, CategoryGone and AccountGone say that what the form came back with is
+	// not offered any more: nothing is chosen then, so that the browser does not choose
+	// the first that is offered in its place.
+	CurrencyGone, CategoryGone, AccountGone bool
+	Drafts                                  []notedDraftRow
+	MoreDrafts                              bool
 }
 
 type notedDraftRow struct {
@@ -76,18 +133,41 @@ type notedDraftLine struct {
 	Amount  amountView
 }
 
-// expenseAccountKinds are the kinds of account that an expense is paid from, in the order
-// the form lists them.
-var expenseAccountKinds = []model.AccountKind{
-	model.AccountKindCard, model.AccountKindCash, model.AccountKindWallet, model.AccountKindBank,
-	model.AccountKindBrokerage, model.AccountKindExchange,
+// entryAccountKinds are the kinds of account that the form of a kind offers, in the order
+// it lists them: what pays an expense, what an income arrives at, and for a transfer every
+// kind, a card and a loan too, which a transfer pays off.
+var entryAccountKinds = map[string][]model.AccountKind{
+	entryExpense: {
+		model.AccountKindCard, model.AccountKindCash, model.AccountKindWallet, model.AccountKindBank,
+		model.AccountKindBrokerage, model.AccountKindExchange,
+	},
+	entryIncome: {
+		model.AccountKindBank, model.AccountKindCash, model.AccountKindWallet,
+		model.AccountKindBrokerage, model.AccountKindExchange, model.AccountKindCard,
+	},
+	entryTransfer: {
+		model.AccountKindBank, model.AccountKindCash, model.AccountKindWallet, model.AccountKindCard,
+		model.AccountKindBrokerage, model.AccountKindExchange, model.AccountKindLoan,
+	},
+}
+
+// entryKind is the kind a form or a page is of: an expense unless it says another.
+func entryKind(value string) (string, bool) {
+	if value == "" {
+		return entryExpense, true
+	}
+	return value, slices.Contains(entryKinds, value)
 }
 
 func (h *handlers) expenseForm(r *http.Request) (webserver.Page, error) {
 	ctx := r.Context()
-	q, err := queryOf(r, fieldAccount, fieldCategory, fieldCurrency, "done")
+	q, err := queryOf(r, fieldKind, fieldKey, fieldAccount, fieldTo, fieldCategory, fieldCurrency, fieldAmount, fieldDate, fieldDescription, "done", "refused")
 	if err != nil {
 		return webserver.Page{}, err
+	}
+	kind, ok := entryKind(q.Get(fieldKind))
+	if !ok {
+		return webserver.Page{}, webserver.BadRequest("kind 必須是 expense、income 或 transfer。")
 	}
 	names, err := h.loadRefs(ctx, needAccounts|needCategories)
 	if err != nil {
@@ -97,21 +177,55 @@ func (h *handlers) expenseForm(r *http.Request) (webserver.Page, error) {
 	if err != nil {
 		return webserver.Page{}, fail(err)
 	}
-	key, err := uuid.NewV7()
+	// A form that was refused comes back with its key: had the key noted something before
+	// (the form sent, the answer lost, and then sent again changed), putting the form right
+	// notes nothing more and says so.
+	key, err := uuid.Parse(q.Get(fieldKey))
 	if err != nil {
-		return webserver.Page{}, fail(err)
+		if key, err = uuid.NewV7(); err != nil {
+			return webserver.Page{}, fail(err)
+		}
+	}
+	// The day that was filled, when the form comes back; today otherwise.
+	day := h.today().Format(time.DateOnly)
+	if _, err := time.Parse(time.DateOnly, q.Get(fieldDate)); err == nil {
+		day = q.Get(fieldDate)
 	}
 	v := expenseView{
-		Key: key.String(), Today: h.today().Format(time.DateOnly), Done: doneMessages[q.Get("done")],
+		Key: key.String(), Kind: kind, Day: day, Amount: q.Get(fieldAmount), Description: q.Get(fieldDescription),
+		Done: doneMessages[q.Get("done")], Refused: refusedMessages[refusal(q.Get("refused"))],
 		Currencies: currencyChoices(names, q.Get(fieldCurrency)),
-		Categories: categoryChoices(names, q.Get(fieldCategory)),
-		Accounts:   accountChoices(names, q.Get(fieldAccount)),
+		Accounts:   accountChoices(names, entryAccountKinds[kind], q.Get(fieldAccount)),
 		MoreDrafts: drafts.HasMore,
+	}
+	switch kind {
+	case entryTransfer:
+		v.ToAccounts = accountChoices(names, entryAccountKinds[kind], q.Get(fieldTo))
+	case entryIncome:
+		v.Categories = categoryChoices(names, model.DirectionIncome, q.Get(fieldCategory))
+	default:
+		v.Categories = categoryChoices(names, model.DirectionExpense, q.Get(fieldCategory))
+	}
+	v.CurrencyGone = q.Get(fieldCurrency) != "" && !slices.ContainsFunc(v.Currencies, func(c choice) bool { return c.Value == q.Get(fieldCurrency) })
+	v.CategoryGone = kind != entryTransfer && q.Get(fieldCategory) != "" && !anyChosen(v.Categories)
+	v.AccountGone = q.Get(fieldAccount) != "" && !anyChosen(v.Accounts)
+	for _, k := range entryKinds {
+		keep := url.Values{fieldKind: {k}}
+		for _, name := range sharedFields {
+			keep.Set(name, q.Get(name))
+		}
+		v.Kinds = append(v.Kinds, spanLink{Label: kindLabel(k), Href: link(expenseHref, keep), Selected: k == kind})
 	}
 	for _, t := range drafts.Drafts {
 		v.Drafts = append(v.Drafts, notedDraft(names, t))
 	}
-	return webserver.Page{Name: "expense", Title: "記支出", Nav: navExpense, Data: v}, nil
+	return webserver.Page{Name: "expense", Title: "記帳", Nav: navExpense, Data: v}, nil
+}
+
+func anyChosen(groups []choiceGroup) bool {
+	return slices.ContainsFunc(groups, func(g choiceGroup) bool {
+		return slices.ContainsFunc(g.Choices, func(c choice) bool { return c.Selected })
+	})
 }
 
 // currencyChoices are the currencies in use, the base currency first and chosen unless
@@ -133,7 +247,8 @@ func currencyChoices(r *refs, chosen string) []choice {
 		}
 		return strings.Compare(a.Value, b.Value)
 	})
-	if !slices.ContainsFunc(out, func(c choice) bool { return c.Value == chosen }) {
+	// One that was chosen and is not offered any more is not replaced by the base currency.
+	if chosen == "" {
 		chosen = base
 	}
 	for i := range out {
@@ -142,13 +257,13 @@ func currencyChoices(r *refs, chosen string) []choice {
 	return out
 }
 
-// categoryChoices are the expense categories in use: a group for each top-level one,
-// which has itself first and then those under it. The value is the name as the note
+// categoryChoices are the categories of a direction in use: a group for each top-level
+// one, which has itself first and then those under it. The value is the name as the note
 // use cases take it.
-func categoryChoices(r *refs, chosen string) []choiceGroup {
+func categoryChoices(r *refs, direction model.Direction, chosen string) []choiceGroup {
 	var tops, subs []usecase.Category
 	for _, c := range r.categories {
-		if c.Direction != string(model.DirectionExpense) || c.ArchivedAt != nil || model.IsSystemCategory(c.ID) {
+		if c.Direction != string(direction) || c.ArchivedAt != nil || model.IsSystemCategory(c.ID) {
 			continue
 		}
 		if c.ParentID == nil {
@@ -174,11 +289,11 @@ func categoryChoices(r *refs, chosen string) []choiceGroup {
 	return out
 }
 
-// accountChoices are the accounts in use that an expense is paid from, a group for each
-// kind. The value is the name.
-func accountChoices(r *refs, chosen string) []choiceGroup {
+// accountChoices are the accounts in use of the kinds, a group for each kind. The value
+// is the name.
+func accountChoices(r *refs, kinds []model.AccountKind, chosen string) []choiceGroup {
 	var out []choiceGroup
-	for _, kind := range expenseAccountKinds {
+	for _, kind := range kinds {
 		g := choiceGroup{Label: accountKindLabel(string(kind))}
 		for _, a := range r.accounts {
 			if a.Kind == string(kind) && a.ArchivedAt == nil {
@@ -225,43 +340,77 @@ func notedDraft(r *refs, t usecase.NamedTransaction) notedDraftRow {
 	return row
 }
 
-// noteExpense notes the expense of the form as a draft.
-func (h *handlers) noteExpense(r *http.Request) (string, error) {
+// noteEntry notes what the form says as a draft. A form that the one who filled it can
+// put right is shown again, filled as it was, and says what to put right.
+func (h *handlers) noteEntry(r *http.Request) (string, error) {
+	f := r.PostForm
+	kind, known := entryKind(f.Get(fieldKind))
+	if !known {
+		kind = entryExpense
+	}
+	next, err := h.note(r, kind, known)
+	var why refusal
+	if !errors.As(err, &why) {
+		return next, err
+	}
+	back := url.Values{fieldKind: {kind}, "refused": {string(why)}}
+	// The key goes back too, unless it is what was refused: a key that noted before then
+	// notes nothing more when the form is put right.
+	if _, err := uuid.Parse(f.Get(fieldKey)); err == nil && why != "form" && why != "sent" {
+		back.Set(fieldKey, f.Get(fieldKey))
+	}
+	for _, name := range []string{fieldAccount, fieldTo, fieldCategory, fieldCurrency, fieldAmount, fieldDate, fieldDescription} {
+		if value := f.Get(name); len(value) <= maxFieldLength {
+			back.Set(name, value)
+		}
+	}
+	return link(expenseHref, back), nil
+}
+
+func (h *handlers) note(r *http.Request, kind string, known bool) (string, error) {
 	f := r.PostForm
 	key, err := uuid.Parse(f.Get(fieldKey))
-	if err != nil {
-		return "", webserver.BadRequest("表單不完整。請回到上一頁重新整理，再送一次。")
+	if err != nil || !known {
+		return "", refusal("form")
 	}
 	amount, ok := amountOf(f.Get(fieldAmount))
 	if !ok {
-		return "", webserver.BadRequest("金額要是大於 0 的數字，例如 120、1,250 或 85.5。請用半形數字，小數點用句點。")
+		return "", refusal("amount")
 	}
 	day := h.today()
 	if value := f.Get(fieldDate); value != "" {
 		day, err = time.Parse(time.DateOnly, value)
 		if err != nil || day.Year() < firstYear || day.Year() > lastYear {
-			return "", webserver.BadRequest("日期要是 YYYY-MM-DD，例如 2026-11-14。")
+			return "", refusal("date")
 		}
 	}
-	account, category, currency := f.Get(fieldAccount), f.Get(fieldCategory), f.Get(fieldCurrency)
-	if account == "" || category == "" || currency == "" {
-		return "", webserver.BadRequest("帳戶、類別與幣別都要選。")
+	account, to, category, currency := f.Get(fieldAccount), f.Get(fieldTo), f.Get(fieldCategory), f.Get(fieldCurrency)
+	switch {
+	case account == "" || currency == "", kind == entryTransfer && to == "", kind != entryTransfer && category == "":
+		return "", refusal("choose")
+	case kind == entryTransfer && account == to:
+		return "", refusal("same")
 	}
-	description := strings.TrimSpace(f.Get(fieldDescription))
 	user, _ := webserver.UserFrom(r.Context())
-	noted, err := h.p.NoteExpense.NoteExpense(r.Context(), usecase.NoteExpenseInput{
-		NoteDetails: usecase.NoteDetails{
-			Source: webSource, Actor: user.Name, IdempotencyKey: key.String(),
-			// A form has no words of the owner, and the inbox refuses a key that comes
-			// back with other words: these are the same for a form that was refused, put
-			// right and sent again, which then notes its expense.
-			Words:       formWords,
-			OccurredOn:  day,
-			Description: description,
-		},
-		Account: account, Currency: currency,
-		Lines: []usecase.NoteLine{{Category: category, Amount: amount}},
-	})
+	details := usecase.NoteDetails{
+		Source: webSource, Actor: user.Name, IdempotencyKey: key.String(),
+		// A form has no words of the owner, and the inbox refuses a key that comes back
+		// with other words: these are the same for a form that was refused, put right and
+		// sent again, which then notes what it says.
+		Words:       formWords,
+		OccurredOn:  day,
+		Description: strings.TrimSpace(f.Get(fieldDescription)),
+	}
+	lines := []usecase.NoteLine{{Category: category, Amount: amount}}
+	var noted usecase.NoteOutput
+	switch kind {
+	case entryIncome:
+		noted, err = h.p.NoteIncome.NoteIncome(r.Context(), usecase.NoteIncomeInput{NoteDetails: details, Account: account, Currency: currency, Lines: lines})
+	case entryTransfer:
+		noted, err = h.p.NoteTransfer.NoteTransfer(r.Context(), usecase.NoteTransferInput{NoteDetails: details, FromAccount: account, ToAccount: to, Instrument: currency, Amount: amount})
+	default:
+		noted, err = h.p.NoteExpense.NoteExpense(r.Context(), usecase.NoteExpenseInput{NoteDetails: details, Account: account, Currency: currency, Lines: lines})
+	}
 	if err != nil {
 		return "", noteRefused(err)
 	}
@@ -275,7 +424,7 @@ func (h *handlers) noteExpense(r *http.Request) (string, error) {
 		done = "counted"
 	}
 	return link(expenseHref, url.Values{
-		fieldAccount: {account}, fieldCategory: {category}, fieldCurrency: {currency}, "done": {done},
+		fieldKind: {kind}, fieldAccount: {account}, fieldTo: {to}, fieldCategory: {category}, fieldCurrency: {currency}, "done": {done},
 	}), nil
 }
 
@@ -297,31 +446,30 @@ func amountOf(text string) (decimal.Decimal, bool) {
 	return amount, err == nil && amount.IsPositive()
 }
 
-// noteRefused is the page for an expense that was not noted: what the one who filled
-// the form can put right is said, anything else is a fault.
+// noteRefused is what the ledger refused of a form: a refusal when the one who filled
+// the form can put it right, anything else is a fault.
 func noteRefused(err error) error {
 	var name *usecase.UnknownNameError
 	var rate *usecase.RateUnavailableError
-	refused := func(message string) error {
-		return &webserver.Error{Status: http.StatusBadRequest, Message: message, Err: err}
-	}
 	switch {
 	case errors.As(err, &name) && name.Ambiguous:
-		return refused("有兩個名稱只差大小寫或空白的帳戶或類別，這裡分不出選的是哪一個。這筆請 AI 記。")
+		return refusal("ambiguous")
 	case errors.As(err, &name):
-		return refused("選的帳戶、類別或幣別已經不能用了。請回到上一頁重新整理，再選一次。")
+		return refusal("gone")
+	case errors.Is(err, model.ErrSameAccount):
+		return refusal("same")
 	case errors.Is(err, model.ErrTextHasNUL):
-		return refused("說明裡有不能存的字元。")
+		return refusal("text")
 	case errors.As(err, &rate):
-		return refused("查不到這一天的匯率，這筆外幣支出沒有記下來。請稍後再試，或請 AI 記並給它台幣金額。")
+		return refusal("rate")
 	case errors.Is(err, model.ErrTooManyDecimals):
-		return refused("金額的小數位數比這個幣別能有的多。")
+		return refusal("decimals")
 	case errors.Is(err, model.ErrAmountNotPositive), errors.Is(err, usecase.ErrWorthTooLittle):
-		return refused("金額太小，記不下來。")
+		return refusal("small")
 	case errors.Is(err, model.ErrWordsDiffer), errors.Is(err, model.ErrDiscarded), errors.Is(err, model.ErrKindDiffers):
-		return refused("這張表單已經送過了。請回到上一頁重新整理，再記一筆。")
+		return refusal("sent")
 	case errors.Is(err, model.ErrArchived):
-		return refused("選的帳戶或類別已經封存了。請回到上一頁重新整理，再選一次。")
+		return refusal("archived")
 	}
 	return fail(err)
 }
@@ -335,7 +483,7 @@ func (h *handlers) confirmNoted(r *http.Request) (string, error) {
 	if _, err := h.p.ConfirmNotedDrafts.ConfirmNotedDrafts(r.Context(), []uuid.UUID{id}); err != nil {
 		return "", draftRefused(err)
 	}
-	return link(expenseHref, url.Values{"done": {"confirmed"}}), nil
+	return link(expenseHref, url.Values{fieldKind: {kindOfForm(r)}, "done": {"confirmed"}}), nil
 }
 
 // discardNoted discards the draft of the path. One that is gone already was discarded.
@@ -347,7 +495,16 @@ func (h *handlers) discardNoted(r *http.Request) (string, error) {
 	if _, err := h.p.DiscardNotedDraft.DiscardNotedDraft(r.Context(), id); err != nil {
 		return "", draftRefused(err)
 	}
-	return link(expenseHref, url.Values{"done": {"discarded"}}), nil
+	return link(expenseHref, url.Values{fieldKind: {kindOfForm(r)}, "done": {"discarded"}}), nil
+}
+
+// kindOfForm is the kind of the form that the page of a draft's button showed, which the
+// page goes back to; nothing when it is none.
+func kindOfForm(r *http.Request) string {
+	if kind, ok := entryKind(r.PostForm.Get(fieldKind)); ok {
+		return kind
+	}
+	return ""
 }
 
 func draftRefused(err error) error {
