@@ -45,13 +45,25 @@ func NewRegistry(name string, registrars []Registrar) *Registry {
 // whose caller cannot be identified is refused (the SDK answers 400) rather
 // than served under an anonymous actor.
 func (r *Registry) HTTPHandler(callerOf CallerFunc) http.Handler {
+	return r.httpHandler(callerOf, false)
+}
+
+// HTTPHandlerBehindProxy is HTTPHandler for a server that a proxy on the same machine
+// passes requests on to under the name it is known by: the SDK refuses a request that
+// arrives on a loopback address under another name than localhost, which is what every
+// such request is. What stands in front of the handler has to check the name itself.
+func (r *Registry) HTTPHandlerBehindProxy(callerOf CallerFunc) http.Handler {
+	return r.httpHandler(callerOf, true)
+}
+
+func (r *Registry) httpHandler(callerOf CallerFunc, nameChecked bool) http.Handler {
 	return mcp.NewStreamableHTTPHandler(func(req *http.Request) *mcp.Server {
 		caller, ok := callerOf(req)
 		if !ok {
 			return nil
 		}
 		return r.newServer(caller)
-	}, &mcp.StreamableHTTPOptions{Stateless: true})
+	}, &mcp.StreamableHTTPOptions{Stateless: true, DisableLocalhostProtection: nameChecked})
 }
 
 // RunStdio serves a single MCP session over stdin and stdout until the client

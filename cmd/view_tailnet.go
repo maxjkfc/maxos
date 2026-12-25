@@ -14,6 +14,7 @@ import (
 	"go.uber.org/fx"
 
 	"github.com/maxjkfc/maxos/pkg/config"
+	"github.com/maxjkfc/maxos/pkg/mcpserver"
 	"github.com/maxjkfc/maxos/pkg/webserver"
 )
 
@@ -34,6 +35,7 @@ func newViewTailnetCmd() *cobra.Command {
 		port      uint16
 		record    bool
 		container bool
+		tools     bool
 	)
 	cmd := &cobra.Command{
 		Use:   "tailnet",
@@ -56,7 +58,10 @@ func newViewTailnetCmd() *cobra.Command {
 			if container && !inContainer() {
 				return errors.New("--container is for a container: on a machine, run without it, and the pages listen on 127.0.0.1 only")
 			}
-			owner.Container = container
+			if tools && !record {
+				return errors.New("--mcp needs --record: the tools write")
+			}
+			owner.Container, owner.MCP = container, tools
 			if record {
 				return runUntilStopped(TailnetRecordApp(cfg, owner, port, cmd.OutOrStdout()))
 			}
@@ -65,6 +70,7 @@ func newViewTailnetCmd() *cobra.Command {
 	}
 	cmd.Flags().BoolVar(&record, "record", false, "also let the owner note expenses, incomes and transfers as drafts, and confirm or discard noted drafts")
 	cmd.Flags().BoolVar(&container, "container", false, "run in a container whose port is published to 127.0.0.1 of the machine that runs `tailscale serve`, and to nothing else: listen on every address of the container, and take requests from the private addresses of its network")
+	cmd.Flags().BoolVar(&tools, "mcp", false, "with --record, also serve the MCP tools at /mcp to the owner's Tailscale account: all of them, which confirm, void and change what the pages cannot")
 	// Not the port of view, so that both can run.
 	cmd.Flags().Uint16Var(&port, "port", 8091, "port to listen on")
 	return cmd
@@ -84,7 +90,11 @@ func TailnetViewApp(cfg config.Config, owner config.Tailnet, port uint16, out io
 // confirms or discards the drafts that were noted. It is the only app whose pages write.
 func TailnetRecordApp(cfg config.Config, owner config.Tailnet, port uint16, out io.Writer, more ...fx.Option) *fx.App {
 	return localApp(cfg, tailnetHost(owner), port, false, TailnetRecordModule(owner), func(addr string) string {
-		return fmt.Sprintf("\n  listening on %s, for `tailscale serve` to forward to\n  the owner can note transactions: these pages write\n\n  Ctrl-C to stop\n\n", addr)
+		also := ""
+		if owner.MCP {
+			also = "\n  the MCP tools are at /mcp, for the same account"
+		}
+		return fmt.Sprintf("\n  listening on %s, for `tailscale serve` to forward to\n  the owner can note transactions: these pages write%s\n\n  Ctrl-C to stop\n\n", addr, also)
 	}, out, more...)
 }
 
@@ -92,11 +102,19 @@ func TailnetRecordApp(cfg config.Config, owner config.Tailnet, port uint16, out 
 // with their one form, and the use cases behind it. It needs what TailnetViewModule
 // needs, and a rate.Source (RateModule). The key of the forms is made as the app starts,
 // so the forms of the pages that were open before have to be loaded again.
+//
+// With owner.MCP the tools are served too, at /mcp, behind the same guard: to whoever the
+// pages are shown to, and to nothing that a browser sends (notFromABrowser).
 func TailnetRecordModule(owner config.Tailnet) fx.Option {
-	return fx.Options(
+	type params struct {
+		fx.In
+		Pages *webserver.Registry
+		Tools *mcpserver.Registry `optional:"true"`
+	}
+	module := fx.Options(
 		InboxModule(),
 		BookkeepingModule(),
-		fx.Provide(func(pages *webserver.Registry) (http.Handler, error) {
+		fx.Provide(func(p params) (http.Handler, error) {
 			if owner.Host == "" || owner.Login == "" {
 				return nil, errors.New("the pages for the tailnet need the name of this machine and the account of the owner: they are never served without them")
 			}
@@ -104,9 +122,40 @@ func TailnetRecordModule(owner config.Tailnet) fx.Option {
 			if _, err := rand.Read(key); err != nil {
 				return nil, fmt.Errorf("make the key of the forms: %w", err)
 			}
-			return pagesOnly(pages, owner.Login, onlyTheOwner(owner), key)
+			var tools http.Handler
+			if owner.MCP {
+				if p.Tools == nil {
+					return nil, errors.New("the tools were asked for, and the app has none")
+				}
+				// The guard has checked the name that the request was sent to.
+				tools = notFromABrowser(p.Tools.HTTPHandlerBehindProxy(func(*http.Request) (mcpserver.Caller, bool) {
+					return mcpserver.Caller{Source: "mcp-tailnet", Actor: owner.Login}, true
+				}))
+			}
+			return pagesAnd(p.Pages, owner.Login, onlyTheOwner(owner), key, tools)
 		}),
 	)
+	if owner.MCP {
+		module = fx.Options(module, MCPModule())
+	}
+	return module
+}
+
+// notFromABrowser refuses what a browser sends. `tailscale serve` says who a request is
+// from by the device it comes from, not by anything the sender holds, so a page of any
+// web site, open in a browser of the owner, would be the owner to the tools. A browser
+// says where such a request comes from (Origin, on every request that writes across
+// sites) or what kind it is (Sec-Fetch-Site); a client of the tools says neither.
+func notFromABrowser(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		for _, name := range []string{"Origin", "Sec-Fetch-Site", "Sec-Fetch-Mode", "Sec-Fetch-Dest"} {
+			if _, ok := r.Header[name]; ok {
+				http.Error(w, "forbidden: the tools are not for a browser", http.StatusForbidden)
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // TailnetViewModule provides what view tailnet serves: the pages, and nothing that

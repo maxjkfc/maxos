@@ -77,6 +77,17 @@ internal/webtest                  測試用的 Access 替身（自簽金鑰）
 - **可及性與版面**：真的 `<table>`、`<th scope>`、`<caption>`，數字靠右並用等寬數字，負數以負號（U+2212）標示，顏色只是第二個線索；超支同時有文字與顏色；亮色與暗色跟著系統（`prefers-color-scheme`），桌面寬度圖與表並排。手機寬度（40rem 以下）每一列排成一張小卡片，每格前面寫欄名（`data-label`；欄標題留給讀屏軟體，標記上的 `role` 讓它仍是一張表）；欄位多的表在手機與桌面之間保持寬度，在框內橫向捲動。交易頁的列表是例外，它有自己的排法，也是之後各頁要統一成的樣子（第 8 節）。
 - **金額**依標的的小數位數、千分位；**日期**是帳本裡的日曆日（不轉時區），**時刻**（建立、確認、作廢、發生時間）以 `MAXOS_TIMEZONE` 顯示。
 
+**Tailscale 上的 MCP**（`view tailnet --record --mcp`，`/mcp`；使用者決定，2026-12-25：要常駐的 HTTP MCP，開給自己 Tailscale 帳號的所有裝置，而不是只開在本機用密鑰）。
+
+- **為什麼**：`mcp-stdio` 是每個用戶端各自啟動的子程序，每次更新都要逐一重連。HTTP MCP 本來就是無狀態的（`mcpserver.Registry.HTTPHandler`，每個請求一個 server），所以放在常駐的 `record` 服務裡，更新後重啟對用戶端沒有影響；MacBook 等其他裝置也不必經 SSH。
+- **守門和頁面同一個**（`pagesAnd` 把 `/mcp` 掛在同一個 mux、同一個 `onlyTheOwner` 後面）：來源位址、主機名稱、`Tailscale-User-Login` 是擁有者、不是 funnel。回應經 `webserver.NoStore`。
+- **不收瀏覽器送的**（`notFromABrowser`）：`tailscale serve` 是照「哪台裝置」認人，不是照請求帶了什麼，所以擁有者任何一台裝置的瀏覽器裡、任何網站的頁面送到這個網址的請求都會被當成擁有者。瀏覽器跨站寫入一定帶 `Origin`，現代瀏覽器另外帶 `Sec-Fetch-*`；只要有其中任何一個就是 403。MCP 用戶端都不帶。頁面的表單另有自己的檢查（第 5 節）。
+- **SDK 的 localhost 保護要關掉**（`HTTPHandlerBehindProxy`）：go-sdk 會拒絕「從 loopback 進來、Host 卻不是 localhost」的請求，而 `tailscale serve` 轉進來的每個請求都是這樣。主機名稱已經由守門檢查（要等於 `MAXOS_TAILSCALE_HOST`），比 SDK 的檢查嚴。`serve`（Cloudflare）不受影響，仍用原本的 handler。
+- **權限比頁面大**：全部工具都在（確認、作廢、改帳戶、設預算、對帳），不只是記草稿。使用者知道並接受：同一個 Tailscale 帳號的每台裝置、以及這台機器上連得到這個埠的程式，都有全部工具。
+- **身分**：`Source` 是 `mcp-tailnet`，`Actor` 是設定的登入帳號。
+- `--mcp` 要和 `--record` 一起（工具會寫入）；不加時 `/mcp` 是 404，和原本一樣。`mcp-stdio` 保留：Claude 桌面 app 的本機設定只能啟動子程序，連不了這個網址。
+- 測試：`cmd/view_tailnet_mcp_integration_test.go`（擁有者能呼叫並記成 `mcp-tailnet`；別的帳號、別的主機名稱、funnel、帶 `Origin` 或 `Sec-Fetch-*` 的都是 403；不加 `--mcp` 是 404；經真的連線、以 tailnet 的主機名稱連 `127.0.0.1` 能用，這一項釘住 `HTTPHandlerBehindProxy`）。
+
 **在容器裡跑**（`view tailnet --container`，`compose.yaml` 的 `record` 服務，`make record-up`；使用者決定，2026-12-25：要它一直開著，用 Docker 而不是 launchd）。
 
 - 容器裡收到的請求不是從 loopback 來的，而是從容器網路的閘道（主機經發布的埠轉進來），所以 `--container` 時改聽 `0.0.0.0`，守門的「只收 loopback」換成「loopback 或私有位址」（`fromOwnNetwork`）；主機名稱與登入帳號的檢查不變。

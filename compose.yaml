@@ -39,8 +39,8 @@ services:
         condition: service_healthy
 
   # The pages for the owner's Tailscale account, with the page that notes transactions
-  # (README, "Noting transactions from the phone"). `tailscale serve` on this machine
-  # forwards to the port.
+  # (README, "Noting transactions from the phone") and the MCP tools at /mcp (README, "The
+  # tools through Tailscale"). `tailscale serve` on this machine forwards to the port.
   #
   # The port is published to 127.0.0.1 only, and it must stay so: in a container the
   # pages take the word of whatever reaches them from their network for who the user is.
@@ -56,7 +56,7 @@ services:
       MAXOS_TIMEZONE: ${MAXOS_TIMEZONE:-}
       MAXOS_TAILSCALE_HOST: ${MAXOS_TAILSCALE_HOST:-}
       MAXOS_TAILSCALE_LOGIN: ${MAXOS_TAILSCALE_LOGIN:-}
-    command: ["view", "tailnet", "--record", "--container"]
+    command: ["view", "tailnet", "--record", "--mcp", "--container"]
     ports:
       - "127.0.0.1:8091:8091"
     # Whether it listens: a page would answer 403 to what does not say who it is.
