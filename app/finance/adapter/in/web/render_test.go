@@ -1247,6 +1247,7 @@ func TestTheInvestments(t *testing.T) {
 	wantNotIn(t, page, "報酬率 <span", "，自 ")
 	// A gain is marked as one, and a loss is not: it has its own mark.
 	wantIn(t, table, `data-label="已實現損益" class="num pos">`, `data-label="未實現損益" class="num">`)
+	wantIn(t, between(page, `id="hero-title"`, "</section>"), `已實現損益 <span class="pos"><span class="amt">&#43;7.00`)
 
 	// The return: of a year or of less, with its sign, and a dash for what has none.
 	since := date(2025, time.March, 4)

@@ -11,7 +11,8 @@
  * The look is that of a trading desk: near-black panels with hairline edges, one
  * accent, figures in a fixed-width face, and small quiet labels over them. There
  * is no script: what moves is a transition of the style sheet, and stands still
- * for whoever asked for less motion.
+ * for whoever asked for less motion (--t, the time a change of colour takes, is
+ * nothing then, and what grows or fades is in a query of its own).
  */
 
 :root {
@@ -31,7 +32,8 @@
   --draft-bg: #fff5d6;
   --draft-edge: #b08009;
   --void-text: #5a6472;
-  --bar: #b08009;
+  /* A bar lies on its track, and is told from it: darker than the accent here. */
+  --bar: #a67806;
   --bar-hl: #1d5fc2;
   --track: #e4e7eb;
   --over: #b3261e;
@@ -46,6 +48,13 @@
   --mono: ui-monospace, "SF Mono", "JetBrains Mono", "Cascadia Mono", Menlo, Consolas, monospace;
   --radius: 6px;
   --ease: cubic-bezier(0.2, 0, 0, 1);
+  --t: 0s;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root {
+    --t: 0.15s;
+  }
 }
 
 @media (prefers-color-scheme: dark) {
@@ -106,22 +115,28 @@ a {
   color: var(--link);
   text-underline-offset: 0.18em;
   text-decoration-thickness: 1px;
-  transition: color 0.15s var(--ease);
+  transition: color var(--t) var(--ease);
 }
 
-/* A page takes the place of another with a short fade, and the header stands still while
-   it does. A browser that does not know this goes from one to the other at once. */
+/* A page takes the place of another with a short fade. A browser that does not know this
+   goes from one to the other at once. */
 @media (prefers-reduced-motion: no-preference) {
   @view-transition {
     navigation: auto;
   }
 
-  ::view-transition-old(root),
-  ::view-transition-new(root) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
     animation-duration: 0.16s;
     animation-timing-function: var(--ease);
   }
+}
 
+/* Where the header stays at the top (see below) it stands still while the page under it
+   fades. Where it is scrolled away with the page it has no name of its own: one that had
+   would be brought back from above the screen. */
+@media (min-width: 64rem) and (prefers-reduced-motion: no-preference) {
   .site-header {
     view-transition-name: site-header;
   }
@@ -240,7 +255,7 @@ summary:focus-visible {
   color: var(--muted);
   font-size: 0.9375rem;
   border-bottom: 2px solid transparent;
-  transition: color 0.15s var(--ease), border-color 0.15s var(--ease), background-color 0.15s var(--ease);
+  transition: color var(--t) var(--ease), border-color var(--t) var(--ease), background-color var(--t) var(--ease);
 }
 
 .site-nav a:hover {
@@ -447,7 +462,7 @@ button {
   color: var(--text);
   text-decoration: none;
   cursor: pointer;
-  transition: background-color 0.15s var(--ease), border-color 0.15s var(--ease), filter 0.15s var(--ease), transform 0.08s var(--ease);
+  transition: background-color var(--t) var(--ease), border-color var(--t) var(--ease), filter var(--t) var(--ease), transform var(--t) var(--ease);
 }
 
 .button:hover,
@@ -457,9 +472,11 @@ button:hover {
 }
 
 /* Pressed, it gives a little: the page that comes next takes a moment. */
-.button:active,
-button:active {
-  transform: scale(0.98);
+@media (prefers-reduced-motion: no-preference) {
+  .button:active,
+  button:active {
+    transform: scale(0.98);
+  }
 }
 
 .button-primary {
@@ -522,7 +539,7 @@ button:active {
   color: var(--muted);
   text-align: center;
   text-decoration: none;
-  transition: color 0.15s var(--ease), background-color 0.15s var(--ease);
+  transition: color var(--t) var(--ease), background-color var(--t) var(--ease);
 }
 
 .spans a:hover {
@@ -539,6 +556,12 @@ button:active {
 
 .spans a:focus-visible {
   outline-offset: -3px;
+}
+
+/* The ring is drawn inside the link, and on the one that is chosen it is on the accent:
+   there it has the colour of the text on it, or it would not be seen. */
+.spans a[aria-current]:focus-visible {
+  outline-color: var(--on-accent);
 }
 
 .spans a[aria-current] {
@@ -562,7 +585,7 @@ button:active {
   color: var(--text);
   background: var(--surface);
   border: 1px solid var(--control-border);
-  border-radius: 6px;
+  border-radius: var(--radius);
 }
 
 /* The filters are a toolbar: a labelled field for each, and the buttons last. The
@@ -616,7 +639,7 @@ button:active {
   border-radius: var(--radius);
   text-overflow: ellipsis;
   cursor: pointer;
-  transition: border-color 0.15s var(--ease);
+  transition: border-color var(--t) var(--ease);
 }
 
 .filters select:hover {
@@ -646,7 +669,6 @@ button:active {
 
 .pager .button {
   padding: 0.4rem 1rem;
-  border-radius: 999px;
 }
 
 @media (min-width: 48rem) {
@@ -706,14 +728,12 @@ thead th {
   white-space: nowrap;
 }
 
-/* The row under the pointer is lit, so that a figure is read along its row. */
-tbody tr {
-  transition: background-color 0.12s var(--ease);
-}
-
+/* The row under the pointer is lit, so that a figure is read along its row. It is its
+   cells that are lit, over whatever ground they have: a row of a group or a draft has a
+   ground of its own. The list of transactions lights its rows itself. */
 @media (hover: hover) {
-  tbody tr:hover {
-    background: var(--hover);
+  table:not(.tx) > tbody > tr:hover > * {
+    background-image: linear-gradient(var(--hover), var(--hover));
   }
 }
 
@@ -733,7 +753,8 @@ tfoot td {
   border-bottom: 0;
 }
 
-/* Figures are in the fixed-width face, a little smaller: its digits are wider. */
+/* The figures of a table are in the fixed-width face, a little smaller: its digits are
+   wider, and a table has many beside each other. */
 .num {
   text-align: right;
   white-space: nowrap;
@@ -742,7 +763,6 @@ tfoot td {
   font-variant-numeric: tabular-nums;
 }
 
-.num .amt,
 .num .num {
   font-size: 1em;
 }
@@ -763,7 +783,6 @@ thead .num {
 .amt {
   white-space: nowrap;
   font-family: var(--mono);
-  font-size: 0.92em;
   font-variant-numeric: tabular-nums;
 }
 
@@ -1085,10 +1104,6 @@ table.wide {
 }
 
 @media (max-width: 40rem) {
-  .site-nav a {
-    padding: 0.55rem 0.5rem;
-  }
-
   .month-nav {
     gap: 0.5rem;
   }
@@ -1607,8 +1622,8 @@ table.wide {
 
 /* The overview is a home screen of cards: a headline of what the accounts hold, a card for
    each thing worth a look, two charts, then the accounts by kind. A card is the surface one
-   level above the page, with a hairline and round corners and nothing else: no shadow, no
-   gradient. What a card is about is a small muted title, the figure under it is large and
+   level above the page, with a hairline, corners a little round, and a faint light at its
+   top; no shadow. What a card is about is a small muted title, the figure under it is large and
    in tabular figures, and what is only a note is small and muted. */
 
 .card {
@@ -1661,7 +1676,6 @@ table.wide {
    the middle: it is the code of the instrument that may go to the next line. The card has
    an edge of the accent and a faint light of it behind the figure. */
 .hero {
-  position: relative;
   margin: 0.5rem 0 1rem;
   padding: 1.25rem 1.4rem 1.1rem;
   background:
@@ -1682,7 +1696,6 @@ table.wide {
 }
 
 .hero-figure .amt {
-  font-size: 1em;
   white-space: normal;
 }
 
@@ -1694,7 +1707,7 @@ table.wide {
 }
 
 /* A figure of more characters is written smaller, by how many it has (the page says which): at
-   the 28px that the figure of most has on a 320px screen, one of twenty characters is wider than
+   the 25.6px that the figure of most has on a 320px screen, one of twenty characters is wider than
    the card. The largest is set so that even twenty-four, the figure of a number of fourteen
    digits with its sign, is inside it. */
 .hero-m .hero-figure {
@@ -1714,11 +1727,16 @@ table.wide {
   font-size: 0.85em;
 }
 
-/* On a phone a part of such a line may be longer than the card is wide: it goes on to the
-   next line between its words. A figure is still never broken. */
+/* On a phone a part of such a line may be longer than the card is wide. Each part is a box
+   of its own: one that fits is kept whole, on a line of its own if it must be, and only one
+   that is wider than the card goes on to a next line between its words. A figure is still
+   never broken. */
 @media (max-width: 30rem) {
   .hero-sub .nowrap {
+    display: inline-block;
+    max-width: 100%;
     white-space: normal;
+    vertical-align: top;
   }
 }
 
@@ -1788,10 +1806,6 @@ table.wide {
   line-height: 1.2;
   letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
-}
-
-.stat-figure .amt {
-  font-size: 1em;
 }
 
 .stat-figure .unit {
@@ -2189,7 +2203,7 @@ table.wide {
   background-color: var(--surface);
   border: 1px solid var(--control-border);
   border-radius: var(--radius);
-  transition: border-color 0.15s var(--ease), box-shadow 0.15s var(--ease);
+  transition: border-color var(--t) var(--ease), box-shadow var(--t) var(--ease);
 }
 
 /* The field that is being filled in has the edge of the accent and a faint light of it. */
