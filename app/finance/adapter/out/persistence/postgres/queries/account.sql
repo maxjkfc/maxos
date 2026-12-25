@@ -18,6 +18,11 @@ ORDER BY name, id;
 -- An account that is already archived keeps the time it was first archived.
 UPDATE fin_account SET archived_at = COALESCE(archived_at, now()) WHERE id = $1 RETURNING *;
 
+-- name: RenameAccount :one
+-- Returns no row when there is no such account, and fails with a unique violation
+-- when another account has the name.
+UPDATE fin_account SET name = $2 WHERE id = $1 RETURNING *;
+
 -- name: SetAccountStatementDays :one
 -- Replaces the closing day and the payment due day, NULL clearing one. Returns no
 -- row when there is no such account, and fails with a check violation when the

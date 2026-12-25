@@ -144,6 +144,33 @@ func (q *Queries) LockAccount(ctx context.Context, id uuid.UUID) (uuid.UUID, err
 	return id_2, err
 }
 
+const renameAccount = `-- name: RenameAccount :one
+UPDATE fin_account SET name = $2 WHERE id = $1 RETURNING id, name, institution_id, kind, created_at, archived_at, closing_day, payment_due_day
+`
+
+type RenameAccountParams struct {
+	ID   uuid.UUID
+	Name string
+}
+
+// Returns no row when there is no such account, and fails with a unique violation
+// when another account has the name.
+func (q *Queries) RenameAccount(ctx context.Context, arg RenameAccountParams) (FinAccount, error) {
+	row := q.db.QueryRow(ctx, renameAccount, arg.ID, arg.Name)
+	var i FinAccount
+	err := row.Scan(
+		&i.ID,
+		&i.Name,
+		&i.InstitutionID,
+		&i.Kind,
+		&i.CreatedAt,
+		&i.ArchivedAt,
+		&i.ClosingDay,
+		&i.PaymentDueDay,
+	)
+	return i, err
+}
+
 const setAccountStatementDays = `-- name: SetAccountStatementDays :one
 UPDATE fin_account SET closing_day = $2, payment_due_day = $3 WHERE id = $1 RETURNING id, name, institution_id, kind, created_at, archived_at, closing_day, payment_due_day
 `

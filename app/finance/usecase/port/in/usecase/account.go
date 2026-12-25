@@ -79,6 +79,20 @@ type SetAccountStatementDaysInput struct {
 	PaymentDueDay *int
 }
 
+// RenameAccount gives an account another name. The transactions it has keep it: they
+// hold the account, not its name. A name that another account has, archived or not, is
+// model.ErrAlreadyExists, and one that is empty is model.ErrNameEmpty. An archived
+// account can be renamed too.
+type RenameAccount interface {
+	RenameAccount(ctx context.Context, in RenameAccountInput) (Account, error)
+}
+
+// RenameAccountInput names the account and its new name.
+type RenameAccountInput struct {
+	ID   uuid.UUID
+	Name string
+}
+
 // ArchiveAccount retires an account: it stays for the transactions that already
 // use it, but new ones may no longer use it. Archiving an archived account
 // changes nothing and returns it as it is.

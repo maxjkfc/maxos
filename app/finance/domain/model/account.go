@@ -99,6 +99,17 @@ func NewAccount(p NewAccountParams) (Account, error) {
 	return account, nil
 }
 
+// Renamed returns the account with the name in place of the one it has. The
+// whitespace around the name is trimmed, and a name that is empty then is ErrNameEmpty.
+func (a Account) Renamed(name string) (Account, error) {
+	name, err := normalizeName(name)
+	if err != nil {
+		return Account{}, err
+	}
+	a.Name = name
+	return a, nil
+}
+
 // IsArchived reports whether the account is archived.
 func (a Account) IsArchived() bool {
 	return a.ArchivedAt != nil

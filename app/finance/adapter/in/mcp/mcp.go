@@ -46,6 +46,7 @@ type Ports struct {
 	Shares     usecase.NoteShareChange
 	Instrument usecase.AddInstrument
 	Account    usecase.AddAccount
+	Change     usecase.ChangeAccount
 	NetWorth   usecase.GetNetWorth
 	// Institutions names the institutions that the net worth is divided by.
 	Institutions usecase.ListInstitutions
@@ -96,6 +97,7 @@ func NewRegistrar(p Ports) mcpserver.Registrar {
 		addRecordShareChangeTool(s, caller, p.Shares)
 		addInstrumentTool(s, p.Instrument)
 		addAccountTool(s, p.Account)
+		changeAccountTool(s, p.Change)
 		addNetWorthTool(s, p.NetWorth, p.Institutions)
 		addCashFlowTool(s, p.CashFlow)
 		addSetMixTool(s, p.Mix)
@@ -242,6 +244,7 @@ var refusals = []error{
 	model.ErrGoalNotPositive, usecase.ErrGoalDayPast,
 	model.ErrMixClassUnknown, model.ErrMixShareOutOfRange, model.ErrMixNotWhole, model.ErrMixBandOutOfRange, model.ErrCashFlowMonths,
 	model.ErrInvalidAccountKind, model.ErrNotACard, model.ErrDayOutOfRange, model.ErrDueDayWithoutClosingDay, usecase.ErrInstitutionUnnamed,
+	usecase.ErrOneChange, model.ErrAlreadyExists,
 }
 
 const (

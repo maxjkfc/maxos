@@ -133,6 +133,50 @@ func addAccountTool(s *sdk.Server, uc usecase.AddAccount) {
 	})
 }
 
+type changeAccountInput struct {
+	Account       string `json:"account" jsonschema:"The account, by its name in bookkeeping_context."`
+	NewName       string `json:"new_name,omitempty" jsonschema:"The change, when it is the name: what the account is called from now on."`
+	ClosingDay    *int   `json:"closing_day,omitempty" jsonschema:"The change, when it is the days of a card: the day of the month that its statement closes, 1 to 31. The two days are replaced together: give payment_due_day with it unless the card is to have none."`
+	PaymentDueDay *int   `json:"payment_due_day,omitempty" jsonschema:"The day of the month that a statement is to be paid by. It needs closing_day."`
+	ClearDays     bool   `json:"clear_days,omitempty" jsonschema:"The change, when the card is to have neither day any more."`
+	Archive       bool   `json:"archive,omitempty" jsonschema:"The change, when the account is no longer used: true takes it out of bookkeeping_context. Its transactions stay."`
+}
+
+type changeAccountOutput struct {
+	Name          string `json:"name"`
+	Kind          string `json:"kind"`
+	ClosingDay    *int   `json:"closing_day,omitempty"`
+	PaymentDueDay *int   `json:"payment_due_day,omitempty"`
+	Archived      bool   `json:"archived,omitempty"`
+}
+
+func changeAccountTool(s *sdk.Server, uc usecase.ChangeAccount) {
+	sdk.AddTool(s, &sdk.Tool{
+		Name: "change_account",
+		Description: "Change one thing of an account of the owner: its name, the closing day and payment due day of a card, or archive one that is no longer used. " +
+			"One change a call, and only after the owner said so: it takes effect at once. " +
+			"A new name changes what every transaction of the account is listed under; when the owner still imports from MOZE, tell them that the account's name in the mapping file of the import has to be changed too, or the next import adds an account of the old name. " +
+			"The days of a card are not kept by date: changing them cuts the statements of the past again. " +
+			"An account is archived only when it holds nothing; archiving cannot be undone with these tools.",
+		Annotations: &sdk.ToolAnnotations{Title: "Change account", IdempotentHint: true, DestructiveHint: new(true), OpenWorldHint: new(false)},
+	}, func(ctx context.Context, _ *sdk.CallToolRequest, in changeAccountInput) (*sdk.CallToolResult, changeAccountOutput, error) {
+		days := in.ClosingDay != nil || in.PaymentDueDay != nil
+		if days && in.ClearDays {
+			return nil, changeAccountOutput{}, explainSet(fmt.Errorf("%w: clear_days goes with neither day", usecase.ErrOneChange))
+		}
+		out, err := uc.ChangeAccount(ctx, usecase.ChangeAccountInput{
+			Account: in.Account, NewName: in.NewName, SetDays: days || in.ClearDays, ClosingDay: in.ClosingDay, PaymentDueDay: in.PaymentDueDay, Archive: in.Archive,
+		})
+		if errors.Is(err, usecase.ErrAccountHolds) {
+			return nil, changeAccountOutput{}, fmt.Errorf("%w. %s. Tell the owner what it holds: it is moved out with record_transfer, or put right with reconcile_account, before the account is archived", err, noChange)
+		}
+		if err != nil {
+			return nil, changeAccountOutput{}, explainSet(err)
+		}
+		return nil, changeAccountOutput(out), nil
+	})
+}
+
 type noInput struct{}
 
 type worthOutput struct {

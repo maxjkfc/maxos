@@ -13,7 +13,87 @@ import (
 	"github.com/maxjkfc/maxos/app/finance/usecase/port/in/usecase"
 )
 
-var _ usecase.AddAccount = (*Service)(nil)
+var (
+	_ usecase.AddAccount    = (*Service)(nil)
+	_ usecase.ChangeAccount = (*Service)(nil)
+)
+
+// ChangeAccount makes the one change of the account that is named.
+func (s *Service) ChangeAccount(ctx context.Context, in usecase.ChangeAccountInput) (usecase.ChangeAccountOutput, error) {
+	changes := 0
+	for _, said := range []bool{strings.TrimSpace(in.NewName) != "", in.SetDays, in.Archive} {
+		if said {
+			changes++
+		}
+	}
+	if changes != 1 {
+		return usecase.ChangeAccountOutput{}, usecase.ErrOneChange
+	}
+	if strings.ContainsRune(in.NewName, 0) {
+		return usecase.ChangeAccountOutput{}, model.ErrTextHasNUL
+	}
+	dir, err := s.directory(ctx)
+	if err != nil {
+		return usecase.ChangeAccountOutput{}, err
+	}
+	id, err := find("account", in.Account, dir.accounts)
+	if err != nil {
+		return usecase.ChangeAccountOutput{}, err
+	}
+	var changed usecase.Account
+	switch {
+	case in.SetDays:
+		changed, err = s.d.SetAccountStatementDays.SetAccountStatementDays(ctx, usecase.SetAccountStatementDaysInput{ID: id, ClosingDay: in.ClosingDay, PaymentDueDay: in.PaymentDueDay})
+	case in.Archive:
+		if err := s.holdsNothing(ctx, id, dir); err != nil {
+			return usecase.ChangeAccountOutput{}, err
+		}
+		changed, err = s.d.ArchiveAccount.ArchiveAccount(ctx, id)
+	default:
+		// The table takes two names that differ in letter case or spaces, and the tools
+		// could then tell neither from the other.
+		for _, other := range dir.accounts {
+			if other.id != id && fold(other.name) == fold(in.NewName) {
+				return usecase.ChangeAccountOutput{}, fmt.Errorf("an account called %q: %w", other.name, model.ErrAlreadyExists)
+			}
+		}
+		changed, err = s.d.RenameAccount.RenameAccount(ctx, usecase.RenameAccountInput{ID: id, Name: in.NewName})
+	}
+	if err != nil {
+		return usecase.ChangeAccountOutput{}, err
+	}
+	return usecase.ChangeAccountOutput{
+		Name: changed.Name, Kind: changed.Kind, ClosingDay: changed.ClosingDay, PaymentDueDay: changed.PaymentDueDay, Archived: changed.ArchivedAt != nil,
+	}, nil
+}
+
+// holdsNothing is ErrAccountHolds, with what it holds, unless the account holds nothing
+// today and has no instalment still to be charged.
+func (s *Service) holdsNothing(ctx context.Context, id uuid.UUID, dir *directory) error {
+	balances, err := s.d.GetBalances.GetBalances(ctx, usecase.GetBalancesInput{AccountID: &id})
+	if err != nil {
+		return fmt.Errorf("balances of the account: %w", err)
+	}
+	var held []string
+	for _, b := range balances.Balances {
+		code := b.InstrumentID.String()
+		for _, i := range dir.instrumentList {
+			if i.ID == b.InstrumentID {
+				code = i.Code
+			}
+		}
+		if !b.Quantity.IsZero() {
+			held = append(held, b.Quantity.String()+" "+code)
+		}
+		if !b.UnbilledInstalment.IsZero() {
+			held = append(held, b.UnbilledInstalment.Neg().String()+" "+code+" of instalments still to be charged")
+		}
+	}
+	if len(held) > 0 {
+		return fmt.Errorf("%w: %s", usecase.ErrAccountHolds, strings.Join(held, ", "))
+	}
+	return nil
+}
 
 // AddAccount adds it unless there is one of the name.
 func (s *Service) AddAccount(ctx context.Context, in usecase.AddAccountInput) (usecase.AddAccountOutput, error) {
