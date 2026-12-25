@@ -8,6 +8,16 @@ import (
 	"github.com/maxjkfc/maxos/app/finance/usecase/port/in/usecase"
 )
 
+// totalsOf are the figures above the notices as they are read, each card on one line.
+func totalsOf(t *testing.T, page string) []string {
+	t.Helper()
+	var said []string
+	for _, m := range regexp.MustCompile(`(?s)<div class="card"><div class="card-head"><h2 class="card-title">(.*?)</h2>.*?<p class="stat-figure">(.*?)</p>`).FindAllStringSubmatch(page, 3) {
+		said = append(said, textOf(m[1])+" "+textOf(m[2]))
+	}
+	return said
+}
+
 // noticesOf are the notices of the overview as they are read, each on one line.
 func noticesOf(t *testing.T, page string) []string {
 	t.Helper()
@@ -22,6 +32,8 @@ func noticesOf(t *testing.T, page string) []string {
 func TestTheOverviewOfNothingSaysThatNothingNeedsALook(t *testing.T) {
 	page := newFake().site(t).page("/app/")
 	wantIn(t, page, "到今天（2026-11-21）為止", "最近沒有要特別注意的事。", `<a href="/app/accounts">所有帳戶的餘額</a>`)
+	// The three figures are there all the same.
+	wantIn(t, page, `<h2 class="card-title">淨資產</h2>`, `<h2 class="card-title">本月收入 2026-11</h2>`, `<h2 class="card-title">本月支出 2026-11</h2>`)
 	if said := noticesOf(t, page); len(said) != 0 {
 		t.Errorf("notices of nothing: %q", said)
 	}
@@ -71,6 +83,10 @@ func TestTheOverviewIsTheNoticesOfToday(t *testing.T) {
 		{InstrumentID: seqID(53), Code: "ETH"},
 	}}
 	page := f.site(t).page("/app/")
+	// Above them, the net worth of today and what was earned and spent this month.
+	if got, want := strings.Join(totalsOf(t, page), " | "), "淨資產 50,000.00 TWD | 本月收入 2026-11 0.00 TWD | 本月支出 2026-11 1,500.00 TWD"; got != want {
+		t.Errorf("totals:\n got %s\nwant %s", got, want)
+	}
 	want := []string{
 		"信用卡 查看帳單 有信用卡快到繳款日了。 金額是結帳時欠的，已經繳了的也還列著。 信用卡 −8,000.00 TWD 1 天後（2026-11-22）",
 		"草稿 查看草稿 有 1,200 筆草稿等著確認，確認之後才算進餘額與支出。",

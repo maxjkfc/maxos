@@ -35,11 +35,16 @@ const (
 	noticeMonths = 2
 )
 
-// noticesView is the overview.
+// noticesView is the overview: the three figures that are asked for first, and the notices.
 type noticesView struct {
-	Today    string
-	Notices  []notice
-	Accounts string
+	Today string
+	// Worth is the net worth of today, and Income and Expense what was earned and spent
+	// in Month so far, confirmed, as the dashboard has them.
+	Worth, Income, Expense amountView
+	Month                  string
+	WorthHref, MonthHref   string
+	Notices                []notice
+	Accounts               string
 }
 
 // notice is one thing worth a look: what it is of, what it says in a sentence, the figure
@@ -103,7 +108,11 @@ func (h *handlers) overview(r *http.Request) (webserver.Page, error) {
 		return webserver.Page{}, err
 	}
 
-	v := noticesView{Today: webserver.FormatDate(today), Accounts: accountsHref}
+	v := noticesView{
+		Today: webserver.FormatDate(today), Accounts: accountsHref,
+		Worth: names.base(worth.Total), Income: names.base(report.Income), Expense: names.base(report.Expense),
+		Month: today.Format("2006-01"), WorthHref: netWorthHref, MonthHref: dashboardHref,
+	}
 	for _, n := range []*notice{
 		dueNotice(names, today, cards),
 		draftsNotice(drafts),

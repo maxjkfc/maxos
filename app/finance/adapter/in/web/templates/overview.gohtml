@@ -1,4 +1,10 @@
 {{define "content"}}{{with .Data}}
+<section class="cards" aria-label="現在的合計">
+<div class="card"><div class="card-head"><h2 class="card-title">淨資產</h2><a class="card-link" href="{{.WorthHref}}">查看淨資產</a></div><p class="stat-figure">{{template "amount" .Worth}}</p><p class="stat-sub muted small">以最近的價格換算。</p></div>
+<div class="card"><div class="card-head"><h2 class="card-title">本月收入 {{.Month}}</h2><a class="card-link" href="{{.MonthHref}}">查看儀表板</a></div><p class="stat-figure">{{template "amount" .Income}}</p><p class="stat-sub muted small">已確認的，算到今天。</p></div>
+<div class="card"><div class="card-head"><h2 class="card-title">本月支出 {{.Month}}</h2><a class="card-link" href="{{.MonthHref}}">查看儀表板</a></div><p class="stat-figure">{{template "amount" .Expense}}</p><p class="stat-sub muted small">已確認的，算到今天。</p></div>
+</section>
+
 <p class="muted">到今天（{{.Today}}）為止，值得看一眼的事。</p>
 
 {{if .Notices}}<ul class="notices">
