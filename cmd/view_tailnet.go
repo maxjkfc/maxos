@@ -63,7 +63,12 @@ func newViewTailnetCmd() *cobra.Command {
 			}
 			owner.Container, owner.MCP = container, tools
 			if record {
-				return runUntilStopped(TailnetRecordApp(cfg, owner, port, cmd.OutOrStdout()))
+				// The pages that ask a model about the spending are there when it has a key.
+				var more []fx.Option
+				if model, ok := config.LoadAdvisor(); ok {
+					more = append(more, AnalysisModule(model))
+				}
+				return runUntilStopped(TailnetRecordApp(cfg, owner, port, cmd.OutOrStdout(), more...))
 			}
 			return runUntilStopped(TailnetViewApp(cfg, owner, port, cmd.OutOrStdout()))
 		},

@@ -1,0 +1,24 @@
+{{define "content"}}{{with .Data}}
+{{with .Refused}}<p class="notice notice-refused" role="alert">{{.}}</p>
+{{end}}<form class="entry" method="post" action="/app/analyses" aria-labelledby="ask-title">
+<h2 id="ask-title">請 AI 看一個月的支出</h2>
+<input type="hidden" name="token" value="{{$.Token}}">
+<label>月份<select name="month" required>
+{{range .Months}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>
+{{end}}</select></label>
+<label>想另外問的（可以不填，最多 500 字）<textarea name="question" rows="3" maxlength="500" autocomplete="off">{{.Question}}</textarea></label>
+<button class="button-primary" type="submit">請 AI 分析</button>
+</form>
+<p class="muted small ask-note">按下去會把這個月已確認的數字送到 Anthropic 的 Claude API：收入、回饋與支出的合計，各類別的支出和上個月、去年同月的比較，最近十二個月每個月的支出，以及金額最大的 40 筆支出的日期、類別、金額與說明。帳戶的名稱與餘額不會送。今天還可以問 {{.Left}} 次。</p>
+
+<h2>問過的</h2>
+{{if .Analyses}}<ul class="noted">
+{{range .Analyses}}<li class="card">
+<div class="noted-head"><a href="{{.Href}}">{{.Month}} 的支出</a><span class="muted small">{{.Asked}}</span></div>
+{{with .Question}}<div class="muted small">另外問：{{.}}</div>
+{{end}}<div class="small{{if .Failed}} neg{{else}} muted{{end}}">{{.State}}</div>
+</li>
+{{end}}</ul>
+{{else}}<p class="empty">還沒有問過。</p>
+{{end}}
+{{end}}{{end}}

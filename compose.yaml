@@ -56,6 +56,10 @@ services:
       MAXOS_TIMEZONE: ${MAXOS_TIMEZONE:-}
       MAXOS_TAILSCALE_HOST: ${MAXOS_TAILSCALE_HOST:-}
       MAXOS_TAILSCALE_LOGIN: ${MAXOS_TAILSCALE_LOGIN:-}
+      # With a key the pages can ask a model about a month's spending (README, "Asking a
+      # model about the spending"); without one that page is not there.
+      MAXOS_ANTHROPIC_API_KEY: ${MAXOS_ANTHROPIC_API_KEY:-}
+      MAXOS_ANTHROPIC_MODEL: ${MAXOS_ANTHROPIC_MODEL:-}
     command: ["view", "tailnet", "--record", "--mcp", "--container"]
     ports:
       - "127.0.0.1:8091:8091"

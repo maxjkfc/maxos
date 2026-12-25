@@ -17,9 +17,11 @@ import (
 	catalogreferences "github.com/maxjkfc/maxos/app/catalog/usecase/references"
 	catalogtag "github.com/maxjkfc/maxos/app/catalog/usecase/tag"
 	financemcp "github.com/maxjkfc/maxos/app/finance/adapter/in/mcp"
+	financeclaude "github.com/maxjkfc/maxos/app/finance/adapter/out/claude"
 	financepg "github.com/maxjkfc/maxos/app/finance/adapter/out/persistence/postgres"
 	financerateout "github.com/maxjkfc/maxos/app/finance/adapter/out/rate"
 	financeaccount "github.com/maxjkfc/maxos/app/finance/usecase/account"
+	financeanalysis "github.com/maxjkfc/maxos/app/finance/usecase/analysis"
 	financebookkeeping "github.com/maxjkfc/maxos/app/finance/usecase/bookkeeping"
 	financebudget "github.com/maxjkfc/maxos/app/finance/usecase/budget"
 	financecategory "github.com/maxjkfc/maxos/app/finance/usecase/category"
@@ -29,6 +31,7 @@ import (
 	financenetworth "github.com/maxjkfc/maxos/app/finance/usecase/networth"
 	financeperiod "github.com/maxjkfc/maxos/app/finance/usecase/period"
 	financeusecase "github.com/maxjkfc/maxos/app/finance/usecase/port/in/usecase"
+	financeadvisor "github.com/maxjkfc/maxos/app/finance/usecase/port/out/advisor"
 	financeclock "github.com/maxjkfc/maxos/app/finance/usecase/port/out/clock"
 	financerate "github.com/maxjkfc/maxos/app/finance/usecase/port/out/rate"
 	financerepo "github.com/maxjkfc/maxos/app/finance/usecase/port/out/repo"
@@ -179,6 +182,26 @@ func FinanceModule() fx.Option {
 		financerecurring.Module(),
 		financeperiod.Module(),
 		financeretirement.Module(),
+	)
+}
+
+// AnalysisModule wires the use cases that ask a model how a month's spending went: their
+// Postgres repo, and the model of model, asked through the Claude API with its key. An app
+// has it only when there is a key, and its pages ask only then. It needs FinanceModule,
+// whose reports the figures are read from, and a connection that writes. A test supplies
+// an advisor of its own instead (AnalysisModuleWith).
+func AnalysisModule(model config.Advisor) fx.Option {
+	return AnalysisModuleWith(financeclaude.New(financeclaude.URL, model.Key, model.Model))
+}
+
+// AnalysisModuleWith is AnalysisModule with the model that is given.
+func AnalysisModuleWith(model financeadvisor.Advisor) fx.Option {
+	return fx.Module("analysis",
+		fx.Provide(
+			fx.Annotate(financepg.NewAnalysisRepo, fx.As(new(financerepo.AnalysisRepo))),
+			func() financeadvisor.Advisor { return model },
+		),
+		financeanalysis.Module(),
 	)
 }
 

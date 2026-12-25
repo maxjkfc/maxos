@@ -2311,7 +2311,8 @@ table.wide {
 }
 
 .entry input,
-.entry select {
+.entry select,
+.entry textarea {
   width: 100%;
   min-height: 2.75rem;
   padding: 0.5rem 0.75rem;
@@ -2327,9 +2328,66 @@ table.wide {
 
 /* The field that is being filled in has the edge of the accent and a faint light of it. */
 .entry input:focus,
-.entry select:focus {
+.entry select:focus,
+.entry textarea:focus {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--glow);
+}
+
+/* A question may be long: the field grows downwards only, so that it stays in its column. */
+.entry textarea {
+  min-height: 5.5rem;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.entry h2 {
+  margin: 0;
+}
+
+/* What is said of a form or an answer, under it, as wide as it. */
+.ask-note {
+  max-width: 30rem;
+  margin: 0 0 1.5rem;
+}
+
+/* What a model answered: prose, at the width that reads well, with the headings and lists
+   it was told it may write. A paragraph keeps the lines the model broke it into. */
+.answer {
+  max-width: 42rem;
+  margin: 0 0 0.75rem;
+  line-height: 1.75;
+}
+
+.answer + .ask-note {
+  max-width: 42rem;
+}
+
+.answer h2 {
+  margin: 1.25rem 0 0.4rem;
+  font-size: 1rem;
+}
+
+.answer > :first-child {
+  margin-top: 0;
+}
+
+.answer > :last-child {
+  margin-bottom: 0;
+}
+
+.answer p {
+  margin: 0 0 0.75rem;
+  white-space: pre-line;
+}
+
+.answer ul {
+  margin: 0 0 0.75rem;
+  padding-left: 1.25rem;
+}
+
+.answer li {
+  margin: 0.2rem 0;
 }
 
 .entry .entry-amount {

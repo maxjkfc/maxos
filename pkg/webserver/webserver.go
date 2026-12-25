@@ -77,6 +77,9 @@ type Page struct {
 	Title string
 	// Nav is the Key of the NavItem to mark as the current one; empty marks none.
 	Nav string
+	// Refresh has the browser load the page again after that many seconds, for a page that
+	// waits for something: zero, as for nearly every page, never does.
+	Refresh int
 	// Data is what the template sees as .Data.
 	Data any
 }
@@ -352,6 +355,8 @@ type layoutData struct {
 	// Token is what a form of the page carries in the field TokenField; empty on
 	// pages that only read.
 	Token string
+	// Refresh is Page.Refresh.
+	Refresh int
 	// Data is the data of the page.
 	Data any
 }
@@ -371,7 +376,7 @@ func (s *Site) render(w http.ResponseWriter, r *http.Request, status int, page P
 		return
 	}
 	user, _ := UserFrom(r.Context())
-	view := layoutData{Title: page.Title, Prefix: Prefix, Style: StylesheetPath, User: user, Token: s.token(user), Data: data}
+	view := layoutData{Title: page.Title, Prefix: Prefix, Style: StylesheetPath, User: user, Token: s.token(user), Refresh: page.Refresh, Data: data}
 	for _, item := range s.nav {
 		view.Nav = append(view.Nav, navView{NavItem: item, Current: item.Key == page.Nav})
 	}
