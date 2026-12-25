@@ -1,13 +1,16 @@
 package web
 
 import (
+	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"regexp"
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
@@ -64,7 +67,17 @@ const maxFieldLength = 800
 
 // sharedFields are the fields that every kind of the form has: the links to the other
 // kinds keep them.
-var sharedFields = []string{fieldAccount, fieldCurrency, fieldAmount, fieldDate, fieldDescription, fieldKey, fieldReplaces}
+var sharedFields = []string{fieldAccount, fieldCurrency, fieldAmount, fieldDate, fieldDescription, fieldKey}
+
+// maxDescription is how many characters the field of the description takes.
+const maxDescription = 200
+
+// draftsLooked is how many noted drafts are looked through for the one that a form is a
+// change of, a page of them at a time.
+const (
+	draftsPage   = 100
+	draftsLooked = 500
+)
 
 // refusal is a form that noted nothing for a reason the one who filled it can put right:
 // the form is shown again, filled as it was, and says which.
@@ -87,15 +100,20 @@ var refusedMessages = map[refusal]string{
 	"small":     "金額太小，記不下來。",
 	"sent":      "這張表單已經送過了。確認下面有沒有那一筆，沒有的話再送一次。",
 	"archived":  "選的帳戶或類別已經封存了。請再選一次。",
+	"changed":   "要修改的那筆草稿已經不在了：可能剛才已經改好（看下面的草稿），或已經確認、丟掉，或這裡改不了。這次沒有再記一筆。要記成新的一筆的話，再送一次。",
 }
 
 // What the page says was just done, by the parameter done.
 var doneMessages = map[string]string{
 	"noted":     "已記成草稿。確認之後才算進餘額。",
-	"already":   "這張表單先前已經送過，這次沒有再記一筆，也沒有改掉原本那筆。要改的話，丟掉下面那筆草稿再記一次。",
+	"already":   "這張表單先前已經送過，這次沒有再記一筆，也沒有改掉先前記下的那筆。要改的話，按下面那筆草稿的「修改」。",
 	"counted":   "這張表單先前已經送過，記下的那筆也已經處理過了（已確認或已作廢），這次沒有再記一筆。要改的話請 AI 處理。",
 	"replaced":  "已改好：記成新的草稿，原本那筆丟掉了。確認之後才算進餘額。",
 	"kept":      "已記成新的草稿，但原本那筆已經不是草稿了（可能已經確認），沒有動它。兩筆都在，請看要留哪一筆。",
+	"doubled":   "已記成新的草稿。原本那筆剛剛已經不在了：要是在別處也改過，下面會有兩筆，請丟掉一筆。",
+	"leftover":  "已記成新的草稿，但丟掉原本那筆時出了錯，兩筆都在。請在下面丟掉舊的那一筆。",
+	"finished":  "這張表單先前已經送過：沒有再記一筆，也沒有照這次填的改。原本那筆現在丟掉了，留下的是先前送出的內容，請看下面對不對。",
+	"settled":   "這張表單先前已經送過，記下的那筆也已經確認或作廢了，這次沒有再記一筆。原本那筆草稿沒有動：還在下面的話，不需要就丟掉。",
 	"confirmed": "已確認。",
 	"discarded": "已丟掉那筆草稿。",
 }
@@ -114,7 +132,9 @@ type expenseView struct {
 	// Replaces is the draft that the form is a change of, and Editing what it is called;
 	// both are empty for a form that notes something new.
 	Replaces, Editing string
-	Currencies        []choice
+	// Gone says that the draft the form was to be a change of cannot be changed here.
+	Gone       string
+	Currencies []choice
 	// Categories are those of the kind; a transfer has none.
 	Categories []choiceGroup
 	Accounts   []choiceGroup
@@ -190,21 +210,22 @@ func (h *handlers) expenseForm(r *http.Request) (webserver.Page, error) {
 	var editing string
 	gone := false
 	if replaces := q.Get(fieldReplaces); replaces != "" {
-		gone = true
-		for _, t := range drafts.Drafts {
-			filled, can := formOf(t)
-			if t.ID.String() != replaces || !can {
-				continue
-			}
-			gone, editing = false, notedDraft(names, t).Title
+		old, filled, err := h.changeable(ctx, names, replaces)
+		switch {
+		case err != nil:
+			return webserver.Page{}, fail(err)
+		case old == nil:
+			gone = true
+			q.Del(fieldReplaces)
+		default:
+			editing = notedDraft(names, *old).Title
 			if q.Get("refused") == "" && q.Get(fieldAmount) == "" {
 				for name, values := range filled {
 					q[name] = values
 				}
 			}
-		}
-		if gone {
-			q.Del(fieldReplaces)
+			// A change keeps the kind of the draft: the form of another kind has other fields.
+			q.Set(fieldKind, filled.Get(fieldKind))
 		}
 	}
 	kind, ok := entryKind(q.Get(fieldKind))
@@ -252,11 +273,11 @@ func (h *handlers) expenseForm(r *http.Request) (webserver.Page, error) {
 		v.Kinds = append(v.Kinds, spanLink{Label: kindLabel(k), Href: link(expenseHref, keep), Selected: k == kind})
 	}
 	if gone {
-		v.Refused = "要修改的那筆草稿已經不在了，或這裡改不了。這張表單會記成新的一筆。"
+		v.Gone = "要修改的那筆草稿已經不在了，或這裡改不了。這張表單會記成新的一筆。"
 	}
 	for _, t := range drafts.Drafts {
 		row := notedDraft(names, t)
-		if _, can := formOf(t); can {
+		if _, can := formOf(names, t); can {
 			row.EditHref = link(expenseHref, url.Values{fieldReplaces: {row.ID}})
 		}
 		v.Drafts = append(v.Drafts, row)
@@ -264,14 +285,49 @@ func (h *handlers) expenseForm(r *http.Request) (webserver.Page, error) {
 	return webserver.Page{Name: "expense", Title: "記帳", Nav: navExpense, Data: v}, nil
 }
 
+// changeable is the noted draft of the id and the form filled with it, or nil when there
+// is none or the form cannot say all of it. It looks further than the drafts that the page
+// lists: a draft of an earlier day is still one that can be changed.
+func (h *handlers) changeable(ctx context.Context, r *refs, id string) (*usecase.NamedTransaction, url.Values, error) {
+	if _, err := uuid.Parse(id); err != nil {
+		return nil, nil, nil
+	}
+	for offset := 0; offset < draftsLooked; offset += draftsPage {
+		page, err := h.p.ListNotedDrafts.ListNotedDrafts(ctx, usecase.ListNotedDraftsInput{Limit: draftsPage, Offset: offset})
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, t := range page.Drafts {
+			if t.ID.String() != id {
+				continue
+			}
+			filled, can := formOf(r, t)
+			if !can {
+				return nil, nil, nil
+			}
+			return &t, filled, nil
+		}
+		if !page.HasMore {
+			break
+		}
+	}
+	return nil, nil, nil
+}
+
 // formOf is the form filled with a draft, when the form can say all of the draft: an
-// expense or an income of one category from one account, or a transfer between two, with
-// nothing that the form has no field for (a merchant, tags, a discount, a memo, a share of
-// a party, a fee, an instalment plan, a dividend, a posting date). Noted again, its project
-// is that of the day and what it is worth in TWD is worked out anew.
-func formOf(t usecase.NamedTransaction) (url.Values, bool) {
-	if !t.Noted || t.Status != string(model.StatusDraft) || t.Merchant != "" || len(t.Tags) > 0 || t.DividendOf != "" || t.PostedOn != nil {
+// expense or an income of one category from one account, or a transfer between two, in a
+// currency that the form offers, with a description that fits its field and nothing that
+// the form has no field for (a merchant, tags, a discount, a memo, a share of a party, a
+// fee, an instalment plan, a dividend, a posting date). Its area and its project are not
+// in the form: the change carries them over (note). What it is worth in TWD is worked
+// out anew.
+func formOf(r *refs, t usecase.NamedTransaction) (url.Values, bool) {
+	if !t.Noted || t.Status != string(model.StatusDraft) || t.Merchant != "" || len(t.Tags) > 0 || t.DividendOf != "" || t.PostedOn != nil ||
+		strings.ContainsAny(t.Description, "\r\n") || utf8.RuneCountInString(t.Description) > maxDescription {
 		return nil, false
+	}
+	offered := func(currency string) bool {
+		return slices.ContainsFunc(currencyChoices(r, ""), func(c choice) bool { return c.Value == currency })
 	}
 	var accounts, categories []usecase.NamedPosting
 	for _, p := range t.Postings {
@@ -296,7 +352,7 @@ func formOf(t usecase.NamedTransaction) (url.Values, bool) {
 	case one && t.Kind == string(model.KindIncome) && categories[0].Book == string(model.BookIncome) && categories[0].Quantity.IsNegative():
 		filled.Set(fieldKind, entryIncome)
 	case t.Kind == string(model.KindTransfer) && len(accounts) == 2 && len(categories) == 0 && accounts[0].Currency == accounts[1].Currency &&
-		accounts[0].Quantity.Neg().Equal(accounts[1].Quantity) && !accounts[0].Quantity.IsZero():
+		accounts[0].Quantity.Neg().Equal(accounts[1].Quantity) && !accounts[0].Quantity.IsZero() && offered(accounts[0].Currency):
 		from, to := accounts[0], accounts[1]
 		if from.Quantity.IsPositive() {
 			from, to = to, from
@@ -308,6 +364,9 @@ func formOf(t usecase.NamedTransaction) (url.Values, bool) {
 		filled.Set(fieldAmount, to.Quantity.String())
 		return filled, true
 	default:
+		return nil, false
+	}
+	if !offered(accounts[0].Currency) {
 		return nil, false
 	}
 	filled.Set(fieldAccount, accounts[0].Name)
@@ -454,7 +513,14 @@ func (h *handlers) noteEntry(r *http.Request) (string, error) {
 	if _, err := uuid.Parse(f.Get(fieldKey)); err == nil && why != "form" && why != "sent" {
 		back.Set(fieldKey, f.Get(fieldKey))
 	}
-	for _, name := range []string{fieldReplaces, fieldAccount, fieldTo, fieldCategory, fieldCurrency, fieldAmount, fieldDate, fieldDescription} {
+	// A form that was a change of a draft comes back as one, unless the draft is why it
+	// was refused: then it comes back as a form that notes something new, with a new key.
+	if why == "changed" {
+		back.Del(fieldKey)
+	} else if _, err := uuid.Parse(f.Get(fieldReplaces)); err == nil {
+		back.Set(fieldReplaces, f.Get(fieldReplaces))
+	}
+	for _, name := range []string{fieldAccount, fieldTo, fieldCategory, fieldCurrency, fieldAmount, fieldDate, fieldDescription} {
 		if value := f.Get(name); len(value) <= maxFieldLength {
 			back.Set(name, value)
 		}
@@ -496,6 +562,25 @@ func (h *handlers) note(r *http.Request, kind string, known bool) (string, error
 		OccurredOn:  day,
 		Description: strings.TrimSpace(f.Get(fieldDescription)),
 	}
+	// The form is a change of a draft, which has to be there still and of the kind of the
+	// form. What the draft has and the form does not is carried over: its area, and its
+	// project or that it has none.
+	var old *usecase.NamedTransaction
+	if raw := f.Get(fieldReplaces); raw != "" {
+		names, err := h.loadRefs(r.Context(), needAccounts|needCategories)
+		if err != nil {
+			return "", fail(err)
+		}
+		found, filled, err := h.changeable(r.Context(), names, raw)
+		if err != nil {
+			return "", fail(err)
+		}
+		if found == nil || filled.Get(fieldKind) != kind {
+			return "", refusal("changed")
+		}
+		old = found
+		details.Area, details.Project, details.NoProject = old.Area, old.Project, old.Project == ""
+	}
 	lines := []usecase.NoteLine{{Category: category, Amount: amount}}
 	var noted usecase.NoteOutput
 	switch kind {
@@ -519,20 +604,33 @@ func (h *handlers) note(r *http.Request, kind string, known bool) (string, error
 		done = "counted"
 	}
 	// The form was a change of a draft: now that what it says is noted, that draft goes.
-	// It is discarded after, so that a form that is refused loses nothing, and for a key
-	// that noted before too, so that a form sent again after a fault finishes the change.
-	if replaces, err := uuid.Parse(f.Get(fieldReplaces)); err == nil && done != "counted" {
-		discarded, err := h.p.DiscardNotedDraft.DiscardNotedDraft(r.Context(), replaces)
+	// It is discarded after, so that a form that is refused loses nothing. Whatever comes
+	// of it, the page says how many drafts there are now: none of this is one step.
+	switch {
+	case old == nil, old.ID == noted.Transaction.ID:
+		// Nothing to discard: the form noted something new, or its key noted the very
+		// draft it names.
+	case done == "counted":
+		done = "settled"
+	default:
+		was := done
+		discarded, err := h.p.DiscardNotedDraft.DiscardNotedDraft(r.Context(), old.ID)
 		var notNoted *usecase.NotNotedError
 		switch {
+		case err == nil && discarded && was == "already":
+			// The key noted before, and the draft was left then: the change is finished
+			// now, with what was sent then and not with what the form says this time.
+			done = "finished"
 		case err == nil && discarded:
 			done = "replaced"
+		case err == nil && was == "noted":
+			done = "doubled"
 		case err == nil:
-			// It was gone already: nothing is left to say of it.
 		case errors.As(err, &notNoted), errors.Is(err, model.ErrNotDraft), errors.Is(err, model.ErrPartOfPlan):
 			done = "kept"
 		default:
-			return "", fail(err)
+			slog.ErrorContext(r.Context(), "discard the draft that a form was a change of", "draft", old.ID, "error", err)
+			done = "leftover"
 		}
 	}
 	return link(expenseHref, url.Values{
