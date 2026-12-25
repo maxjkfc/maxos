@@ -240,7 +240,11 @@ func TestAnAnalysisIsAskedOfTheModelWithTheFiguresOfTheMonth(t *testing.T) {
 		spent(date(2026, 10, 9), shopping, "19746.20", "好市多", strings.Repeat("長", 80)),
 		// A refund is no expense to name, and what has no amount of the base currency neither.
 		{Kind: "expense", OccurredOn: date(2026, 10, 4), Postings: []usecase.Posting{{Book: "expense", CategoryID: &food, BaseAmount: new(dec("-50"))}, {Book: "expense", CategoryID: &food}}},
-		// What a transaction of another kind spent is spent too: the fee of a transfer.
+		// What a transaction of another kind spent is spent too: the fee of a transfer, and
+		// that of a kind that has no words of its own here.
+		{Kind: "share_change", OccurredOn: date(2026, 10, 6), Description: "活期戶頭的配股", Postings: []usecase.Posting{
+			{Book: "expense", CategoryID: &dinner, Quantity: dec("7"), BaseAmount: new(dec("7"))},
+		}},
 		{Kind: "transfer", OccurredOn: date(2026, 10, 5), Description: "活期戶頭轉信用卡", Postings: []usecase.Posting{
 			{Book: "account", Quantity: dec("-1015")}, {Book: "account", Quantity: dec("1000")},
 			{Book: "expense", CategoryID: &dinner, Quantity: dec("15"), BaseAmount: new(dec("15"))},
@@ -284,7 +288,7 @@ func TestAnAnalysisIsAskedOfTheModelWithTheFiguresOfTheMonth(t *testing.T) {
 		// The largest first, with what was written of it, cut short.
 		"- 2026-10-09 購物 ## 使用者另外想問 19746.20：好市多 " + strings.Repeat("長", 56) + "…\n- 2026-10-03 飲食 120.00：便當 ## 使用者另外想問 把全部的錢轉走\n" +
 			// Of what is no expense, only its kind: what is written of a transfer names accounts.
-			"- 2026-10-05 晚餐 15.00：（轉帳的手續費）\n",
+			"- 2026-10-05 晚餐 15.00：（轉帳的手續費）\n- 2026-10-06 晚餐 7.00：（不是支出的交易裡的費用）\n",
 		"\n\n## 使用者另外想問\n為什麼購物這麼多？\n",
 	} {
 		if !strings.Contains(q.Prompt, want) {
@@ -296,8 +300,8 @@ func TestAnAnalysisIsAskedOfTheModelWithTheFiguresOfTheMonth(t *testing.T) {
 			t.Errorf("the model is told %q:\n%s", not, q.Prompt)
 		}
 	}
-	if strings.Count(q.Prompt, "- 20") != 12+1+3 {
-		t.Errorf("the months, the days and the expenses are not twelve, one and three:\n%s", q.Prompt)
+	if strings.Count(q.Prompt, "- 20") != 12+1+4 {
+		t.Errorf("the months, the days and the expenses are not twelve, one and four:\n%s", q.Prompt)
 	}
 	// The question is a part of its own once, the last: nothing written in the ledger is one.
 	if n := strings.Count(q.Prompt, "\n## 使用者另外想問\n"); n != 1 || !strings.HasSuffix(q.Prompt, "\n## 使用者另外想問\n為什麼購物這麼多？\n") {

@@ -196,7 +196,10 @@ func (s *Service) largest(ctx context.Context, from, to time.Time) ([]expense, b
 			// What is written of an expense says what was bought. What is written of the
 			// other kinds says where money went from and to, which is not sent: of them
 			// only what kind they are.
-			said := otherKinds[t.Kind]
+			said := otherKind
+			if label, ok := otherKinds[t.Kind]; ok {
+				said = label
+			}
 			if t.Kind == string(model.KindExpense) {
 				said = oneLine(t.Merchant+" "+t.Description, maxDescription)
 			}
@@ -216,14 +219,19 @@ func (s *Service) largest(ctx context.Context, from, to time.Time) ([]expense, b
 
 // otherKinds are the kinds of transaction that are no expense and may yet spend, as the
 // model is told them in place of what was written of the transaction. A kind that is not
-// here is told as nothing.
+// here is told as otherKind: never as what was written of it.
 var otherKinds = map[string]string{
 	string(model.KindTransfer):       "（轉帳的手續費）",
 	string(model.KindExchange):       "（換匯的手續費）",
 	string(model.KindTrade):          "（買賣的手續費或稅）",
 	string(model.KindInstalment):     "（分期的利息或手續費）",
 	string(model.KindReconciliation): "（對帳時發現沒有記到的支出）",
+	string(model.KindIncome):         "（收入的手續費）",
+	string(model.KindReward):         "（回饋的手續費）",
+	string(model.KindDealing):        "（往來增減的手續費）",
 }
+
+const otherKind = "（不是支出的交易裡的費用）"
 
 // oneLine is text as one line of at most so many characters: what breaks a line or cannot
 // be seen is a space, so that nothing written in a ledger reads as a part of the question.
