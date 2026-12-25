@@ -1,14 +1,16 @@
 {{define "gain"}}{{with .}}{{template "amount" .}}{{else}}算不出來{{end}}{{end}}
+{{/* A gain is written with its plus sign, and what holds it is marked, so that it has the colour of one. */}}
+{{define "gained"}}{{with .}}{{if eq (printf "%.1s" .Text) "+"}} pos{{end}}{{end}}{{end}}
 
 {{define "content"}}{{with .Data}}
 {{if .Rows}}<section class="card hero" aria-labelledby="hero-title">
 <h2 class="card-title" id="hero-title">未實現損益</h2>
-<p class="hero-figure">{{template "gain" .Total.Unrealised}}</p>
+<p class="hero-figure{{template "gained" .Total.Unrealised}}">{{template "gain" .Total.Unrealised}}</p>
 {{if .Total.Unrealised}}<p class="hero-sub muted"><span class="nowrap">現值 {{template "amount" .Total.Value}}</span>　<span class="nowrap">成本 {{template "amount" .Total.Cost}}</span>{{with .Total.Rate}}　{{.}}{{end}}</p>
-{{end}}<p class="hero-sub muted"><span class="nowrap">已實現損益 {{template "amount" .Total.Realised}}</span>　<span class="nowrap">領過的股利 {{template "amount" .Dividends}}</span></p>
-{{with .Return}}<p class="hero-sub muted"><span class="nowrap">報酬率 <span class="amt{{if .Negative}} neg{{end}}">{{.Percent}}</span></span>　<span class="nowrap">{{.Note}}，自 {{.Since}}</span></p>
-{{end}}{{range .Benchmarks}}{{if eq .Gap ""}}<p class="hero-sub muted"><span class="nowrap">{{.Of}}和 {{.Code}} 對照{{if .Without}}（不含 {{template "missing" .Without}}）{{end}}：</span><span class="nowrap">你的現值 {{template "amount" .Held}}</span>　<span class="nowrap">報酬率 <span class="amt{{if .Own.Negative}} neg{{end}}">{{.Own.Percent}}</span>（{{.Own.Note}}）</span></p>
-<p class="hero-sub muted"><span class="nowrap">同樣的錢同一天買 {{.Code}}：現值 {{template "amount" .Value}}</span>　<span class="nowrap">報酬率 <span class="amt{{if .Market.Negative}} neg{{end}}">{{.Market.Percent}}</span>（{{.Market.Note}}）</span>　<span class="nowrap">你{{if .Behind}}少{{else}}多{{end}} {{template "amount" .Lead}}</span></p>
+{{end}}<p class="hero-sub muted"><span class="nowrap">已實現損益 <span{{with .Total.Realised}}{{if eq (printf "%.1s" .Text) "+"}} class="pos"{{end}}{{end}}>{{template "amount" .Total.Realised}}</span></span>　<span class="nowrap">領過的股利 {{template "amount" .Dividends}}</span></p>
+{{with .Return}}<p class="hero-sub muted"><span class="nowrap">報酬率 <span class="amt{{if .Negative}} neg{{else if eq (printf "%.1s" .Percent) "+"}} pos{{end}}">{{.Percent}}</span></span>　<span class="nowrap">{{.Note}}，自 {{.Since}}</span></p>
+{{end}}{{range .Benchmarks}}{{if eq .Gap ""}}<p class="hero-sub muted"><span class="nowrap">{{.Of}}和 {{.Code}} 對照{{if .Without}}（不含 {{template "missing" .Without}}）{{end}}：</span><span class="nowrap">你的現值 {{template "amount" .Held}}</span>　<span class="nowrap">報酬率 <span class="amt{{if .Own.Negative}} neg{{else if eq (printf "%.1s" .Own.Percent) "+"}} pos{{end}}">{{.Own.Percent}}</span>（{{.Own.Note}}）</span></p>
+<p class="hero-sub muted"><span class="nowrap">同樣的錢同一天買 {{.Code}}：現值 {{template "amount" .Value}}</span>　<span class="nowrap">報酬率 <span class="amt{{if .Market.Negative}} neg{{else if eq (printf "%.1s" .Market.Percent) "+"}} pos{{end}}">{{.Market.Percent}}</span>（{{.Market.Note}}）</span>　<span class="nowrap">你{{if .Behind}}少{{else}}多{{end}} {{template "amount" .Lead}}</span></p>
 {{if .PriceOn}}<p class="hero-sub muted small">{{.Code}} 用的是 {{.PriceOn}} 的價格。</p>
 {{end}}{{else if eq .Gap "no_prices"}}<p class="hero-sub muted">查不到 {{.Code}} 的價格，這次沒有拿{{.Of}}和它對照。</p>
 {{else if eq .Gap "short"}}<p class="hero-sub muted">{{.Of}}沒有和 {{.Code}} 對照：照你拿回錢的日子與金額，有一天拿回的比同樣的錢放在 {{.Code}} 會有的還多，沒辦法照樣從它拿出來。這不代表現在誰多誰少；漏記了買進也會這樣。</p>
@@ -30,10 +32,10 @@
 <td role="cell" data-label="價格" class="num">{{if .Price}}<span>{{.Price}}<span class="line muted small">{{.PriceOn}}</span></span>{{else if .Held}}查不到{{else}}—{{end}}</td>
 <td role="cell" data-label="成本" class="num">{{template "gain" .Cost}}</td>
 <td role="cell" data-label="現值" class="num">{{template "gain" .Value}}</td>
-<td role="cell" data-label="未實現損益" class="num"><span>{{template "gain" .Unrealised}}{{with .Rate}}<span class="line muted small">{{.}}</span>{{end}}</span></td>
-<td role="cell" data-label="已實現損益" class="num"><span>{{template "gain" .Realised}}{{if .RealisedEstimated}}<span class="line muted small">含估計</span>{{end}}</span></td>
+<td role="cell" data-label="未實現損益" class="num{{template "gained" .Unrealised}}"><span>{{template "gain" .Unrealised}}{{with .Rate}}<span class="line muted small">{{.}}</span>{{end}}</span></td>
+<td role="cell" data-label="已實現損益" class="num{{template "gained" .Realised}}"><span>{{template "gain" .Realised}}{{if .RealisedEstimated}}<span class="line muted small">含估計</span>{{end}}</span></td>
 <td role="cell" data-label="股利" class="num">{{with .Dividends}}{{template "amount" .}}{{else}}—{{end}}</td>
-<td role="cell" data-label="報酬率" class="num">{{with .Return}}<span><span class="amt{{if .Negative}} neg{{end}}">{{.Percent}}</span><span class="line muted small">{{.Note}}</span><span class="line muted small">自 {{.Since}}</span></span>{{else}}—{{end}}</td>
+<td role="cell" data-label="報酬率" class="num{{with .Return}}{{if eq (printf "%.1s" .Percent) "+"}} pos{{end}}{{end}}">{{with .Return}}<span><span class="amt{{if .Negative}} neg{{end}}">{{.Percent}}</span><span class="line muted small">{{.Note}}</span><span class="line muted small">自 {{.Since}}</span></span>{{else}}—{{end}}</td>
 </tr>
 {{end}}</tbody>
 </table>

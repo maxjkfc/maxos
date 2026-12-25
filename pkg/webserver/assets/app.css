@@ -7,58 +7,84 @@
  * Light and dark follow the system (prefers-color-scheme). Numbers use tabular
  * figures and are right-aligned, and a negative amount is written with its sign:
  * colour is only a second cue, never the only one.
+ *
+ * The look is that of a trading desk: near-black panels with hairline edges, one
+ * accent, figures in a fixed-width face, and small quiet labels over them. There
+ * is no script: what moves is a transition of the style sheet, and stands still
+ * for whoever asked for less motion (--t, the time a change of colour takes, is
+ * nothing then, and what grows or fades is in a query of its own).
  */
 
 :root {
   color-scheme: light dark;
-  --bg: #f4f6f8;
+  --bg: #f3f4f6;
   --surface: #ffffff;
-  --surface-2: #eef1f4;
-  --text: #1a2027;
-  --muted: #566270;
-  --border: #d5dbe2;
-  --control-border: #7f8a96;
-  --accent: #1d5fc2;
-  --neg: #a8281f;
-  --draft-bg: #fff6dc;
-  --draft-edge: #c99a1b;
-  --void-text: #626b77;
-  --bar: #3b78d4;
-  --bar-hl: #d96f00;
-  --track: #e3e8ee;
+  --surface-2: #eceef1;
+  --surface-hi: #ffffff;
+  --text: #171a1f;
+  --muted: #5a6472;
+  --border: #dcdfe4;
+  --control-border: #808995;
+  /* The accent fills and marks; a link is text, and is the darker of the two here. */
+  --accent: #b08009;
+  --link: #7a5200;
+  --neg: #b3261e;
+  --draft-bg: #fff5d6;
+  --draft-edge: #b08009;
+  --void-text: #5a6472;
+  /* A bar lies on its track, and is told from it: darker than the accent here. */
+  --bar: #a67806;
+  --bar-hl: #1d5fc2;
+  --track: #e4e7eb;
   --over: #b3261e;
   --over-bg: #fde8e6;
-  --ok-bg: #e5f4ea;
-  --focus: #1d5fc2;
-  --pos: #157347;
-  --on-accent: #ffffff;
-  --hover: rgb(0 0 0 / 0.035);
+  --ok-bg: #e2f4ea;
+  --focus: #7a5200;
+  --pos: #0a6e44;
+  --on-accent: #171a1f;
+  --hover: rgb(0 0 0 / 0.04);
+  --glow: rgb(176 128 9 / 0.1);
+  --header: rgb(255 255 255 / 0.86);
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+  --radius: 6px;
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+  --t: 0s;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root {
+    --t: 0.15s;
+  }
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #101317;
-    --surface: #181d23;
-    --surface-2: #20262d;
-    --text: #e7ebf0;
-    --muted: #9ca8b5;
-    --border: #2e3640;
-    --control-border: #68737f;
-    --accent: #7db1ff;
-    --neg: #ff9189;
-    --draft-bg: #2b2512;
-    --draft-edge: #b88f1f;
-    --void-text: #8d97a3;
-    --bar: #5b94e6;
-    --bar-hl: #ffb14a;
-    --track: #29313a;
-    --over: #ff7a70;
-    --over-bg: #3a1d1a;
-    --ok-bg: #16301f;
-    --focus: #7db1ff;
-    --pos: #6fdc9a;
-    --on-accent: #0b1220;
-    --hover: rgb(255 255 255 / 0.045);
+    --bg: #0b0e11;
+    --surface: #12161c;
+    --surface-2: #1a2028;
+    --surface-hi: #161b22;
+    --text: #eaecef;
+    --muted: #8b95a3;
+    --border: #232a33;
+    --control-border: #687380;
+    --accent: #f0b90b;
+    --link: #f0b90b;
+    --neg: #ff6b7a;
+    --draft-bg: #2a220c;
+    --draft-edge: #c99a1b;
+    --void-text: #8b95a3;
+    --bar: #f0b90b;
+    --bar-hl: #5aa2ff;
+    --track: #232a33;
+    --over: #ff6b7a;
+    --over-bg: #3a161b;
+    --ok-bg: #0f2a1f;
+    --focus: #f0b90b;
+    --pos: #2ebd85;
+    --on-accent: #0b0e11;
+    --hover: rgb(255 255 255 / 0.05);
+    --glow: rgb(240 185 11 / 0.09);
+    --header: rgb(11 14 17 / 0.82);
   }
 }
 
@@ -68,6 +94,8 @@
 
 html {
   -webkit-text-size-adjust: 100%;
+  scrollbar-color: var(--control-border) transparent;
+  scrollbar-width: thin;
 }
 
 body {
@@ -75,10 +103,43 @@ body {
   background: var(--bg);
   color: var(--text);
   font: 16px/1.55 system-ui, -apple-system, "Segoe UI", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background: var(--accent);
+  color: var(--on-accent);
 }
 
 a {
-  color: var(--accent);
+  color: var(--link);
+  text-underline-offset: 0.18em;
+  text-decoration-thickness: 1px;
+  transition: color var(--t) var(--ease);
+}
+
+/* A page takes the place of another with a short fade. A browser that does not know this
+   goes from one to the other at once. */
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition {
+    navigation: auto;
+  }
+
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation-duration: 0.16s;
+    animation-timing-function: var(--ease);
+  }
+}
+
+/* Where the header stays at the top (see below) it stands still while the page under it
+   fades. Where it is scrolled away with the page it has no name of its own: one that had
+   would be brought back from above the screen. */
+@media (min-width: 64rem) and (prefers-reduced-motion: no-preference) {
+  .site-header {
+    view-transition-name: site-header;
+  }
 }
 
 a:focus-visible,
@@ -111,25 +172,60 @@ summary:focus-visible {
   border-bottom: 1px solid var(--border);
 }
 
+/* Where the menu is one row, the header stays at the top of a page that is scrolled, and
+   what goes under it is seen dimly through it. On a phone the menu is some rows, and a
+   header that stayed would take the room of the page. */
+@media (min-width: 64rem) {
+  /* What is scrolled to, by the keyboard or by a link, stops under the header and not behind it. */
+  html {
+    scroll-padding-top: 6rem;
+  }
+
+  .site-header {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    background: var(--header);
+    -webkit-backdrop-filter: blur(12px) saturate(1.4);
+    backdrop-filter: blur(12px) saturate(1.4);
+  }
+}
+
 .site-header-bar {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
-  align-items: baseline;
+  align-items: center;
   gap: 0.25rem 1rem;
-  padding: 0.6rem 1rem 0;
+  padding: 0.6rem 1rem 0.15rem;
   max-width: 76rem;
   margin: 0 auto;
 }
 
+/* The name, with a mark of the accent before it. */
 .brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-family: var(--mono);
   font-weight: 700;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.brand::before {
+  content: "";
+  width: 0.7rem;
+  height: 0.7rem;
+  border-radius: 2px;
+  background: var(--accent);
+  box-shadow: 0 0 0.75rem var(--glow), 0 0 0 3px var(--glow);
+  transform: rotate(45deg);
 }
 
 .who {
   color: var(--muted);
-  font-size: 0.85rem;
+  font-size: 0.78rem;
   overflow-wrap: anywhere;
 }
 
@@ -154,19 +250,44 @@ summary:focus-visible {
 
 .site-nav a {
   display: block;
-  padding: 0.55rem 0.7rem;
+  padding: 0.5rem 0.7rem;
   text-decoration: none;
-  color: var(--text);
-  border-bottom: 3px solid transparent;
+  color: var(--muted);
+  font-size: 0.9375rem;
+  border-bottom: 2px solid transparent;
+  transition: color var(--t) var(--ease), border-color var(--t) var(--ease), background-color var(--t) var(--ease);
 }
 
 .site-nav a:hover {
-  background: var(--surface-2);
+  color: var(--text);
+  background: var(--hover);
 }
 
 .site-nav a[aria-current="page"] {
+  color: var(--text);
   border-bottom-color: var(--accent);
   font-weight: 600;
+}
+
+/* On a phone the names of the menu share the width of each row, so that the rows end where
+   the screen does, and each is high enough for a thumb. What is left of the last row is
+   taken by nothing, so that its few names are not spread over it. */
+@media (max-width: 40rem) {
+  .site-nav li {
+    flex: 1 0 auto;
+  }
+
+  .site-nav ul::after {
+    content: "";
+    flex: 100 0 0;
+  }
+
+  .site-nav a {
+    padding: 0.65rem 0.6rem;
+    font-size: 0.875rem;
+    text-align: center;
+    white-space: nowrap;
+  }
 }
 
 /* Page */
@@ -178,14 +299,29 @@ main {
 }
 
 h1 {
-  font-size: 1.5rem;
+  font-size: 1.35rem;
   line-height: 1.3;
-  margin: 1rem 0 0.75rem;
+  letter-spacing: 0.01em;
+  margin: 1.1rem 0 0.75rem;
 }
 
+/* The heading of a part of a page, with a tick of the accent before it. */
 h2 {
-  font-size: 1.15rem;
-  margin: 1.75rem 0 0.5rem;
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  font-size: 1rem;
+  letter-spacing: 0.02em;
+  margin: 1.75rem 0 0.6rem;
+}
+
+h2::before {
+  content: "";
+  flex: none;
+  width: 3px;
+  height: 0.95em;
+  border-radius: 2px;
+  background: var(--accent);
 }
 
 h3 {
@@ -221,7 +357,7 @@ p {
   color: var(--muted);
   background: var(--surface);
   border: 1px dashed var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius);
 }
 
 .note {
@@ -239,11 +375,17 @@ p {
 }
 
 .panel {
-  background: var(--surface);
+  background: linear-gradient(180deg, var(--surface-hi), var(--surface) 4rem);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius);
   padding: 0.25rem 0.9rem 0.9rem;
   margin: 1rem 0;
+}
+
+/* A heading inside a box is the label of the box, and needs no tick. */
+.panel h2::before,
+.card h2::before {
+  content: none;
 }
 
 .panel > h2:first-child,
@@ -279,13 +421,16 @@ p {
 
 .stats dt {
   color: var(--muted);
-  font-size: 0.85rem;
+  font-size: 0.78rem;
+  letter-spacing: 0.04em;
 }
 
 .stats dd {
   margin: 0;
-  font-size: 1.15rem;
+  font-family: var(--mono);
+  font-size: 1.1rem;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 .facts {
@@ -312,16 +457,26 @@ button {
   font: inherit;
   padding: 0.4rem 0.85rem;
   border: 1px solid var(--control-border);
-  border-radius: 6px;
-  background: var(--surface);
+  border-radius: var(--radius);
+  background: var(--surface-2);
   color: var(--text);
   text-decoration: none;
   cursor: pointer;
+  transition: background-color var(--t) var(--ease), border-color var(--t) var(--ease), filter var(--t) var(--ease), transform var(--t) var(--ease);
 }
 
 .button:hover,
 button:hover {
-  background: var(--surface-2);
+  background: var(--hover);
+  border-color: var(--text);
+}
+
+/* Pressed, it gives a little: the page that comes next takes a moment. */
+@media (prefers-reduced-motion: no-preference) {
+  .button:active,
+  button:active {
+    transform: scale(0.98);
+  }
 }
 
 .button-primary {
@@ -333,7 +488,8 @@ button:hover {
 
 .button-primary:hover {
   background: var(--accent);
-  filter: brightness(1.1);
+  border-color: var(--accent);
+  filter: brightness(1.08);
 }
 
 .month-nav {
@@ -346,11 +502,11 @@ button:hover {
 
 .month-nav .button {
   padding: 0.4rem 1rem;
-  border-radius: 999px;
 }
 
 .month-nav strong {
-  font-size: 1.25rem;
+  font-family: var(--mono);
+  font-size: 1.15rem;
   min-width: 6rem;
   text-align: center;
   font-variant-numeric: tabular-nums;
@@ -369,28 +525,43 @@ button:hover {
 .spans {
   display: inline-flex;
   overflow: hidden;
-  border: 1px solid var(--control-border);
-  border-radius: 8px;
+  padding: 2px;
+  gap: 2px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
 }
 
 .spans a {
   min-width: 3rem;
-  padding: 0.4rem 0.9rem;
-  color: var(--text);
+  padding: 0.4rem 0.85rem;
+  border-radius: 4px;
+  color: var(--muted);
   text-align: center;
   text-decoration: none;
-}
-
-.spans a + a {
-  border-left: 1px solid var(--control-border);
+  transition: color var(--t) var(--ease), background-color var(--t) var(--ease);
 }
 
 .spans a:hover {
-  background: var(--surface-2);
+  color: var(--text);
+  background: var(--hover);
+}
+
+/* Under a finger it is as high as a finger needs. */
+@media (pointer: coarse) {
+  .spans a {
+    padding-block: 0.6rem;
+  }
 }
 
 .spans a:focus-visible {
   outline-offset: -3px;
+}
+
+/* The ring is drawn inside the link, and on the one that is chosen it is on the accent:
+   there it has the colour of the text on it, or it would not be seen. */
+.spans a[aria-current]:focus-visible {
+  outline-color: var(--on-accent);
 }
 
 .spans a[aria-current] {
@@ -414,7 +585,7 @@ button:hover {
   color: var(--text);
   background: var(--surface);
   border: 1px solid var(--control-border);
-  border-radius: 6px;
+  border-radius: var(--radius);
 }
 
 /* The filters are a toolbar: a labelled field for each, and the buttons last. The
@@ -430,7 +601,7 @@ button:hover {
   padding: 0.85rem 1rem;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius);
 }
 
 .filters label {
@@ -465,9 +636,10 @@ button:hover {
   background-size: 0.3rem 0.3rem;
   background-repeat: no-repeat;
   border: 1px solid var(--control-border);
-  border-radius: 8px;
+  border-radius: var(--radius);
   text-overflow: ellipsis;
   cursor: pointer;
+  transition: border-color var(--t) var(--ease);
 }
 
 .filters select:hover {
@@ -477,7 +649,7 @@ button:hover {
 .filters .button-primary {
   min-height: 2.5rem;
   padding: 0.5rem 1.25rem;
-  border-radius: 8px;
+  border-radius: var(--radius);
 }
 
 .filter-actions {
@@ -497,7 +669,6 @@ button:hover {
 
 .pager .button {
   padding: 0.4rem 1rem;
-  border-radius: 999px;
 }
 
 @media (min-width: 48rem) {
@@ -518,7 +689,7 @@ button:hover {
   overflow-x: auto;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius);
   margin: 0.5rem 0 1rem;
 }
 
@@ -547,12 +718,45 @@ td {
   border-bottom: 1px solid var(--border);
 }
 
+/* The headings of the columns are small quiet labels over the figures. */
 thead th {
-  font-size: 0.8rem;
+  font-size: 0.75rem;
   font-weight: 600;
+  letter-spacing: 0.04em;
   color: var(--muted);
   background: var(--surface-2);
   white-space: nowrap;
+}
+
+/* The row under the pointer is lit, so that a figure is read along its row. It is its
+   cells that are lit, over whatever ground they have: a row of a group or a draft has a
+   ground of its own. The list of transactions lights its rows itself. */
+@media (hover: hover) {
+  table:not(.tx) > tbody > tr:hover > * {
+    background-image: linear-gradient(var(--hover), var(--hover));
+  }
+}
+
+/* Where a row is a card (see the tables of a phone below) the room around its cells is its
+   own, so it is the card that is lit, and not the cells in the middle of it. */
+@media (hover: hover) and (max-width: 40rem) {
+  table.stack > tbody > tr:hover {
+    background-image: linear-gradient(var(--hover), var(--hover));
+  }
+
+  table.stack > tbody > tr:hover > * {
+    background-image: none;
+  }
+}
+
+@media (hover: hover) and (max-width: 30rem) {
+  table.balances > tbody > tr:hover {
+    background-image: linear-gradient(var(--hover), var(--hover));
+  }
+
+  table.balances > tbody > tr:hover > * {
+    background-image: none;
+  }
 }
 
 tbody th[scope="row"] {
@@ -571,10 +775,24 @@ tfoot td {
   border-bottom: 0;
 }
 
+/* The figures of a table are in the fixed-width face, a little smaller: its digits are
+   wider, and a table has many beside each other. */
 .num {
   text-align: right;
   white-space: nowrap;
+  font-family: var(--mono);
+  font-size: 0.92em;
   font-variant-numeric: tabular-nums;
+}
+
+.num .num {
+  font-size: 1em;
+}
+
+/* The heading of a column of figures is a label like the others, not a figure. */
+thead .num {
+  font-family: inherit;
+  font-size: 0.75rem;
 }
 
 /* A note that takes the place of the figures of a row: it spans them, right-aligned
@@ -586,12 +804,15 @@ tfoot td {
 
 .amt {
   white-space: nowrap;
+  font-family: var(--mono);
   font-variant-numeric: tabular-nums;
 }
 
 .unit {
   color: var(--muted);
+  font-family: var(--mono);
   font-size: 0.8em;
+  letter-spacing: 0.02em;
 }
 
 th.num {
@@ -600,6 +821,12 @@ th.num {
 
 .neg {
   color: var(--neg);
+}
+
+/* A gain, where a page marks one: it is written with its plus sign, as a loss is with its
+   minus. What is said under it in a small line keeps its own colour. */
+.pos {
+  color: var(--pos);
 }
 
 .line {
@@ -727,7 +954,7 @@ th.num {
   display: inline-block;
   max-width: 100%;
   padding: 0.1rem 0.45rem;
-  border-radius: 6px;
+  border-radius: 4px;
   background: var(--surface-2);
   color: var(--muted);
   font-size: 0.75rem;
@@ -800,6 +1027,37 @@ details > ul {
   fill: var(--bar);
 }
 
+/* The bars of a chart grow to their length as the page comes in: those that lie, from the
+   left, and those that stand, from the foot. */
+@media (prefers-reduced-motion: no-preference) {
+  .chart-bar,
+  .chart-bar-hl,
+  .chart-fill,
+  .chart-fill-over {
+    transform-box: fill-box;
+    transform-origin: left center;
+    animation: grow-along 0.5s var(--ease) both;
+  }
+
+  .chart-columns .chart-bar,
+  .chart-columns .chart-bar-hl {
+    transform-origin: center bottom;
+    animation-name: grow-up;
+  }
+}
+
+@keyframes grow-along {
+  from {
+    transform: scaleX(0);
+  }
+}
+
+@keyframes grow-up {
+  from {
+    transform: scaleY(0);
+  }
+}
+
 .chart-bar-hl {
   fill: var(--bar-hl);
 }
@@ -868,10 +1126,6 @@ table.wide {
 }
 
 @media (max-width: 40rem) {
-  .site-nav a {
-    padding: 0.55rem 0.5rem;
-  }
-
   .month-nav {
     gap: 0.5rem;
   }
@@ -1065,7 +1319,7 @@ table.wide {
    overflow-wrap, as the last resort. */
 
 .tx-wrap {
-  border-radius: 12px;
+  border-radius: var(--radius);
 }
 
 .tx {
@@ -1390,16 +1644,16 @@ table.wide {
 
 /* The overview is a home screen of cards: a headline of what the accounts hold, a card for
    each thing worth a look, two charts, then the accounts by kind. A card is the surface one
-   level above the page, with a hairline and round corners and nothing else: no shadow, no
-   gradient. What a card is about is a small muted title, the figure under it is large and
+   level above the page, with a hairline, corners a little round, and a faint light at its
+   top; no shadow. What a card is about is a small muted title, the figure under it is large and
    in tabular figures, and what is only a note is small and muted. */
 
 .card {
   min-width: 0;
   padding: 1rem 1.1rem;
-  background: var(--surface);
+  background: linear-gradient(180deg, var(--surface-hi), var(--surface) 4rem);
   border: 1px solid var(--border);
-  border-radius: 14px;
+  border-radius: var(--radius);
 }
 
 /* The head of a card: what it is about on the left, where it goes on to on the right. */
@@ -1422,11 +1676,12 @@ table.wide {
 }
 
 .card-title {
+  display: block;
   margin: 0 0 0.5rem;
-  font-size: 0.8125rem;
+  font-size: 0.78rem;
   font-weight: 600;
   line-height: 1.5;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.06em;
   color: var(--muted);
 }
 
@@ -1440,18 +1695,24 @@ table.wide {
 
 /* The headline: the figure of the base currency is the largest thing on the page, and the
    other instruments are a row under it, each with its own code. A number is never broken in
-   the middle: it is the code of the instrument that may go to the next line. */
+   the middle: it is the code of the instrument that may go to the next line. The card has
+   an edge of the accent and a faint light of it behind the figure. */
 .hero {
   margin: 0.5rem 0 1rem;
   padding: 1.25rem 1.4rem 1.1rem;
+  background:
+    radial-gradient(42rem 12rem at 0% 0%, var(--glow), transparent 70%),
+    linear-gradient(180deg, var(--surface-hi), var(--surface) 6rem);
+  border-top-color: var(--accent);
 }
 
 .hero-figure {
   margin: 0.2rem 0 0.15rem;
-  font-size: clamp(1.75rem, 8vw, 2.75rem);
+  font-family: var(--mono);
+  font-size: clamp(1.6rem, 7.4vw, 2.6rem);
   font-weight: 700;
   line-height: 1.1;
-  letter-spacing: -0.015em;
+  letter-spacing: -0.03em;
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
@@ -1468,7 +1729,7 @@ table.wide {
 }
 
 /* A figure of more characters is written smaller, by how many it has (the page says which): at
-   the 28px that the figure of most has on a 320px screen, one of twenty characters is wider than
+   the 25.6px that the figure of most has on a 320px screen, one of twenty characters is wider than
    the card. The largest is set so that even twenty-four, the figure of a number of fourteen
    digits with its sign, is inside it. */
 .hero-m .hero-figure {
@@ -1486,6 +1747,19 @@ table.wide {
 
 .hero-sub .unit {
   font-size: 0.85em;
+}
+
+/* On a phone a part of such a line may be longer than the card is wide. Each part is a box
+   of its own: one that fits is kept whole, on a line of its own if it must be, and only one
+   that is wider than the card goes on to a next line between its words. A figure is still
+   never broken. */
+@media (max-width: 30rem) {
+  .hero-sub .nowrap {
+    display: inline-block;
+    max-width: 100%;
+    white-space: normal;
+    vertical-align: top;
+  }
 }
 
 .hero-note {
@@ -1548,9 +1822,11 @@ table.wide {
 
 .stat-figure {
   margin: 0.1rem 0 0.2rem;
-  font-size: 1.75rem;
+  font-family: var(--mono);
+  font-size: 1.6rem;
   font-weight: 700;
   line-height: 1.2;
+  letter-spacing: -0.02em;
   font-variant-numeric: tabular-nums;
 }
 
@@ -1639,7 +1915,7 @@ table.wide {
   min-width: 0;
   padding: 0.65rem 0.85rem;
   background: var(--surface-2);
-  border-radius: 10px;
+  border-radius: var(--radius);
 }
 
 .due-name {
@@ -1948,7 +2224,15 @@ table.wide {
   color: var(--text);
   background-color: var(--surface);
   border: 1px solid var(--control-border);
-  border-radius: 8px;
+  border-radius: var(--radius);
+  transition: border-color var(--t) var(--ease), box-shadow var(--t) var(--ease);
+}
+
+/* The field that is being filled in has the edge of the accent and a faint light of it. */
+.entry input:focus,
+.entry select:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--glow);
 }
 
 .entry .entry-amount {
@@ -1974,7 +2258,7 @@ table.wide {
   background: var(--surface);
   border: 1px solid var(--border);
   border-left: 3px solid var(--accent);
-  border-radius: 8px;
+  border-radius: var(--radius);
 }
 
 .notice-refused {
