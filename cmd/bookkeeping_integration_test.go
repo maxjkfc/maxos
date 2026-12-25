@@ -515,13 +515,49 @@ func TestTheToolsLeaveTheDraftsOfAnImportAlone(t *testing.T) {
 		Lines:         []usecase.CategoryLine{{CategoryID: b.lunch.ID, Amount: dec("50")}},
 	})).Transaction.ID.String()
 	b.retire()
-	b.ok("confirm_drafts", map[string]any{"ids": []string{imported}}, &struct{}{})
-	b.ok("discard_draft", map[string]any{"id": other}, &struct{}{})
-	if n := b.count(`SELECT count(*) FROM fin_transaction WHERE status = 'confirmed'`); n != 1 {
-		t.Errorf("%d confirmed, want the one of the import", n)
-	}
 	if d := b.drafts(); len(d) != 1 || d[0].ID != mine.Draft.ID {
-		t.Errorf("listed %+v, want only the draft of the tools", d)
+		t.Errorf("listed %+v after the import was retired, want only the draft of the tools still", d)
+	}
+	b.ok("discard_draft", map[string]any{"id": other}, &struct{}{})
+	// One of the tools and one of the import are confirmed together.
+	b.ok("confirm_drafts", map[string]any{"ids": []string{mine.Draft.ID, imported}}, &struct{}{})
+	if n := b.count(`SELECT count(*) FROM fin_transaction WHERE status = 'confirmed'`); n != 2 {
+		t.Errorf("%d confirmed, want the one of the tools and the one of the import", n)
+	}
+	if n := b.count(`SELECT count(*) FROM fin_transaction WHERE status = 'draft'`); n != 0 {
+		t.Errorf("%d drafts left, want none", n)
+	}
+}
+
+// An instalment plan and an opening balance of the import are what no tool records: once
+// the import is retired too, nothing could put one back, so the tools take neither back.
+// A plan goes whole through its first transaction, the periods that were charged too.
+func TestTheToolsKeepWhatNothingCouldRecordAgain(t *testing.T) {
+	b := newBooks(t)
+	ctx, twd := context.Background(), uuid.MustParse("00000000-0000-7000-8000-000000000001")
+	plan := made(b.ledger.RecordExpense.RecordExpense(ctx, usecase.RecordExpenseInput{
+		RecordDetails: usecase.RecordDetails{IdempotencyKey: "moze:00000003", OccurredOn: day},
+		AccountID:     &b.cash.ID, InstrumentID: twd,
+		Lines: []usecase.CategoryLine{{CategoryID: b.lunch.ID, Amount: dec("300")}},
+		Instalments: &usecase.InstalmentSchedule{Periods: []usecase.InstalmentPeriod{
+			{DueOn: day.AddDate(0, 1, 0), Principal: dec("150")}, {DueOn: day.AddDate(0, 2, 0), Principal: dec("150")},
+		}},
+	})).Transaction.ID
+	opening := made(b.ledger.SetOpeningBalance.SetOpeningBalance(ctx, usecase.SetOpeningBalanceInput{
+		RecordDetails: usecase.RecordDetails{IdempotencyKey: "moze:00000004", OccurredOn: day.AddDate(0, 0, -1)},
+		AccountID:     b.cash.ID, InstrumentID: twd, Amount: dec("-500"),
+	})).Transaction.ID
+	b.retire()
+
+	for _, id := range []uuid.UUID{plan, opening} {
+		b.refused("discard_draft", map[string]any{"id": id.String()}, "cannot record again", "Nothing was changed")
+	}
+	// Confirming is not taking back: the plan is confirmed whole, and the opening.
+	b.ok("confirm_drafts", map[string]any{"ids": []string{plan.String(), opening.String()}}, &struct{}{})
+	b.refused("void_transaction", map[string]any{"id": plan.String()}, "part of an instalment plan", "cannot record again")
+	b.refused("void_transaction", map[string]any{"id": opening.String()}, "an opening balance", "cannot record again")
+	if n := b.count(`SELECT count(*) FROM fin_transaction WHERE status = 'confirmed'`); n != 4 {
+		t.Errorf("%d confirmed, want the plan, its two periods and the opening", n)
 	}
 }
 

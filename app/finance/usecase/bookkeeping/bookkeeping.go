@@ -65,6 +65,21 @@ func (s *Service) left(ctx context.Context, t usecase.Transaction) (bool, error)
 	return retired == nil, err
 }
 
+// kept is a *NotRecordableError for a transaction of an import that nothing could record
+// again once it is gone: one of an instalment plan, which goes whole through its origin,
+// and an opening balance. The tools record neither.
+func kept(t usecase.Transaction) error {
+	switch {
+	case t.InboxItemID != nil:
+		return nil
+	case t.PlanID != nil:
+		return &usecase.NotRecordableError{ID: t.ID, What: "part of an instalment plan"}
+	case t.Kind == string(model.KindOpening):
+		return &usecase.NotRecordableError{ID: t.ID, What: "an opening balance"}
+	}
+	return nil
+}
+
 // ConfirmNotedDrafts looks at every transaction before it confirms any. One that
 // another call confirms in between makes the ledger refuse them all, and asking again
 // finds it confirmed.
@@ -138,6 +153,9 @@ func (s *Service) DiscardNotedDraft(ctx context.Context, id uuid.UUID) (bool, er
 		}
 		return false, err
 	}
+	if err := kept(t); err != nil {
+		return false, err
+	}
 	err = s.d.Discard.DiscardDraft(ctx, id)
 	if errors.Is(err, model.ErrNotFound) {
 		return false, nil // another call discarded it in between
@@ -160,6 +178,11 @@ func (s *Service) VoidNotedTransaction(ctx context.Context, id uuid.UUID) (useca
 	dir, err := s.directory(ctx)
 	if err != nil {
 		return usecase.VoidNotedTransactionOutput{}, err
+	}
+	if t.Status != string(model.StatusVoid) {
+		if err := kept(t); err != nil {
+			return usecase.VoidNotedTransactionOutput{}, err
+		}
 	}
 	if t.Status == string(model.StatusVoid) {
 		return usecase.VoidNotedTransactionOutput{Transaction: dir.named(t), AlreadyVoid: true}, nil

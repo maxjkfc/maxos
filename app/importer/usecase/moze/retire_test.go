@@ -9,8 +9,8 @@ import (
 	"github.com/maxjkfc/maxos/app/importer/usecase/port/in/usecase"
 )
 
-// Once the owner has retired the import, what changes the ledger refuses before it reads
-// a file or the ledger, and what only reads still runs.
+// Once the owner has retired the import, what changes the ledger refuses and changes
+// nothing, and what only reads still runs.
 func TestARetiredImportRecordsConfirmsAndVoidsNothing(t *testing.T) {
 	w := newWorld(t, fixture(), fixtureMapping()).reviewed()
 	w.apply()

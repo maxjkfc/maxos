@@ -113,7 +113,7 @@ func addListDraftsTool(s *sdk.Server, list usecase.ListNotedDrafts) {
 }
 
 type confirmInput struct {
-	IDs []string `json:"ids" jsonschema:"The ids of the drafts the owner confirmed, from list_drafts or the result of a record tool."`
+	IDs []string `json:"ids" jsonschema:"The ids of the drafts the owner confirmed, from list_drafts or the result of a record tool; once the import is retired, those of its drafts too, from find_transactions. The first transaction of an instalment plan stands for all of it."`
 }
 
 type confirmOutput struct {
@@ -163,6 +163,7 @@ func addDiscardDraftTool(s *sdk.Server, discard usecase.DiscardNotedDraft) {
 	sdk.AddTool(s, &sdk.Tool{
 		Name: "discard_draft",
 		Description: "Delete one draft that the owner says is wrong or not wanted. The owner's original words stay in the inbox. " +
+			"A draft of an import (recorded_by_tools false), which can be discarded once the owner has retired the import, has no words there: it is gone for good, so say so before. " +
 			"A confirmed transaction cannot be discarded: void it.",
 		Annotations: &sdk.ToolAnnotations{
 			Title: "Discard draft", IdempotentHint: true, DestructiveHint: new(true), OpenWorldHint: new(false),

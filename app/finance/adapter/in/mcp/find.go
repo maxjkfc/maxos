@@ -81,7 +81,7 @@ func addVoidTransactionTool(s *sdk.Server, void usecase.VoidNotedTransaction) {
 		Description: "Take back one confirmed transaction that is wrong: it stops counting in balances and budgets, and stays as a record. This cannot be undone. " +
 			"To correct one, void it and record it again with a new idempotency_key. " +
 			"Call it only after the owner has seen this very transaction and said, in their latest message, to take it back. " +
-			"While the import is in use, only what these tools recorded can be voided (recorded_by_tools); once the owner has retired it, any confirmed transaction can. A draft is discarded instead.",
+			"While the import is in use, only what these tools recorded can be voided (recorded_by_tools); once the owner has retired it, any confirmed transaction can, but an opening balance and an instalment plan of the import, which these tools cannot record again. A draft is discarded instead.",
 		Annotations: &sdk.ToolAnnotations{
 			Title: "Void transaction", IdempotentHint: true, DestructiveHint: new(true), OpenWorldHint: new(false),
 		},

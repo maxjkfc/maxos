@@ -671,7 +671,8 @@ func TestARetiredImportChangesNothing(t *testing.T) {
 	e.must("apply")
 	before := len(e.transactions(e.ledger()))
 
-	if out := e.must("retire"); !strings.Contains(out, "什麼都沒有動") || !strings.Contains(out, "--yes") {
+	// It says how many drafts of the import wait, whose months lose their balance adjustments.
+	if out := e.must("retire"); !strings.Contains(out, "什麼都沒有動") || !strings.Contains(out, "--yes") || !strings.Contains(out, "筆匯入的草稿沒有確認") {
 		t.Errorf("retire without --yes printed:\n%s", out)
 	}
 	e.must("apply") // it is still in use
@@ -686,8 +687,15 @@ func TestARetiredImportChangesNothing(t *testing.T) {
 	if after := len(e.transactions(e.ledger())); after != before {
 		t.Errorf("%d transactions after the refusals, want the %d there were", after, before)
 	}
-	if out, err := e.moze("status"); err != nil {
+	if out, err := e.moze("status"); err != nil || !strings.Contains(out, "匯入已在") {
 		t.Errorf("status after retiring: %v\n%s", err, out)
+	}
+	// With no export left, it is still the retirement that is told, not the missing file.
+	if err := os.Remove(filepath.Join(e.dir, "MOZE_20260401_000000.csv")); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := e.moze("apply"); err == nil || !strings.Contains(err.Error(), "匯入已經停用") {
+		t.Errorf("apply with no export after retiring: err = %v, printed:\n%s", err, out)
 	}
 	if out := e.must("retire", "--yes"); !strings.Contains(out, "已經在") {
 		t.Errorf("retire again printed:\n%s", out)
