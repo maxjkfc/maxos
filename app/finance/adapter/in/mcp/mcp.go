@@ -118,7 +118,7 @@ func NewRegistrar(p Ports) mcpserver.Registrar {
 type transaction struct {
 	ID          string    `json:"id" jsonschema:"Id of the transaction, for confirm_drafts, discard_draft and void_transaction."`
 	Status      string    `json:"status" jsonschema:"draft until the owner confirms it, then confirmed; void once it is taken back."`
-	ByTools     bool      `json:"recorded_by_tools" jsonschema:"False for one of an import, which these tools can show and, but for its posting date, not change."`
+	ByTools     bool      `json:"recorded_by_tools" jsonschema:"False for one of an import, which these tools can show and, but for its posting date, not change while the import is in use."`
 	Kind        string    `json:"kind"`
 	Date        string    `json:"date" jsonschema:"The day it happened, YYYY-MM-DD."`
 	PostedOn    string    `json:"posted_on,omitempty" jsonschema:"The day the bank put it on the statement of the card, when it is set."`
@@ -262,6 +262,7 @@ func explain(err error, outcome string) error {
 		name      *usecase.UnknownNameError
 		noRate    *usecase.RateUnavailableError
 		notNoted  *usecase.NotNotedError
+		notAgain  *usecase.NotRecordableError
 		keyLength *model.IdempotencyKeyLengthError
 		reference *catalogusecase.ReferenceError
 	)
@@ -279,9 +280,11 @@ func explain(err error, outcome string) error {
 	case errors.As(err, &noRate):
 		return fmt.Errorf("%w. %s. Ask the owner for the amount in TWD and give it in amount_twd, or try again later; do not guess it", err, outcome)
 	case errors.Is(err, model.ErrPendingDrafts):
-		return fmt.Errorf("refused: %w. %s. What the ledger says the account holds is not known until they are: show them to the owner with find_transactions (status draft, this account). Those of an import are for the owner to confirm, not for these tools", err, outcome)
+		return fmt.Errorf("refused: %w. %s. What the ledger says the account holds is not known until they are: show them to the owner with find_transactions (status draft, this account). Those of an import are for the owner to confirm, not for these tools, until the owner has retired the import", err, outcome)
 	case errors.As(err, &notNoted):
-		return fmt.Errorf("%w, so they cannot change it. Leave it to the owner", err)
+		return fmt.Errorf("%w, so they cannot change it while the import that recorded it is in use. Leave it to the owner: only they can retire the import, with `maxos import moze retire`, and it cannot be undone", err)
+	case errors.As(err, &notAgain):
+		return fmt.Errorf("refused: %w, and the import is retired, so nothing could. %s. Tell the owner that it stays as it is", err, noChange)
 	case errors.Is(err, usecase.ErrChargeMaybeRecorded):
 		return fmt.Errorf("refused: %w. %s. Show the owner what is in maybe_recorded_as of get_recurring_charges: link it when it is this charge, and record with not_recorded_yet when it is not", err, outcome)
 	case errors.Is(err, usecase.ErrChargeSettled):

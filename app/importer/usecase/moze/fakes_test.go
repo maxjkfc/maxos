@@ -68,6 +68,8 @@ type fakeLedger struct {
 	// pageSize makes ListTransactions return pages of this size at most; 0 is as asked.
 	pageSize int
 	created  map[string]int
+	// retired is when the owner retired the import, or nil.
+	retired *time.Time
 	// ticks is the clock of the ledger: every creation and every void is a second later
 	// than the one before.
 	ticks int
@@ -93,9 +95,11 @@ func (f *fakeLedger) ledger() moze.Ledger {
 		RecordExchange: f, RecordTrade: f, RecordDealing: f, RecordReward: f, RecordBillInstalment: f,
 		SetOpeningBalance: f, Reconcile: f, ConfirmTransactions: f, ListTransactions: f, GetBalances: f,
 		CreateArea: f, ListAreas: f, CreateProject: f, ListProjects: f, CreateParty: f, ListParties: f,
-		CreateTag: f, ListTags: f, DiscardDraft: f,
+		CreateTag: f, ListTags: f, DiscardDraft: f, GetImportRetirement: f,
 	}
 }
+
+func (f *fakeLedger) GetImportRetirement(context.Context) (*time.Time, error) { return f.retired, nil }
 
 // ---- reference data
 

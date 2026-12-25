@@ -143,7 +143,7 @@ func wantSameSchema(t *testing.T, name string, got, want []string) {
 // latestVersion is the version of the newest migration, which the test database is
 // at. The tests of an older migration begin at its version, by rolling the newer
 // ones back, which an empty database lets them do.
-const latestVersion = 17
+const latestVersion = 18
 
 // atVersion returns a database that has the migrations up to the version applied:
 // the template has them all, so the newer ones are rolled back.
@@ -1134,6 +1134,34 @@ func TestMigration0015GoesDownUnlessAGoalIsSet(t *testing.T) {
 		t.Fatalf("up to 0015 again: %v", err)
 	}
 	wantSameSchema(t, "the schema after up again", schema(t, pool), atFifteen)
+}
+
+func TestMigration0018GoesDownUnlessTheImportIsRetired(t *testing.T) {
+	ctx := context.Background()
+	pool, provider := atVersion(t, 18)
+	if _, err := pool.Exec(ctx, `INSERT INTO fin_import_retired DEFAULT VALUES`); err != nil {
+		t.Fatalf("retire the import: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO fin_import_retired (single) VALUES (false)`); err == nil || pgError(t, err).ConstraintName != "fin_import_retired_single_check" {
+		t.Errorf("a second row: %v", err)
+	}
+	if _, err := provider.Down(ctx); err == nil {
+		t.Fatal("Down succeeded and dropped that the owner retired the import")
+	}
+	if _, err := pool.Exec(ctx, `DELETE FROM fin_import_retired`); err != nil {
+		t.Fatalf("clear it, which the refusal has to have left: %v", err)
+	}
+	if _, err := provider.Down(ctx); err != nil {
+		t.Fatalf("Down with none: %v", err)
+	}
+	atSeventeen := schema(t, pool)
+	if _, err := provider.UpTo(ctx, 18); err != nil {
+		t.Fatalf("up to 0018 again: %v", err)
+	}
+	if _, err := provider.Down(ctx); err != nil {
+		t.Fatalf("Down again: %v", err)
+	}
+	wantSameSchema(t, "the schema after up and down again", schema(t, pool), atSeventeen)
 }
 
 func TestMigration0017GoesDownUnlessABandIsSet(t *testing.T) {

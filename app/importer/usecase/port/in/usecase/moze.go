@@ -496,6 +496,11 @@ func (e *LaterStartError) Error() string {
 // Is tells ErrLaterStart.
 func (e *LaterStartError) Is(target error) bool { return target == ErrLaterStart }
 
+// ErrRetired is returned by Apply, Confirm and Void once the owner has retired the
+// import: the ledger is changed with its own tools from then on, which the import would
+// take for something to put back. Verify and Status, which change nothing, still run.
+var ErrRetired = errors.New("the import is retired")
+
 // ErrUnknownMonth is returned for a month that the export has nothing in.
 var ErrUnknownMonth = errors.New("the export has nothing in that month")
 

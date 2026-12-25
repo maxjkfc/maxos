@@ -65,6 +65,9 @@ func open(plan model.Plan, st *state, month string) (drafts, notApplied, adjustm
 // confirmed.
 func (a *Importer) Confirm(ctx context.Context, in usecase.ConfirmInput) (usecase.ConfirmOutput, error) {
 	out := usecase.ConfirmOutput{Month: in.Month}
+	if err := a.inUse(ctx); err != nil {
+		return out, err
+	}
 	ld, err := a.inputs.load(ctx, in.Files)
 	if err != nil {
 		return out, err

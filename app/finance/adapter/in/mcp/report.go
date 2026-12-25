@@ -156,7 +156,7 @@ func changeAccountTool(s *sdk.Server, uc usecase.ChangeAccount) {
 		Description: "Change one thing of an account of the owner: its name, the closing day and payment due day of a card, or archive one that is no longer used. " +
 			"One change a call, and only after the owner said so: it takes effect at once. " +
 			"A new name changes what every transaction of the account is listed under. " +
-			"An account that has imported transactions can be neither renamed nor archived with these tools: the import knows it by its name, and does not run while it is archived. " +
+			"While the import is in use, an account that has imported transactions can be neither renamed nor archived with these tools: the import knows it by its name, and does not run while it is archived. " +
 			"The days of a card are not kept by date: changing them cuts the statements of the past again. " +
 			"An account is archived only when it holds nothing, has no instalment still to be charged and no draft that moves it; archiving cannot be undone with these tools. " +
 			"The kind and the institution of an account cannot be changed, and an account cannot be deleted.",
@@ -166,10 +166,10 @@ func changeAccountTool(s *sdk.Server, uc usecase.ChangeAccount) {
 			Account: in.Account, NewName: in.NewName, ClosingDay: in.ClosingDay, PaymentDueDay: in.PaymentDueDay, ClearDays: in.ClearDays, Archive: in.Archive,
 		})
 		if errors.Is(err, usecase.ErrAccountHolds) {
-			return nil, changeAccountOutput{}, fmt.Errorf("%w. %s. Tell the owner what stands in the way. A balance is moved out with record_transfer or put right with reconcile_account, and the draft that makes has to be confirmed; a draft is confirmed or discarded, and one of an import is for the owner to confirm, not for these tools; instalments have to be charged to the end. Then call again", err, noChange)
+			return nil, changeAccountOutput{}, fmt.Errorf("%w. %s. Tell the owner what stands in the way. A balance is moved out with record_transfer or put right with reconcile_account, and the draft that makes has to be confirmed; a draft is confirmed or discarded, and one of an import is for the owner to confirm, not for these tools, until the owner has retired the import; instalments have to be charged to the end. Then call again", err, noChange)
 		}
 		if errors.Is(err, usecase.ErrAccountImported) {
-			return nil, changeAccountOutput{}, fmt.Errorf("%w. %s. Tell the owner that such an account cannot be renamed or archived with these tools: with another name the import would take all of its transactions for changed, and archived it would stop the import from running. The days of a card can still be changed", err, noChange)
+			return nil, changeAccountOutput{}, fmt.Errorf("%w. %s. Tell the owner that such an account cannot be renamed or archived with these tools: with another name the import would take all of its transactions for changed, and archived it would stop the import from running. The days of a card can still be changed. Only the owner can retire the import, with `maxos import moze retire`, and it cannot be undone", err, noChange)
 		}
 		if err != nil {
 			return nil, changeAccountOutput{}, explainSet(err)

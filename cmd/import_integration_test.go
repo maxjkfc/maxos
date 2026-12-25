@@ -661,6 +661,52 @@ func (e importEnv) anExpenseCategory(l ledger) uuid.UUID {
 	return out.Categories[0].ID
 }
 
+// Retiring says what it does and changes nothing until it is told to with --yes. Then the
+// commands that change the ledger refuse, those that only read still run, and asking again
+// says since when.
+func TestARetiredImportChangesNothing(t *testing.T) {
+	e := newImportEnv(t)
+	e.must("plan")
+	e.review()
+	e.must("apply")
+	before := len(e.transactions(e.ledger()))
+
+	// It says how many drafts of the import wait, whose months lose their balance adjustments.
+	if out := e.must("retire"); !strings.Contains(out, "什麼都沒有動") || !strings.Contains(out, "--yes") || !strings.Contains(out, "筆匯入的草稿沒有確認") {
+		t.Errorf("retire without --yes printed:\n%s", out)
+	}
+	e.must("apply") // it is still in use
+	// While drafts of the import are left, --yes alone is not enough.
+	if out, err := e.moze("retire", "--yes"); err == nil || !strings.Contains(err.Error(), "--with-drafts") {
+		t.Errorf("retire --yes with drafts left: err = %v, printed:\n%s", err, out)
+	}
+	e.must("apply") // and still in use
+	if out := e.must("retire", "--yes", "--with-drafts"); !strings.Contains(out, "匯入已停用") || strings.Contains(out, "先 confirm") {
+		t.Errorf("retire --yes --with-drafts printed:\n%s", out)
+	}
+	for _, args := range [][]string{{"apply"}, {"confirm", "--month", "2026-01"}, {"void"}} {
+		if out, err := e.moze(args...); err == nil || !strings.Contains(err.Error(), "匯入已經停用") {
+			t.Errorf("%v after retiring: err = %v, printed:\n%s", args, err, out)
+		}
+	}
+	if after := len(e.transactions(e.ledger())); after != before {
+		t.Errorf("%d transactions after the refusals, want the %d there were", after, before)
+	}
+	if out, err := e.moze("status"); err != nil || !strings.Contains(out, "匯入已在") {
+		t.Errorf("status after retiring: %v\n%s", err, out)
+	}
+	// With no export left, it is still the retirement that is told, not the missing file.
+	if err := os.Remove(filepath.Join(e.dir, "MOZE_20260401_000000.csv")); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := e.moze("apply"); err == nil || !strings.Contains(err.Error(), "匯入已經停用") {
+		t.Errorf("apply with no export after retiring: err = %v, printed:\n%s", err, out)
+	}
+	if out := e.must("retire", "--yes", "--with-drafts"); !strings.Contains(out, "已經在") {
+		t.Errorf("retire again printed:\n%s", out)
+	}
+}
+
 func TestImportRefusesToApplyBeforeTheMappingIsReviewed(t *testing.T) {
 	e := newImportEnv(t)
 	out, err := e.moze("apply")

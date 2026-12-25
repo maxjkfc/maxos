@@ -845,4 +845,13 @@ func TestTheOwnerChangesAnAccount(t *testing.T) {
 	if n := b.count(`SELECT count(*) FROM fin_account WHERE archived_at IS NOT NULL`); n != 1 {
 		t.Errorf("%d accounts are archived, want the wallet alone", n)
 	}
+	// Once the owner has retired the import, no account is known by its name any more: the
+	// one of the import is renamed, and archived, as it holds nothing.
+	b.retire()
+	b.ok("change_account", map[string]any{"account": "CUBE卡", "new_name": "新卡"}, &struct{}{})
+	got = account{}
+	b.ok("change_account", map[string]any{"account": "新卡", "archive": true}, &got)
+	if !got.Archived {
+		t.Errorf("the account of the import after the import was retired: %s", said(got))
+	}
 }

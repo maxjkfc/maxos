@@ -69,7 +69,9 @@ func (s *Service) ChangeAccount(ctx context.Context, in usecase.ChangeAccountInp
 			return usecase.ChangeAccountOutput{}, fmt.Errorf("the transactions of the account: %w", failed)
 		}
 		if use.Unnoted {
-			return usecase.ChangeAccountOutput{}, usecase.ErrAccountImported
+			if failed := s.importInUse(ctx); failed != nil {
+				return usecase.ChangeAccountOutput{}, failed
+			}
 		}
 		// The table takes two names that differ in letter case or spaces, and the tools
 		// could then tell neither from the other.
@@ -86,6 +88,19 @@ func (s *Service) ChangeAccount(ctx context.Context, in usecase.ChangeAccountInp
 	return usecase.ChangeAccountOutput{
 		Name: changed.Name, Kind: changed.Kind, ClosingDay: changed.ClosingDay, PaymentDueDay: changed.PaymentDueDay, Archived: changed.ArchivedAt != nil,
 	}, nil
+}
+
+// importInUse is ErrAccountImported unless the owner has retired the import, which then
+// knows no account by its name any more.
+func (s *Service) importInUse(ctx context.Context) error {
+	retired, err := s.d.GetImportRetirement.GetImportRetirement(ctx)
+	if err != nil {
+		return err
+	}
+	if retired == nil {
+		return usecase.ErrAccountImported
+	}
+	return nil
 }
 
 // holdsNothing is ErrAccountHolds, with what it holds, unless the account holds nothing
@@ -116,7 +131,9 @@ func (s *Service) holdsNothing(ctx context.Context, id uuid.UUID, dir *directory
 	}
 	// The import refuses to run while an account that its export names is archived.
 	if use.Unnoted {
-		return usecase.ErrAccountImported
+		if err := s.importInUse(ctx); err != nil {
+			return err
+		}
 	}
 	if use.Drafted {
 		held = append(held, "a draft that moves it, which would count once it is confirmed")

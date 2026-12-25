@@ -16,6 +16,9 @@ import (
 // void is not in the way any more, and is not listed again.
 func (a *Importer) Void(ctx context.Context, in usecase.VoidInput) (usecase.VoidOutput, error) {
 	var out usecase.VoidOutput
+	if err := a.inUse(ctx); err != nil {
+		return out, err
+	}
 	ld, err := a.inputs.load(ctx, in.Files)
 	if err != nil {
 		return out, err

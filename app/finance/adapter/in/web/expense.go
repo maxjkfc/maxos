@@ -744,7 +744,10 @@ func kindOfForm(r *http.Request) string {
 
 func draftRefused(err error) error {
 	var notNoted *usecase.NotNotedError
+	var notAgain *usecase.NotRecordableError
 	switch {
+	case errors.As(err, &notAgain):
+		return &webserver.Error{Status: http.StatusBadRequest, Message: "這是匯入的分期計畫或期初餘額，捨棄之後記不回來，不能在這裡處理。", Err: err}
 	case errors.As(err, &notNoted):
 		return &webserver.Error{Status: http.StatusBadRequest, Message: "這筆不是在這裡或由 AI 記的，不能在這裡處理。", Err: err}
 	case errors.Is(err, model.ErrNotDraft):

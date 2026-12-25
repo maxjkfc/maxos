@@ -9,6 +9,7 @@
 package moze
 
 import (
+	"context"
 	"time"
 
 	"go.uber.org/fx"
@@ -57,6 +58,7 @@ type Ledger struct {
 	VoidTransaction      finance.VoidTransaction
 	ListTransactions     finance.ListTransactions
 	GetBalances          finance.GetBalances
+	GetImportRetirement  finance.GetImportRetirement
 
 	CreateArea    catalog.CreateArea
 	ListAreas     catalog.ListAreas
@@ -85,6 +87,18 @@ type Importer struct {
 	ledger Ledger
 	// loc is where the user lives: the time of day of a row is read in it.
 	loc *time.Location
+}
+
+// inUse is usecase.ErrRetired once the owner has retired the import.
+func (a *Importer) inUse(ctx context.Context) error {
+	retired, err := a.ledger.GetImportRetirement.GetImportRetirement(ctx)
+	if err != nil {
+		return err
+	}
+	if retired != nil {
+		return usecase.ErrRetired
+	}
+	return nil
 }
 
 // NewImporter returns the use cases that work on the ledger. loc is the timezone

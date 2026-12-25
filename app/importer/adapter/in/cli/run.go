@@ -478,6 +478,8 @@ func Refusal(w io.Writer, err error) error {
 		writeOrphans(&b, orphan.Orphans)
 		fmt.Fprintln(&b, "把它們作廢（執行 void），執行 apply 依現在的對照重記，再確認。")
 		out = fmt.Errorf("有 %d 筆已確認的交易在匯出裡找不到對應的列，什麼都沒有確認", len(orphan.Orphans))
+	case errors.Is(err, usecase.ErrRetired):
+		return errors.New("匯入已經停用，什麼都沒有動：帳本現在用 AI 的工具與手機記帳來改。status 與 verify 還能看")
 	case errors.Is(err, usecase.ErrUnknownMonth):
 		return errors.New("匯出裡沒有這個月份的資料")
 	case errors.Is(err, usecase.ErrNotApplied):

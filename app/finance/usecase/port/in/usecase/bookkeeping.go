@@ -14,7 +14,8 @@ import (
 // The use cases of this file are the ledger as a model works it for the owner: things
 // are named, not identified, the words of the owner are kept in the inbox, and what
 // was done already can be asked for again. They act only on the drafts that were noted
-// this way: a draft of an import is confirmed by the import. Reading is of all.
+// this way: a draft of an import is confirmed by the import, until the owner has retired
+// the import (see RetireImport). Reading is of all.
 //
 // Names are matched without regard to case and spaces, among the entries in use. A
 // category is named by its path, "parent/child", or by its own name when only one
@@ -62,8 +63,21 @@ func (e *RateUnavailableError) Unwrap() error { return e.Err }
 var ErrWorthTooLittle = errors.New("is worth less than the ledger can hold")
 
 // NotNotedError is returned for a transaction that was not noted, such as one of an
-// import.
+// import, while the import is in use (see RetireImport).
 type NotNotedError struct{ ID uuid.UUID }
+
+// NotRecordableError is returned for discarding or voiding a transaction of an import
+// that the tools have no way to record again, once the import is retired and could not
+// either: an instalment plan, which would go whole, its periods that were charged
+// too, and an opening balance. What is the sort of thing it is.
+type NotRecordableError struct {
+	ID   uuid.UUID
+	What string
+}
+
+func (e *NotRecordableError) Error() string {
+	return fmt.Sprintf("transaction %s is %s of the import, which these tools cannot record again", e.ID, e.What)
+}
 
 func (e *NotNotedError) Error() string {
 	return fmt.Sprintf("transaction %s was not recorded with these tools", e.ID)
@@ -319,7 +333,8 @@ type DiscardNotedDraft interface {
 	DiscardNotedDraft(ctx context.Context, id uuid.UUID) (discarded bool, err error)
 }
 
-// VoidNotedTransaction voids a confirmed transaction that was noted, which stops
+// VoidNotedTransaction voids a confirmed transaction that was noted, or any once the
+// import is retired but what nothing could record again (a *NotRecordableError), which stops
 // counting and stays as a record. One that is void already is left as it is, so that
 // the call can be repeated.
 type VoidNotedTransaction interface {
@@ -475,7 +490,8 @@ type AddAccountInput struct {
 // tools is neither renamed nor archived (ErrAccountImported): the import that made them
 // knows the account by its name, and would take every one of them for changed or add an
 // account of the old name, and it does not run while an account that its export names is
-// archived. Of the days of a card, the one that is not given stays as it is, and ClearDays
+// archived. Once the owner has retired the import (see RetireImport) such an account is
+// changed as any other. Of the days of a card, the one that is not given stays as it is, and ClearDays
 // takes both away. An account that still holds something, has instalments still to be
 // charged, or has a draft that moves it, is not archived (ErrAccountHolds, which says
 // what): the reports would go on counting what nothing can be recorded against.

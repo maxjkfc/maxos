@@ -16,6 +16,9 @@ import (
 // export does not cover is told, and left alone. An export that begins after the
 // import in the ledger does is refused first, before anything is made or changed.
 func (a *Importer) Apply(ctx context.Context, in usecase.ApplyInput) (usecase.ApplyOutput, error) {
+	if err := a.inUse(ctx); err != nil {
+		return usecase.ApplyOutput{}, err
+	}
 	ld, err := a.inputs.load(ctx, in.Files)
 	if err != nil {
 		return usecase.ApplyOutput{}, err
