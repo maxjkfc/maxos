@@ -18,12 +18,11 @@ type investmentsView struct {
 	// Total has the sums of those that everything is known of.
 	Total  investmentFigures
 	Return *returnView
-	// Benchmark is nil when there is none to compare with; NoBenchmark says why when something
-	// is held all the same, and is empty otherwise.
-	Benchmark   *benchmarkView
-	NoBenchmark string
-	Dividends   amountView
-	Incomplete  bool
+	// Benchmarks are the markets that what is held is set beside, each with its figures or
+	// with why it has none.
+	Benchmarks []benchmarkView
+	Dividends  amountView
+	Incomplete bool
 	// Estimated is whether any of the rows is.
 	Estimated bool
 	// Corrected is whether the owner set the cost of any.
@@ -51,9 +50,15 @@ type investmentRow struct {
 	investmentFigures
 }
 
+// benchmarkOf is what is set beside each market, as the page says it.
+var benchmarkOf = map[usecase.BenchmarkMarket]string{usecase.MarketStock: "股票與基金", usecase.MarketCrypto: "加密貨幣"}
+
 // benchmarkView is what the same money would have come to in the market.
 type benchmarkView struct {
-	Code              string
+	// Of is what is set beside the market, and Code what it is measured by.
+	Of, Code string
+	// Gap is why there are no figures, and empty when there are.
+	Gap               string
 	Held, Value, Lead amountView
 	// Behind is whether the market did better.
 	Behind      bool
@@ -135,16 +140,18 @@ func buildInvestments(r *refs, in usecase.GetInvestmentsOutput) investmentsView 
 		Day: webserver.FormatDate(in.Day), Incomplete: in.Incomplete,
 		Total:     figures(in.Cost, in.Value, in.Unrealised, &in.Realised),
 		Return:    returnOf(in.Return),
-		Dividends: r.base(in.Dividends), NoBenchmark: string(in.NoBenchmark),
+		Dividends: r.base(in.Dividends),
 	}
-	if b := in.Benchmark; b != nil {
-		v.Benchmark = &benchmarkView{
-			Code: b.Code, Held: r.base(b.Held), Value: r.base(b.Value), Lead: r.base(b.Lead.Abs()), Behind: b.Lead.IsNegative(),
-			Own: *returnOf(&b.Own), Market: *returnOf(&b.Market), Without: b.Without,
+	for _, b := range in.Benchmarks {
+		view := benchmarkView{Of: benchmarkOf[b.Market], Code: b.Code, Gap: string(b.Gap), Without: b.Without}
+		if b.Gap == "" {
+			view.Held, view.Value, view.Lead, view.Behind = r.base(b.Held), r.base(b.Value), r.base(b.Lead.Abs()), b.Lead.IsNegative()
+			view.Own, view.Market = *returnOf(&b.Own), *returnOf(&b.Return)
+			if !b.PriceOn.Equal(in.Day) {
+				view.PriceOn = webserver.FormatDate(b.PriceOn)
+			}
 		}
-		if !b.PriceOn.Equal(in.Day) {
-			v.Benchmark.PriceOn = webserver.FormatDate(b.PriceOn)
-		}
+		v.Benchmarks = append(v.Benchmarks, view)
 	}
 	for _, i := range in.Investments {
 		instrument, _ := r.instrument(i.InstrumentID)

@@ -591,39 +591,60 @@ func TestTheInvestmentsAreSetBesideTheMarket(t *testing.T) {
 		Annualised bool
 		Since      string
 	}
-	type held struct {
-		Return    *rate
-		Gap       string `json:"no_benchmark"`
-		Benchmark *struct {
-			Code    string
-			Without []string
-			Held    string `json:"held_value_twd"`
-			Value   string `json:"value_twd"`
-			PriceOn string `json:"price_of"`
-			Lead    string `json:"lead_twd"`
-			Own     rate   `json:"own_return"`
-			Market  rate   `json:"market_return"`
-		}
+	type market struct {
+		Market  string
+		Code    string
+		Gap     string `json:"no_benchmark"`
+		Without []string
+		Held    string `json:"held_value_twd"`
+		Value   string `json:"value_twd"`
+		PriceOn string `json:"price_of"`
+		Lead    string `json:"lead_twd"`
+		Own     *rate  `json:"own_return"`
+		Return  *rate  `json:"market_return"`
 	}
-	// The market has no prices: the return is told, and why there is nothing to set beside it.
+	type held struct {
+		Return     *rate
+		Benchmarks []market
+	}
+	said := func(m market) string {
+		if m.Gap != "" {
+			return fmt.Sprint(m.Market, " ", m.Code, " ", m.Gap, " ", m.Without, " ", m.Held, m.Value, m.Lead, m.Own == nil && m.Return == nil)
+		}
+		return fmt.Sprint(m.Market, " ", m.Code, " ", m.PriceOn, " ", m.Held, " ", m.Value, " ", m.Lead, " ", *m.Own, " ", *m.Return, " ", m.Without)
+	}
+	// The coin is beside bitcoin, which it is: the same money is worth the same, and it leads by nothing.
+	coins := "crypto BTC 2026-11-14 36000 36000 0 {20 false 2026-10-05} {20 false 2026-10-05} []"
 	var out held
 	b.ok("get_investments", map[string]any{}, &out)
-	if out.Return == nil || out.Return.Percent != "20" || out.Benchmark != nil || out.Gap != "no_prices" {
-		t.Fatalf("without the prices of the market: %+v", out)
+	if out.Return == nil || out.Return.Percent != "20" || len(out.Benchmarks) != 1 || said(out.Benchmarks[0]) != coins {
+		t.Fatalf("the coin alone: %+v", out)
 	}
-	// It went from 50 to 55 since: the 30,000 would be 33,000, and the coin is 3,000 ahead.
+	// A share is beside the market of shares, which has no prices: that is told, with no figures.
+	b.ok("add_instrument", map[string]any{"code": "2330", "name": "台積電", "kind": "stock"}, &struct{}{})
+	b.prices["2330"] = map[string]string{"2026-10-05": "1000", "2026-11-14": "1200"}
+	b.ok("record_trade", asked(map[string]any{
+		"date": "2026-10-05", "direction": "buy", "instrument": "2330", "quantity": "10", "account": "海妖", "cash_account": "國泰銀行", "currency": "TWD", "amount": "10000",
+	}), &got)
+	b.confirm(got.Draft.ID)
+	out = held{}
+	b.ok("get_investments", map[string]any{}, &out)
+	if len(out.Benchmarks) != 2 || said(out.Benchmarks[0]) != "stock 0050 no_prices [] true" || said(out.Benchmarks[1]) != coins {
+		t.Fatalf("without the prices of the market of shares: %+v", out.Benchmarks)
+	}
+	// It went from 50 to 55 since: the 10,000 would be 11,000, and the share is 1,000 ahead.
 	b.prices["0050"] = map[string]string{"2026-10-02": "50", "2026-11-13": "55"}
 	out = held{}
 	b.ok("get_investments", map[string]any{}, &out)
-	if m := out.Benchmark; m == nil || out.Gap != "" || len(m.Without) != 0 ||
-		fmt.Sprintln(m.Code, m.PriceOn, m.Held, m.Value, m.Lead, m.Own, m.Market) != "0050 2026-11-13 36000 33000 3000 {20 false 2026-10-05} {10 false 2026-10-05}\n" {
-		t.Errorf("beside the market: %+v", out.Benchmark)
+	if len(out.Benchmarks) != 2 || said(out.Benchmarks[0]) != "stock 0050 2026-11-13 12000 11000 1000 {20 false 2026-10-05} {10 false 2026-10-05} []" || said(out.Benchmarks[1]) != coins {
+		t.Errorf("beside the markets: %+v", out.Benchmarks)
 	}
-	// The owner says what it had cost: that is not what it was worth, and nothing is left to compare.
+	// The owner says what the coin had cost: that is not what it was worth, and its market has
+	// nothing left to compare; that of the share is as it was.
 	b.ok("set_average_cost", map[string]any{"instrument": "BTC", "average_cost": "2500000", "currency": "TWD"}, &struct{}{})
 	out = held{}
 	b.ok("get_investments", map[string]any{}, &out)
-	if out.Return == nil || out.Benchmark != nil || out.Gap != "nothing_comparable" {
+	if out.Return == nil || len(out.Benchmarks) != 2 || said(out.Benchmarks[1]) != "crypto BTC nothing_comparable [BTC] true" || out.Benchmarks[0].Gap != "" {
 		t.Errorf("with a cost that was set: %+v", out)
 	}
 }

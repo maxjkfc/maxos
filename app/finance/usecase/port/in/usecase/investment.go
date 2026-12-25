@@ -135,18 +135,32 @@ type GetInvestmentsOutput struct {
 	// that of any that is held or was paid for cannot be told. One that only paid dividends,
 	// and was never recorded as held, is not in it.
 	Return *InvestmentReturn
-	// Benchmark is what the same money would have come to in the market. It is nil without a
-	// Return, when nothing is held any more, and when it cannot be told: NoBenchmark says why
-	// then, and is empty otherwise.
-	Benchmark   *InvestmentBenchmark
-	NoBenchmark BenchmarkGap
+	// Benchmarks are what the same money would have come to in the market of what it was put
+	// in: one for each of BenchmarkMarkets that something is still held of, in their order,
+	// unless the return of anything of that market cannot be told. One that cannot be worked
+	// out has its Gap, and no figures. A market does not wait for the other, nor for Return.
+	Benchmarks []InvestmentBenchmark
 	// Incomplete tells that something is not known, and is in none of the sums it belongs to.
 	Incomplete bool
 }
 
-// BenchmarkCode is what the investments are compared with: the fund that holds the fifty
-// largest companies of Taiwan, with its dividends put back into it.
-const BenchmarkCode = "0050"
+// BenchmarkMarket is a market that investments are compared with, by what they are.
+type BenchmarkMarket string
+
+const (
+	// MarketStock is that of stocks and funds: the fund that holds the fifty largest
+	// companies of Taiwan, with its dividends put back into it.
+	MarketStock BenchmarkMarket = "stock"
+	// MarketCrypto is that of crypto: bitcoin, in TWD at the rate of each day.
+	MarketCrypto BenchmarkMarket = "crypto"
+)
+
+// BenchmarkMarkets are the markets, in the order they are given.
+var BenchmarkMarkets = []BenchmarkMarket{MarketStock, MarketCrypto}
+
+// BenchmarkCodes are what each market is measured by. They are fixed: the owner cannot
+// choose another.
+var BenchmarkCodes = map[BenchmarkMarket]string{MarketStock: "0050", MarketCrypto: "BTC"}
 
 // BenchmarkGap is why there is no benchmark though something is held and its return is told.
 type BenchmarkGap string
@@ -164,10 +178,10 @@ const (
 	BenchmarkNothingComparable BenchmarkGap = "nothing_comparable"
 )
 
-// InvestmentBenchmark is what some of the investments would be worth today had every payment
-// of theirs bought BenchmarkCode on its day instead, and each that came out sold as much of
+// InvestmentBenchmark is what the investments of a market would be worth today had every
+// payment of theirs bought Code on its day instead, and each that came out sold as much of
 // it: purchases, what sales and dividends gave, and what was first recorded at the price of
-// its day. Its prices have the dividends put back in, and no fee and no tax is counted.
+// its day. The prices of 0050 have the dividends put back in; no fee and no tax is counted.
 //
 // It is of the investments whose payments are all such. One whose cost the owner set, or
 // that a reconciliation or a change of shares put right, counts at a cost that is not what
@@ -176,13 +190,18 @@ const (
 //
 // Held is what the investments that are in it are worth and Own their return; Value is what
 // the market would be worth at its last price, which is of PriceOn: today, or the last day
-// before it that it was traded on, or that the source answered for. Market is the return of
-// the same payments on it, worked out as Own is. Lead is Held less Value: below nothing when the market did
-// better.
+// before it that it was traded on, or that the source answered for. Return is the return of
+// the same payments on it, worked out as Own is. Lead is Held less Value: below nothing when
+// the market did better.
 type InvestmentBenchmark struct {
-	Code              string
+	// Market is which of the markets it is, and Code what that is measured by.
+	Market BenchmarkMarket
+	Code   string
+	// Gap is why the rest is not told, and empty when it is. Without is told either way.
+	Gap               BenchmarkGap
 	PriceOn           time.Time
 	Held, Value, Lead decimal.Decimal
-	Own, Market       InvestmentReturn
-	Without           []string
+	// Own is the return of the investments, and Return that of the market.
+	Own, Return InvestmentReturn
+	Without     []string
 }
