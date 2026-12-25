@@ -7,12 +7,13 @@
 {{if .Total.Unrealised}}<p class="hero-sub muted"><span class="nowrap">現值 {{template "amount" .Total.Value}}</span>　<span class="nowrap">成本 {{template "amount" .Total.Cost}}</span>{{with .Total.Rate}}　{{.}}{{end}}</p>
 {{end}}<p class="hero-sub muted"><span class="nowrap">已實現損益 {{template "amount" .Total.Realised}}</span>　<span class="nowrap">領過的股利 {{template "amount" .Dividends}}</span></p>
 {{with .Return}}<p class="hero-sub muted"><span class="nowrap">報酬率 <span class="amt{{if .Negative}} neg{{end}}">{{.Percent}}</span></span>　<span class="nowrap">{{.Note}}，自 {{.Since}}</span></p>
-{{end}}{{with .Benchmark}}<p class="hero-sub muted"><span class="nowrap">和大盤對照{{if .Without}}（不含 {{template "missing" .Without}}）{{end}}：</span><span class="nowrap">你的現值 {{template "amount" .Held}}</span>　<span class="nowrap">報酬率 <span class="amt{{if .Own.Negative}} neg{{end}}">{{.Own.Percent}}</span>（{{.Own.Note}}）</span></p>
+{{end}}{{range .Benchmarks}}{{if eq .Gap ""}}<p class="hero-sub muted"><span class="nowrap">{{.Of}}和 {{.Code}} 對照{{if .Without}}（不含 {{template "missing" .Without}}）{{end}}：</span><span class="nowrap">你的現值 {{template "amount" .Held}}</span>　<span class="nowrap">報酬率 <span class="amt{{if .Own.Negative}} neg{{end}}">{{.Own.Percent}}</span>（{{.Own.Note}}）</span></p>
 <p class="hero-sub muted"><span class="nowrap">同樣的錢同一天買 {{.Code}}：現值 {{template "amount" .Value}}</span>　<span class="nowrap">報酬率 <span class="amt{{if .Market.Negative}} neg{{end}}">{{.Market.Percent}}</span>（{{.Market.Note}}）</span>　<span class="nowrap">你{{if .Behind}}少{{else}}多{{end}} {{template "amount" .Lead}}</span></p>
-<p class="hero-note muted small">和大盤對照：把每一筆錢，投入的改成同一天照收盤價買 {{.Code}}（元大台灣50），拿回的改成同一天賣掉同樣金額，看今天值多少。它的價格把股利加回去再投入，沒有算手續費與稅。兩個報酬率是同一批錢、同一種算法；一個標了年化、另一個沒有時不能直接比，看多或少的金額。{{.Code}} 是台股：持有的多半是加密貨幣或別的市場時，只能參考。{{if .Without}}訂正過成本，或已經持有時對帳又補了、扣了數量的標的不在對照裡：那些數量照平均成本算，不是那天的市價，沒辦法拿同樣的錢去買大盤。{{end}}{{if .PriceOn}}{{.Code}} 用的是 {{.PriceOn}} 的收盤價。{{end}}</p>
-{{end}}{{if eq .NoBenchmark "no_prices"}}<p class="hero-sub muted">查不到 0050 的價格，這次沒有和大盤對照。</p>
-{{else if eq .NoBenchmark "short"}}<p class="hero-sub muted">沒有和大盤對照：照你拿回錢的日子與金額，有一天拿回的比同樣的錢放在 0050 會有的還多，沒辦法照樣從它拿出來。這不代表現在誰多誰少；漏記了買進也會這樣。</p>
-{{else if eq .NoBenchmark "nothing_comparable"}}<p class="hero-sub muted">沒有和大盤對照：持有的標的都訂正過成本，或已經持有時對帳又補了、扣了數量，那些成本不是那天的市價，沒辦法拿同樣的錢去買大盤。</p>
+{{if .PriceOn}}<p class="hero-sub muted small">{{.Code}} 用的是 {{.PriceOn}} 的價格。</p>
+{{end}}{{else if eq .Gap "no_prices"}}<p class="hero-sub muted">查不到 {{.Code}} 的價格，這次沒有拿{{.Of}}和它對照。</p>
+{{else if eq .Gap "short"}}<p class="hero-sub muted">{{.Of}}沒有和 {{.Code}} 對照：照你拿回錢的日子與金額，有一天拿回的比同樣的錢放在 {{.Code}} 會有的還多，沒辦法照樣從它拿出來。這不代表現在誰多誰少；漏記了買進也會這樣。</p>
+{{else if eq .Gap "nothing_comparable"}}<p class="hero-sub muted">{{.Of}}沒有和 {{.Code}} 對照：{{template "missing" .Without}} 都訂正過成本，或已經持有時對帳又補了、扣了數量，那些成本不是那天的市價，沒辦法拿同樣的錢去買 {{.Code}}。</p>
+{{end}}{{end}}{{if .Benchmarks}}<p class="hero-note muted small">對照的算法：把每一筆錢，投入的改成同一天照收盤價買對照的標的，拿回的改成同一天賣掉同樣金額，看今天值多少；沒有算手續費與稅。股票與基金對 0050（元大台灣50），它的價格把股利加回去再投入；它是台股，持有的多半是別的市場時只能參考。加密貨幣對 BTC，以每天的匯率換算成 TWD，所以包含匯率的漲跌；持有的 BTC 是和自己比，不多也不少。兩個報酬率是同一批錢、同一種算法；一個標了年化、另一個沒有時不能直接比，看多或少的金額。訂正過成本，或已經持有時對帳又補了、扣了數量的標的不在對照裡（上面寫「不含」的）：那些數量照平均成本算，不是那天的市價。這兩個標的是固定的，不能換。</p>
 {{end}}{{if .Incomplete}}<p class="hero-sub">有標的缺少價格或匯率，沒有算進它缺的合計。</p>
 {{end}}<p class="hero-note muted small">到今天（{{.Day}}）為止已確認的非幣別標的。成本是平均成本，不分帳戶；用外幣付的以付款當天的匯率換算，所以損益包含匯率的漲跌。手續費與交易稅是支出，不算進成本；股利是收入，不算進損益。報酬率是投入的錢賺了多少：今天的現值，加上賣的時候拿回的與領過的股利，減去買的時候付的，除以最多同時投入的錢；那是整段期間的，不換算成一年。錢投入滿一年的（照金額加權）才寫成一年的，標「年化」，放得久的錢算得重。訂正過成本的，從訂正那天算起；成本「含估計」的，報酬率也是。算不出來的寫「—」。</p>
 </section>

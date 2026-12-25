@@ -281,7 +281,7 @@ type withMarket struct {
 }
 
 func (w withMarket) Prices(ctx context.Context, i rate.Instrument, from, to time.Time) ([]rate.Rate, error) {
-	if i.Code != usecase.BenchmarkCode {
+	if i.Code != usecase.BenchmarkCodes[usecase.MarketStock] {
 		if i.Adjusted {
 			w.t.Errorf("%s was asked for adjusted, which values nothing that is held", i.Code)
 		}
@@ -302,12 +302,23 @@ func (w withMarket) Prices(ctx context.Context, i rate.Instrument, from, to time
 	return out, nil
 }
 
-func benchmarked(out usecase.GetInvestmentsOutput) string {
-	b := out.Benchmark
-	if b == nil {
-		return "none: " + string(out.NoBenchmark)
+// benchmarked is what the stocks and funds are beside their market, and besideCoins what the
+// crypto is beside its own.
+func benchmarked(out usecase.GetInvestmentsOutput) string { return beside(out, usecase.MarketStock) }
+
+func besideCoins(out usecase.GetInvestmentsOutput) string { return beside(out, usecase.MarketCrypto) }
+
+func beside(out usecase.GetInvestmentsOutput, market usecase.BenchmarkMarket) string {
+	for _, b := range out.Benchmarks {
+		switch {
+		case b.Market != market:
+		case b.Gap != "":
+			return fmt.Sprint("none: ", b.Gap, " without ", b.Without)
+		default:
+			return fmt.Sprint(b.Code, " of ", b.PriceOn.Format("01-02"), ": ", b.Held, " (", returned(&b.Own), ") against ", b.Value, " (", returned(&b.Return), ") leads by ", b.Lead, " without ", b.Without)
+		}
 	}
-	return fmt.Sprint(b.Code, " of ", b.PriceOn.Format("01-02"), ": ", b.Held, " (", returned(&b.Own), ") against ", b.Value, " (", returned(&b.Market), ") leads by ", b.Lead, " without ", b.Without)
+	return "none"
 }
 
 // The market was at 40, at 50 the day before the 1st of September, at 60, and is at 80 since
@@ -324,40 +335,56 @@ func TestTheSameMoneyIsPutIntoTheMarketOnTheSameDays(t *testing.T) {
 		p.trade("2026-10-01", stock, "-5", "600")
 		return p
 	}
-	// 20 units of the market and 8 more, less 10, are 18, which are worth 1,440.
+	// Each is beside its own market. The shares: 20 units of the market less 10 are 10, which
+	// are worth 800. The coin, which never moved: 400 bought as much of itself as is worth 400.
+	coins := "BTC of 11-14: 500 (25 false 2026-09-01) against 400 (0 false 2026-09-01) leads by 100 without []"
 	p := bought()
 	out := p.read(t)
-	if got, want := returned(out.Return)+"; "+benchmarked(out), "33.3 false 2026-08-03; 0050 of 11-13: 1000 (33.3 false 2026-08-03) against 1440 (70 false 2026-08-03) leads by -440 without []"; got != want {
+	if got, want := returned(out.Return)+"; "+benchmarked(out), "33.3 false 2026-08-03; 0050 of 11-13: 500 (37.5 false 2026-08-03) against 800 (75 false 2026-08-03) leads by -300 without []"; got != want {
 		t.Errorf("%s, want %s", got, want)
 	}
-	// A dividend of 60 came out of the coin when the market was at 60: a unit less of it.
-	p.dividend("2026-10-01", coin, "60")
-	if got, want := benchmarked(p.read(t)), "0050 of 11-13: 1000 (38.3 false 2026-08-03) against 1360 (68.3 false 2026-08-03) leads by -360 without []"; got != want {
+	if got := besideCoins(out); got != coins {
+		t.Errorf("the coin: %s, want %s", got, coins)
+	}
+	if len(out.Benchmarks) != 2 || out.Benchmarks[0].Market != usecase.MarketStock {
+		t.Errorf("%d markets, want that of the shares and then that of the coin", len(out.Benchmarks))
+	}
+	// A dividend of 60 came out of the shares when the market was at 60: a unit less of it.
+	p.dividend("2026-10-01", stock, "60")
+	if got, want := benchmarked(p.read(t)), "0050 of 11-13: 500 (45 false 2026-08-03) against 720 (72.5 false 2026-08-03) leads by -220 without []"; got != want {
 		t.Errorf("with a dividend: %s, want %s", got, want)
 	}
 
-	// Without its prices there is none, and that is told; the return is as it was.
+	// Without its prices a market has no figures, and that is told; the return is as it was,
+	// and so is the other market.
 	p = bought()
 	p.prices = withMarket{t: t}
-	if got, want := returned(p.read(t).Return)+"; "+benchmarked(p.read(t)), "33.3 false 2026-08-03; none: no_prices"; got != want {
+	out = p.read(t)
+	if got, want := returned(out.Return)+"; "+benchmarked(out), "33.3 false 2026-08-03; none: no_prices without []"; got != want {
 		t.Errorf("with the source down: %s, want %s", got, want)
+	}
+	if got := besideCoins(out); got != coins {
+		t.Errorf("the coin with the source of the other market down: %s, want %s", got, coins)
 	}
 	// A price that is missing for a day that money went in on tells nothing either.
 	p.prices = withMarket{t, map[string]string{"2026-10-01": "60", "2026-11-13": "80"}}
-	if got, want := benchmarked(p.read(t)), "none: no_prices"; got != want {
+	if got, want := benchmarked(p.read(t)), "none: no_prices without []"; got != want {
 		t.Errorf("without the price of the first day: %s, want %s", got, want)
 	}
 	// The 600 that came out are more than the market would have been worth: that is another reason.
 	p.prices = withMarket{t, map[string]string{"2026-08-03": "40", "2026-08-31": "50", "2026-10-01": "10", "2026-11-13": "80"}}
-	if got, want := benchmarked(p.read(t)), "none: short"; got != want {
+	if got, want := benchmarked(p.read(t)), "none: short without []"; got != want {
 		t.Errorf("sold short: %s, want %s", got, want)
 	}
-	// Once nothing is held, there is nothing to compare, and nothing is missing.
+	// A market that nothing is held of any more is not there, and nothing is missing.
 	p = bought()
 	p.trade("2026-10-02", stock, "-5", "500")
+	if out := p.read(t); out.Return == nil || benchmarked(out) != "none" || besideCoins(out) != coins {
+		t.Errorf("the shares sold: %s; %s; %s", returned(out.Return), benchmarked(out), besideCoins(out))
+	}
 	p.trade("2026-10-02", coin, "-1", "500")
-	if out := p.read(t); out.Return == nil || benchmarked(out) != "none: " {
-		t.Errorf("sold: %s; %s", returned(out.Return), benchmarked(out))
+	if out := p.read(t); out.Return == nil || len(out.Benchmarks) != 0 {
+		t.Errorf("sold: %s; %+v", returned(out.Return), out.Benchmarks)
 	}
 }
 
@@ -368,37 +395,39 @@ func TestWhatCountsAtACostThatIsNotItsValueIsNotSetBesideTheMarket(t *testing.T)
 		p.trade("2026-09-01", coin, "1", "400")   // worth 500
 		return p
 	}
-	// The coin alone: 400 bought 8 units of the market, which are worth 640.
-	coinOnly := "0050 of 11-13: 500 (25 false 2026-09-01) against 640 (60 false 2026-09-01) leads by -140 without [2330]"
+	// The shares are named as what their market is without, and it has no figures; the coin
+	// is beside its own market as it was.
+	apart := "none: nothing_comparable without [2330]"
+	coins := "BTC of 11-14: 500 (25 false 2026-09-01) against 400 (0 false 2026-09-01) leads by 100 without []"
 
 	// The owner said on the 1st of November what the shares had cost: that is not what they
 	// were worth that day, and the market cannot be given as much on it.
 	p := held()
 	p.cost("2026-11-01", stock, "90")
 	out := p.read(t)
-	if got := benchmarked(out); got != coinOnly || out.Return == nil {
-		t.Errorf("with a cost that was set: %s, want %s", got, coinOnly)
+	if got := benchmarked(out); got != apart || besideCoins(out) != coins || out.Return == nil {
+		t.Errorf("with a cost that was set: %s and %s, want %s and %s", got, besideCoins(out), apart, coins)
 	}
 	// Five shares that a reconciliation found count at what the others cost.
 	p = held()
 	p.found("2026-09-10", stock, "5")
-	if got := benchmarked(p.read(t)); got != coinOnly {
-		t.Errorf("with shares that were found: %s, want %s", got, coinOnly)
+	if out := p.read(t); benchmarked(out) != apart || besideCoins(out) != coins {
+		t.Errorf("with shares that were found: %s and %s, want %s and %s", benchmarked(out), besideCoins(out), apart, coins)
 	}
-	// Sold since, they are left out all the same, and named: the return of all has them.
+	// Sold since, their market is not there; the return of all has them, and that of the coin has not.
 	p = held()
 	p.cost("2026-11-01", stock, "90")
 	p.trade("2026-11-02", stock, "-10", "4000")
 	out = p.read(t)
-	if got := benchmarked(out); got != coinOnly || returned(out.Return) == returned(&out.Benchmark.Own) {
-		t.Errorf("with a cost that was set, and sold: %s, want %s; of all %s", got, coinOnly, returned(out.Return))
+	if got := benchmarked(out); got != "none" || besideCoins(out) != coins || returned(out.Return) == "25 false 2026-09-01" {
+		t.Errorf("with a cost that was set, and sold: %s and %s; of all %s", got, besideCoins(out), returned(out.Return))
 	}
-	// When that is so of all that is held, there is nothing to compare.
+	// When that is so of all that is held, neither market has figures.
 	p = held()
 	p.cost("2026-11-01", stock, "90")
 	p.cost("2026-11-01", coin, "450")
-	if out := p.read(t); out.Return == nil || benchmarked(out) != "none: nothing_comparable" {
-		t.Errorf("of costs that were all set: %s; %s", returned(out.Return), benchmarked(out))
+	if out := p.read(t); out.Return == nil || benchmarked(out) != apart || besideCoins(out) != "none: nothing_comparable without [BTC]" {
+		t.Errorf("of costs that were all set: %s; %s; %s", returned(out.Return), benchmarked(out), besideCoins(out))
 	}
 }
 
