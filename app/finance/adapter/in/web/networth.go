@@ -110,9 +110,12 @@ type netWorthGroup struct {
 	Title  string
 	Column string
 	Shares []netWorthShare
+	Chart  template.HTML
 }
 
 type netWorthShare struct {
+	// amount is Value as a number, for the chart.
+	amount  decimal.Decimal
 	Label   string
 	Value   amountView
 	Percent string
@@ -197,8 +200,15 @@ func buildNetWorth(r *refs, in usecase.GetNetWorthOutput) netWorthView {
 		}
 		institutions.Shares = append(institutions.Shares, shareView(r, holderLabel(s, label), s.NetWorthShare))
 	}
-	for _, g := range []netWorthGroup{classes, kinds, institutions} {
+	for i, g := range []netWorthGroup{classes, kinds, institutions} {
 		if len(g.Shares) > 0 {
+			// The table has the same numbers: the chart is a picture of it. What is owed
+			// has no bar, and its amount beside the empty track says why.
+			bars := make([]svgchart.Bar, len(g.Shares))
+			for j, s := range g.Shares {
+				bars[j] = svgchart.Bar{Label: s.Label, Value: s.amount, Text: s.Value.Text + " " + s.Value.Unit}
+			}
+			g.Chart = svgchart.HBars(svgchart.Chart{ID: "made-of-" + strconv.Itoa(i), Title: "淨資產" + g.Title}, bars)
 			v.Groups = append(v.Groups, g)
 		}
 	}
@@ -229,7 +239,7 @@ func buildNetWorth(r *refs, in usecase.GetNetWorthOutput) netWorthView {
 		v.Goal = goal
 	}
 	if m := in.Mix; m != nil {
-		mix := &mixView{Compared: m.Compared, Band: webserver.FormatAmount(m.Band, 0), Missing: v.Missing}
+		mix := &mixView{Compared: m.Compared, Band: m.Band.String(), Missing: v.Missing}
 		for _, s := range m.Shares {
 			row := mixRow{
 				Label: netWorthClassLabel(s.Class), Target: webserver.FormatAmount(s.Target, 1) + "%", Percent: percentText(s.Percent), Value: r.base(s.Value), Off: s.Off,
@@ -276,7 +286,7 @@ func holderLabel(s usecase.NetWorthHolderShare, label string) string {
 }
 
 func shareView(r *refs, label string, s usecase.NetWorthShare) netWorthShare {
-	return netWorthShare{Label: label, Value: r.base(s.Value), Percent: percentText(s.Percent)}
+	return netWorthShare{Label: label, Value: r.base(s.Value), Percent: percentText(s.Percent), amount: s.Value}
 }
 
 // percentText writes a share of the net worth, and a dash when there is none to write.

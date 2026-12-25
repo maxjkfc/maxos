@@ -14,7 +14,7 @@ import (
 // mix sets the mix that the owner wants, when there is one, beside what the net worth of
 // today is made of. book is nil when nothing is confirmed, and then there are no lines.
 func (s *Service) mix(ctx context.Context, out *usecase.GetNetWorthOutput, book *priceBook) error {
-	target, err := s.mixes.Get(ctx)
+	target, band, err := s.mixes.Get(ctx)
 	if errors.Is(err, model.ErrNotFound) {
 		return nil
 	}
@@ -32,8 +32,8 @@ func (s *Service) mix(ctx context.Context, out *usecase.GetNetWorthOutput, book 
 			values[class] = values[class].Add(*l.Value)
 		}
 	}
-	mix := &usecase.NetWorthMix{Compared: out.Total.IsPositive(), Band: model.RebalanceBand}
-	for _, sh := range target.Compare(values, out.Total, places) {
+	mix := &usecase.NetWorthMix{Compared: out.Total.IsPositive(), Band: band}
+	for _, sh := range target.Compare(values, out.Total, places, band) {
 		mix.Shares = append(mix.Shares, usecase.NetWorthMixShare{
 			Class: usecase.NetWorthClass(sh.Class), Target: sh.Target, Value: sh.Value,
 			Percent: sh.Percent, TargetValue: sh.TargetValue, Move: sh.Move, Off: sh.Off,
@@ -59,7 +59,11 @@ func (s *Service) SetTargetMix(ctx context.Context, in usecase.SetTargetMixInput
 		if err != nil {
 			return usecase.SetTargetMixOutput{}, err
 		}
-		if err := s.mixes.Set(ctx, mix); err != nil {
+		band, err := model.NewRebalanceBand(in.Band)
+		if err != nil {
+			return usecase.SetTargetMixOutput{}, err
+		}
+		if err := s.mixes.Set(ctx, mix, band); err != nil {
 			return usecase.SetTargetMixOutput{}, fmt.Errorf("set the target mix: %w", err)
 		}
 	}

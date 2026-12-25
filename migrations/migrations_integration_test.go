@@ -143,7 +143,7 @@ func wantSameSchema(t *testing.T, name string, got, want []string) {
 // latestVersion is the version of the newest migration, which the test database is
 // at. The tests of an older migration begin at its version, by rolling the newer
 // ones back, which an empty database lets them do.
-const latestVersion = 16
+const latestVersion = 17
 
 // atVersion returns a database that has the migrations up to the version applied:
 // the template has them all, so the newer ones are rolled back.
@@ -1134,6 +1134,42 @@ func TestMigration0015GoesDownUnlessAGoalIsSet(t *testing.T) {
 		t.Fatalf("up to 0015 again: %v", err)
 	}
 	wantSameSchema(t, "the schema after up again", schema(t, pool), atFifteen)
+}
+
+func TestMigration0017GoesDownUnlessABandIsSet(t *testing.T) {
+	ctx := context.Background()
+	pool, provider := atVersion(t, 16)
+	atSixteen := schema(t, pool)
+	// The mix that was set before there was a band has the band that every mix had.
+	if _, err := pool.Exec(ctx, `INSERT INTO fin_target_mix (base_pct, stock_pct) VALUES (40, 60)`); err != nil {
+		t.Fatalf("set a mix: %v", err)
+	}
+	if _, err := provider.UpTo(ctx, 17); err != nil {
+		t.Fatalf("up to 0017: %v", err)
+	}
+	var band string
+	if err := pool.QueryRow(ctx, `SELECT band_pct::text FROM fin_target_mix`).Scan(&band); err != nil || band != "5" {
+		t.Errorf("the band of the mix there was: %q, %v", band, err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE fin_target_mix SET band_pct = 0`); err == nil || pgError(t, err).ConstraintName != "fin_target_mix_band_check" {
+		t.Errorf("a band of nothing: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE fin_target_mix SET band_pct = 2.5`); err != nil {
+		t.Fatalf("set a band: %v", err)
+	}
+	if _, err := provider.Down(ctx); err == nil {
+		t.Fatal("Down succeeded and dropped the band that the owner set")
+	}
+	if _, err := pool.Exec(ctx, `UPDATE fin_target_mix SET band_pct = 5`); err != nil {
+		t.Fatalf("set it to five, which the refusal has to have left possible: %v", err)
+	}
+	if _, err := provider.Down(ctx); err != nil {
+		t.Fatalf("Down with a band of five: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `DELETE FROM fin_target_mix`); err != nil {
+		t.Fatal(err)
+	}
+	wantSameSchema(t, "the schema after down", schema(t, pool), atSixteen)
 }
 
 func TestMigration0016GoesDownUnlessAMixIsSet(t *testing.T) {

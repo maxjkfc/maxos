@@ -23,10 +23,11 @@
 </table>
 </div>
 {{end}}
-{{if .Groups}}<p class="muted small">同一個淨資產的幾種分法，每一種加起來都是它。欠的錢是負的，所以有的比例會超過 100%；未到期分期算在它的帳戶，往來不在任何帳戶裡，自成一列。</p>
+{{if .Groups}}<p class="muted small">同一個淨資產的幾種分法，每一種加起來都是它。欠的錢是負的，所以有的比例會超過 100%，圖上負的沒有長條；未到期分期算在它的帳戶，往來不在任何帳戶裡，自成一列。</p>
 <div class="panels">
 {{range .Groups}}<section class="panel">
 <h3>{{.Title}}</h3>
+{{.Chart}}
 <table class="stack" role="table">
 <caption class="sr-only">淨資產{{.Title}}的價值與比例</caption>
 <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">{{.Column}}</th><th scope="col" role="columnheader" class="num">價值</th><th scope="col" role="columnheader" class="num">佔淨資產</th></tr></thead>

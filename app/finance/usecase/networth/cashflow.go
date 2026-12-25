@@ -103,7 +103,14 @@ func (p *cashPlan) paying(account uuid.UUID, day time.Time, charge string) *usec
 // GetCashFlow reads the recurring charges, what the net worth reads, with the rates of the
 // currencies that the charges are in, the balances and the accounts, and then the statement
 // that is open of each card that owes, and the plans that are not finished.
-func (s *Service) GetCashFlow(ctx context.Context) (usecase.CashFlow, error) {
+func (s *Service) GetCashFlow(ctx context.Context, in usecase.GetCashFlowInput) (usecase.CashFlow, error) {
+	months := in.Months
+	if months == 0 {
+		months = usecase.CashFlowMonths
+	}
+	if months < 1 || months > usecase.MaxCashFlowMonths {
+		return usecase.CashFlow{}, fmt.Errorf("%w: %d months, and 1 to %d are read", model.ErrCashFlowMonths, months, usecase.MaxCashFlowMonths)
+	}
 	charges, err := s.charges.List(ctx)
 	if err != nil {
 		return usecase.CashFlow{}, fmt.Errorf("list the recurring charges: %w", err)
@@ -137,7 +144,7 @@ func (s *Service) GetCashFlow(ctx context.Context) (usecase.CashFlow, error) {
 	}
 	first := model.MonthOf(today)
 	p := &cashPlan{
-		book: book, today: today, until: model.LastDayOf(first.AddDate(0, usecase.CashFlowMonths-1, 0)),
+		book: book, today: today, until: model.LastDayOf(first.AddDate(0, months-1, 0)),
 		accounts: make(map[uuid.UUID]model.Account, len(accounts)), payments: make(map[cashKey]*usecase.CashPayment),
 		owed: make(map[*usecase.CashPayment]map[uuid.UUID]decimal.Decimal), without: make(map[string]bool),
 	}
@@ -180,8 +187,9 @@ func (s *Service) GetCashFlow(ctx context.Context) (usecase.CashFlow, error) {
 				continue
 			}
 			before, since := f.Unpaid()
-			if before.IsPositive() {
-				pay := p.at(cashKey{account: a.ID, day: closed.DueDate(*a.PaymentDueDay)})
+			// A statement that closed may be due next month, which one month does not look at.
+			if due := closed.DueDate(*a.PaymentDueDay); before.IsPositive() && !due.After(p.until) {
+				pay := p.at(cashKey{account: a.ID, day: due})
 				p.add(pay, &pay.Billed, f.InstrumentID, before)
 			}
 			if pay := p.paying(a.ID, today, ""); pay != nil && since.IsPositive() {
@@ -253,7 +261,7 @@ func (s *Service) GetCashFlow(ctx context.Context) (usecase.CashFlow, error) {
 		return cmp.Or(day(a).Compare(day(b)), cmp.Compare(a.Account, b.Account), bytes.Compare(a.AccountID[:], b.AccountID[:]), cmp.Compare(a.Charge, b.Charge))
 	})
 
-	out.Months = make([]usecase.CashMonth, usecase.CashFlowMonths)
+	out.Months = make([]usecase.CashMonth, months)
 	for i := range out.Months {
 		out.Months[i].Month = first.AddDate(0, i, 0)
 	}

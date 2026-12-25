@@ -1,11 +1,12 @@
 {{define "content"}}{{with .Data}}
-<section class="card hero" aria-labelledby="hero-title">
+{{if .Spans}}<nav class="spans" aria-label="切換要看幾個月">{{range .Spans}}<a href="{{.Href}}"{{if .Selected}} aria-current="true"{{end}}>{{.Label}}</a>{{end}}</nav>
+{{end}}<section class="card hero" aria-labelledby="hero-title">
 <h2 class="card-title" id="hero-title">接下來 {{.Months}} 個月已知要付的</h2>
 <p class="hero-figure">{{template "amount" .Due}}</p>
 <p class="hero-sub muted"><span class="nowrap">帳戶裡的錢 {{template "amount" .Cash}}</span>　<span class="nowrap">付完還剩 {{template "amount" .Left}}</span></p>
 {{with .Short}}<p class="hero-sub">照日期付下去，付到 {{.}} 時帳戶裡的錢就不夠了。這裡沒有算之後的收入。</p>
 {{end}}{{with .Without}}<p class="hero-sub">查不到 {{template "missing" .}} 的匯率，用它持有、欠的與要扣的都沒有算進來。</p>
-{{end}}<p class="hero-note muted small">到今天（{{.Day}}）為止已確認的交易算出來的：信用卡欠的、未到期分期，和今天以後到期的固定扣款，以今天的匯率換算成 TWD。帳戶裡的錢是信用卡與貸款以外各帳戶裡的幣別，股票、基金與加密貨幣要賣才有，不算。還沒發生的消費不在這裡，收入也沒有算，所以這是已知要付的，不是會花多少。也不在這裡的：日期在今天以後的交易、貸款要還的，和到期還沒記的固定扣款（見<a href="/app/recurring">固定扣款</a>）。</p>
+{{end}}<p class="hero-note muted small">到今天（{{.Day}}）為止已確認的交易算出來的：信用卡欠的、未到期分期，和今天以後到期的固定扣款，以今天的匯率換算成 TWD。帳戶裡的錢是信用卡與貸款以外各帳戶裡的幣別，股票、基金與加密貨幣要賣才有，不算。還沒發生的消費不在這裡，收入也沒有算，所以這是已知要付的，不是會花多少。也不在這裡的：繳款日在這 {{.Months}} 個月之後的卡費（已經欠的也是）、日期在今天以後的交易、貸款要還的，和到期還沒記的固定扣款（見<a href="/app/recurring">固定扣款</a>）。</p>
 </section>
 
 <h2>每個月</h2>
@@ -46,6 +47,6 @@
 </table>
 </div>
 <p class="muted small">一張卡在一個繳款日付一次：已結帳還沒繳的，是上一期結帳時欠的減掉之後的繳款與退款；還沒結帳的會隨著消費變多。分期與固定扣款算在它們入帳的那一期。沒有設定結帳日與繳款日的卡，現在欠的整筆列在最前面，之後的分期與固定扣款列在入帳那天。固定扣款提早幾天記了的，到期日之前會算兩次。</p>
-{{else}}<p class="empty">沒有已知要付的。</p>
+{{else}}<p class="empty">這 {{$.Data.Months}} 個月沒有已知要付的。</p>
 {{end}}
 {{end}}{{end}}
