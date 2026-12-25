@@ -37,6 +37,9 @@ type read struct {
 	Description string `json:"description"`
 }
 
+// family is a category whose name has what cannot be seen: the joiners of an emoji.
+const family = "👨\u200d👩\u200d👧 家庭"
+
 // lunch is an expense that can be noted, with what a test changes of it.
 func lunch(change func(*read)) read {
 	r := read{Kind: "expense", Date: "2026-11-13", Amount: "135", Currency: "TWD", Account: "國泰Cube 信用卡", Category: "飲食/午餐", Merchant: "池上便當", Description: "便當"}
@@ -171,7 +174,7 @@ func (d *desk) GetBookkeepingContext(context.Context) (usecase.BookkeepingContex
 			{Name: "國泰Cube 信用卡", Kind: "card", Currencies: []string{"TWD", "JPY"}}, {Name: "現金", Kind: "cash"},
 			{Name: "房貸", Kind: "loan"},
 		},
-		ExpenseCategories: []string{"交通", "飲食", "飲食/午餐"},
+		ExpenseCategories: []string{"交通", "飲食", "飲食/午餐", family},
 		IncomeCategories:  []string{"薪水"},
 		Currencies:        []string{"JPY", "TWD"},
 		Parties:           []string{"房東"},
@@ -530,5 +533,27 @@ func TestWhatIsNoPictureIsNotTakenAndOneIsReadAtATime(t *testing.T) {
 	}
 	if _, err := s.GetScan(t.Context(), uuid.New()); !errors.Is(err, model.ErrNotFound) {
 		t.Errorf("GetScan of none: %v, want ErrNotFound", err)
+	}
+}
+
+// A name is told to the model as one line, without what cannot be seen in it; what the
+// model chooses is still the account or category of that name, and is noted by it.
+func TestANameThatIsToldAsOneLineIsStillChosen(t *testing.T) {
+	d := newDesk()
+	d.entries = []read{lunch(func(r *read) { r.Category = "👨 👩 👧 家庭" })}
+	s := d.service()
+	out, err := s.RequestScan(t.Context(), png)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.GetScan(t.Context(), out.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(d.notes) != 1 || d.notes[0].Lines[0].Category != family || len(got.Entries) != 1 || got.Entries[0].Category != family || got.Entries[0].TransactionID == nil {
+		t.Errorf("noted %+v; the scan has %+v", d.notes, got.Entries)
+	}
+	if !strings.Contains(d.asked[0].Prompt, "- 👨 👩 👧 家庭\n") {
+		t.Errorf("the model is not told the name as one line:\n%s", d.asked[0].Prompt)
 	}
 }

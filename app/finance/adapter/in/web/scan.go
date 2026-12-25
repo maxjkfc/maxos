@@ -113,15 +113,10 @@ func (h *handlers) requestScan(r *http.Request) (string, error) {
 	if len(sent) == 0 {
 		return back("none")
 	}
-	// One at a time: a second picture is not kept waiting with its bytes held, it is sent back.
-	select {
-	case h.fitting <- struct{}{}:
-	default:
-		return back("busy")
-	}
-	fitted, err := picture.Fit(sent, usecase.MaxScanPicture, maxEdge)
-	<-h.fitting
+	fitted, err := h.fit(sent)
 	switch {
+	case errors.Is(err, errFitting):
+		return back("busy")
 	case errors.Is(err, picture.ErrNotAPicture):
 		return back("kind")
 	case errors.Is(err, picture.ErrTooLarge):
@@ -152,6 +147,22 @@ func (h *handlers) requestScan(r *http.Request) (string, error) {
 		return link(next, url.Values{"waiting": {"1"}}), nil
 	}
 	return next, nil
+}
+
+// errFitting is returned when another picture is being made fit.
+var errFitting = errors.New("another picture is being made fit")
+
+// fit makes the picture fit to send, one at a time: a second picture is not kept waiting
+// with its bytes held, it is sent back. The place is given back whatever comes of it, a
+// panic of a decoder too, which would otherwise leave every later picture sent back.
+func (h *handlers) fit(sent []byte) (picture.Picture, error) {
+	select {
+	case h.fitting <- struct{}{}:
+	default:
+		return picture.Picture{}, errFitting
+	}
+	defer func() { <-h.fitting }()
+	return picture.Fit(sent, usecase.MaxScanPicture, maxEdge)
 }
 
 // scanView is the page of one scan.

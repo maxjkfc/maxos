@@ -142,7 +142,15 @@ func (s *Service) note(ctx context.Context, scan model.Scan, picture advisor.Pic
 		Entries: make([]model.ScanEntry, 0, len(read.Entries)),
 	}
 
-	accounts := paying(names)
+	// The names as the model is told them, which are one line each, and the names they
+	// are: what it chooses is looked up as it was told, and noted as it is called.
+	accounts, categories := map[string]string{}, map[string]string{}
+	for _, name := range paying(names) {
+		accounts[oneLine(name, maxText)] = name
+	}
+	for _, name := range names.ExpenseCategories {
+		categories[oneLine(name, maxText)] = name
+	}
 	// How many transactions like an entry were there before this scan, and how many of
 	// them the entries so far stand for: a list has what was noted before, and may have
 	// the same coffee twice.
@@ -160,9 +168,17 @@ func (s *Service) note(ctx context.Context, scan model.Scan, picture advisor.Pic
 		if day, err := time.Parse(time.DateOnly, strings.TrimSpace(e.Date)); err == nil {
 			entry.Day = &day
 		}
+		if name, ok := accounts[entry.Account]; ok {
+			entry.Account = name
+		}
+		if name, ok := categories[entry.Category]; ok {
+			entry.Category = name
+		}
 		if entry.Account == "" {
 			entry.Account = fallback
 		}
+		_, payable := accounts[oneLine(entry.Account, maxText)]
+		_, known := categories[oneLine(entry.Category, maxText)]
 		skip := func(why model.ScanSkipped) {
 			entry.Skipped = why
 			result.Entries = append(result.Entries, entry)
@@ -190,7 +206,7 @@ func (s *Service) note(ctx context.Context, scan model.Scan, picture advisor.Pic
 		case entry.Category == "":
 			skip(model.ScanSkippedCategory)
 			continue
-		case !slices.Contains(accounts, entry.Account), !slices.Contains(names.ExpenseCategories, entry.Category):
+		case !payable, !known:
 			skip(model.ScanSkippedName)
 			continue
 		}

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/maxjkfc/maxos/pkg/webserver"
 )
@@ -285,5 +286,65 @@ func TestPagesThatOnlyReadTakeNoForm(t *testing.T) {
 	rec := send(pages, "/app/", url.Values{}, map[string]string{"Sec-Fetch-Site": "same-origin"})
 	if rec.Code != http.StatusMethodNotAllowed || rec.Header().Get("Allow") != "GET, HEAD" {
 		t.Errorf("a form to pages that only read: %d, Allow %q", rec.Code, rec.Header().Get("Allow"))
+	}
+}
+
+// slowly sends a form with a file to a real server that gives a request a short time to
+// arrive, pausing in the middle of the file, and returns the status of what came back.
+func slowly(t *testing.T, pause time.Duration) int {
+	t.Helper()
+	pages, err := webserver.NewRegistry((&logBuffer{}).logger(), []webserver.Registrar{func(site *webserver.Site) {
+		site.Templates(formTemplates, "t/*.gohtml")
+		site.Get("/app/{$}", func(*http.Request) (webserver.Page, error) {
+			return webserver.Page{Name: "form", Title: "表單"}, nil
+		})
+		site.PostFiles("/app/files", 100<<10, func(*http.Request) (string, error) { return "/app/", nil })
+	}}).PagesThatWrite(user, tokenGuard, formKey)
+	if err != nil {
+		t.Fatalf("PagesThatWrite: %v", err)
+	}
+	token := tokenOf(t, pages)
+	server := httptest.NewUnstartedServer(pages)
+	server.Config.ReadTimeout = 200 * time.Millisecond
+	server.Start()
+	t.Cleanup(server.Close)
+
+	body, sent := io.Pipe()
+	w := multipart.NewWriter(sent)
+	go func() {
+		_ = w.WriteField("token", token)
+		part, _ := w.CreateFormFile("file", "a.bin")
+		_, _ = part.Write([]byte("the first half"))
+		time.Sleep(pause)
+		_, _ = part.Write([]byte("and the second"))
+		_ = w.Close()
+		_ = sent.Close()
+	}()
+	req, err := http.NewRequestWithContext(t.Context(), "POST", server.URL+"/app/files", body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Host = "maxos.example"
+	req.Header.Set("Content-Type", w.FormDataContentType())
+	req.Header.Set("X-Token", "ok")
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	res, err := client.Do(req)
+	if err != nil {
+		t.Fatalf("the form did not get an answer: %v", err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	return res.StatusCode
+}
+
+// A photograph from a phone takes longer to arrive than a request is given: a form with
+// files has more time, and one that takes longer than that is told so.
+func TestAFormWithAFileHasMoreTimeToArrive(t *testing.T) {
+	if got := slowly(t, 600*time.Millisecond); got != http.StatusSeeOther {
+		t.Errorf("a form that takes longer than a request may: %d, want %d", got, http.StatusSeeOther)
+	}
+	t.Cleanup(webserver.SetUploadTime(300 * time.Millisecond))
+	if got := slowly(t, 900*time.Millisecond); got != http.StatusRequestTimeout {
+		t.Errorf("a form that takes longer than a form with files may: %d, want %d", got, http.StatusRequestTimeout)
 	}
 }

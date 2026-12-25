@@ -43,3 +43,11 @@ func TestTheTokenOfAFormIsOfOneUserAndOfHalfADay(t *testing.T) {
 		t.Errorf("pages that only read give the token %q, want none", got)
 	}
 }
+
+// SetUploadTime gives the tests of the package from outside another time for a form with
+// files to arrive in, and gives back the way to put the old one back.
+func SetUploadTime(d time.Duration) (restore func()) {
+	old := uploadTime
+	uploadTime = d
+	return func() { uploadTime = old }
+}
