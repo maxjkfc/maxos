@@ -401,13 +401,29 @@ func TestTheDraftsAreGoneThroughOnTheirOwnPage(t *testing.T) {
 	// The draft that the page stops at says what was done, once.
 	page = s.page(notedHref + "?done=confirmed&at=" + second)
 	rows = strings.Split(page, `<li class="card"`)
-	if strings.Count(page, `role="status"`) != 1 || !strings.Contains(rows[2], "已確認。") {
+	if strings.Count(page, `role="status"`) != 1 || !strings.Contains(rows[2], "剛才那筆已確認。") {
 		t.Errorf("what was done is not said at the draft:\n%s", page)
 	}
 	// It is said above the list when the draft to stop at is not listed.
 	page = s.page(notedHref + "?done=discarded&at=" + seqID(9).String())
 	if rows = strings.Split(page, `<li class="card"`); strings.Count(page, `role="status"`) != 1 || !strings.Contains(rows[0], "已丟掉那筆草稿。") {
 		t.Errorf("what was done is not said above the list:\n%s", page)
+	}
+	// The only draft has none to go on to: the page comes back with no place to stop at.
+	n.drafts = n.drafts[:1]
+	wantIn(t, s.page(notedHref), `name="next" value=""`)
+	if got := s.send("/app/expenses/"+first+"/confirm", url.Values{fieldFrom: {fromNoted}, fieldNext: {""}}).Header.Get("Location"); got != notedHref+"?done=confirmed" {
+		t.Errorf("the only draft goes to %q", got)
+	}
+	// More than the page lists: the last one listed goes on to the first that is not.
+	n.drafts = nil
+	for i := range notedListed + 1 {
+		n.drafts = append(n.drafts, draft(i+1, "便當"))
+	}
+	page = s.page(notedHref)
+	rows = strings.Split(page, `<li class="card"`)[1:]
+	if len(rows) != notedListed || !strings.Contains(rows[notedListed-1], `name="next" value="`+seqID(notedListed+1).String()+`"`) || !strings.Contains(page, "還有更多") {
+		t.Errorf("%d drafts listed of %d, or the last goes on to none beyond", len(rows), len(n.drafts))
 	}
 	n.drafts = nil
 	wantIn(t, s.page(notedHref), "沒有等著確認的草稿。")

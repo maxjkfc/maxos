@@ -311,6 +311,12 @@ func (h *handlers) expenseForm(r *http.Request) (webserver.Page, error) {
 	return webserver.Page{Name: "expense", Title: "記帳", Nav: navExpense, Data: v}, nil
 }
 
+// saidAtNext is what the draft that the page stops at says was done to the one that went.
+var saidAtNext = map[string]string{
+	"confirmed": "剛才那筆已確認。",
+	"discarded": "剛才那筆已丟掉。",
+}
+
 // notedView is the page of the noted drafts alone.
 type notedView struct {
 	// Done is what was just done, when the page stopped at no draft that could say it.
@@ -329,18 +335,24 @@ func (h *handlers) noted(r *http.Request) (webserver.Page, error) {
 	if err != nil {
 		return webserver.Page{}, fail(err)
 	}
-	drafts, err := h.p.ListNotedDrafts.ListNotedDrafts(ctx, usecase.ListNotedDraftsInput{Limit: notedListed})
+	// One more than is listed: the last that is listed goes on to it.
+	drafts, err := h.p.ListNotedDrafts.ListNotedDrafts(ctx, usecase.ListNotedDraftsInput{Limit: notedListed + 1})
 	if err != nil {
 		return webserver.Page{}, fail(err)
 	}
-	v := notedView{Done: doneMessages[q.Get("done")], MoreDrafts: drafts.HasMore}
-	for _, t := range drafts.Drafts {
+	listed, beyond := drafts.Drafts, ""
+	if len(listed) > notedListed {
+		listed, beyond = listed[:notedListed], listed[notedListed].ID.String()
+	}
+	v := notedView{Done: doneMessages[q.Get("done")], MoreDrafts: beyond != ""}
+	for _, t := range listed {
 		row := notedDraft(names, t)
 		if _, can := formOf(names, t); can {
 			row.EditHref = link(expenseHref, url.Values{fieldReplaces: {row.ID}})
 		}
-		if row.ID == q.Get("at") {
-			row.Said, v.Done = v.Done, ""
+		// Said on a draft, what was done is of the one before it and must say so.
+		if said := saidAtNext[q.Get("done")]; said != "" && row.ID == q.Get("at") {
+			row.Said, v.Done = said, ""
 		}
 		v.Drafts = append(v.Drafts, row)
 	}
@@ -348,6 +360,8 @@ func (h *handlers) noted(r *http.Request) (webserver.Page, error) {
 		switch {
 		case i+1 < len(v.Drafts):
 			v.Drafts[i].Next = v.Drafts[i+1].ID
+		case beyond != "":
+			v.Drafts[i].Next = beyond
 		case i > 0:
 			v.Drafts[i].Next = v.Drafts[i-1].ID
 		}
