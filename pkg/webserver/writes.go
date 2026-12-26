@@ -1,11 +1,13 @@
 package webserver
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"strconv"
@@ -83,6 +85,79 @@ func (s *Site) PostFiles(path string, most int64, a Action) {
 	}
 	s.files[path] = most
 	s.Post(path, a)
+}
+
+// SenderHeader is the header that a program has to send, with any value, with what it
+// sends to a path of Site.PostBody. No form of a page can send a header of its own, and a
+// script of another site that does is asked first by its browser (a preflight), which
+// these pages answer with a 405: so what carries it was sent by no page of any site.
+const SenderHeader = "X-Maxos-Sender"
+
+// Reply is what a program is answered: a status, and a few lines of plain text for the
+// user of the program to read.
+type Reply struct {
+	Status int
+	Text   string
+}
+
+// Receiver takes what a program sent as the body of its request. An error is answered
+// as a 500 that does not say what went wrong.
+type Receiver func(r *http.Request, body []byte) (Reply, error)
+
+// PostBody has the receiver take the body, of at most most bytes, that a program which
+// is no browser sends to the path, which is written out, with no wildcard: a shortcut of
+// a phone that has no page open, and so no token of one. The user is who the guard says,
+// as on every page. In the place of the token, the request has to carry SenderHeader and
+// must not say where a browser sent it from (Sec-Fetch-Site), which every browser of
+// today does: see SenderHeader for what that keeps out. It is answered in plain text.
+func (s *Site) PostBody(path string, most int64, a Receiver) {
+	if !s.Writes() {
+		s.errs = append(s.errs, fmt.Errorf("webserver: route POST %s: these pages only read", path))
+		return
+	}
+	if !strings.HasPrefix(path, Prefix+"/") || strings.ContainsAny(path, "{} ") || most <= 0 {
+		s.errs = append(s.errs, fmt.Errorf("webserver: route POST %s: a body is taken at a path under %s with no wildcard, up to a size", path, Prefix))
+		return
+	}
+	if s.bodies == nil {
+		s.bodies = make(map[string]bool)
+	}
+	s.bodies[path] = true
+	s.handle(http.MethodPost, path, func(w http.ResponseWriter, r *http.Request) {
+		reply, err := s.receive(w, r, most, a)
+		if err != nil {
+			if !errors.Is(err, context.Canceled) {
+				s.logger.Error("web: request failed", "method", r.Method, "path", r.URL.Path, "err", err)
+			}
+			reply = Reply{Status: http.StatusInternalServerError, Text: "伺服器發生錯誤，請稍後再試。"}
+		}
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.WriteHeader(reply.Status)
+		_, _ = io.WriteString(w, reply.Text+"\n")
+	})
+}
+
+// receive checks that a program sent the request, reads its body, and gives it to a.
+func (s *Site) receive(w http.ResponseWriter, r *http.Request, most int64, a Receiver) (Reply, error) {
+	if len(r.Header.Values("Sec-Fetch-Site")) != 0 || r.Header.Get(SenderHeader) == "" {
+		return Reply{Status: http.StatusForbidden, Text: "這個網址只收捷徑送來的東西，而且要帶 " + SenderHeader + " 標頭。"}, nil
+	}
+	// More time than a request has, as for a form with files: see Site.form.
+	if err := http.NewResponseController(w).SetReadDeadline(time.Now().Add(uploadTime)); err != nil {
+		s.logger.Warn("web: a body was not given more time to arrive", "path", r.URL.Path, "err", err)
+	}
+	// All of it in memory: nothing that is sent is written to a disk.
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, most))
+	var tooLarge *http.MaxBytesError
+	switch {
+	case errors.As(err, &tooLarge):
+		return Reply{Status: http.StatusRequestEntityTooLarge, Text: "檔案太大了，這裡收不下。"}, nil
+	case errors.Is(err, os.ErrDeadlineExceeded):
+		return Reply{Status: http.StatusRequestTimeout, Text: "檔案傳得太久，沒有收完。換個比較快的網路再試。"}, nil
+	case err != nil:
+		return Reply{Status: http.StatusBadRequest, Text: "送來的東西讀不出來。"}, nil
+	}
+	return a(r, body)
 }
 
 // form lets a form through when it was sent by a page of this site, and carries the

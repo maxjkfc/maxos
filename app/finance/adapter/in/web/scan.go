@@ -1,10 +1,14 @@
 package web
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -22,6 +26,12 @@ import (
 const (
 	scanNewHref = "/app/scans/new"
 	scansHref   = "/app/scans"
+	// shortcutHref takes a picture that a shortcut of the phone sends as the body of its
+	// request, and answers in a few lines what was noted: webserver.Site.PostBody.
+	shortcutHref = scansHref + "/shortcut"
+	// shortcutLines is the most entries that the answer to a shortcut lists of a kind: it
+	// is read in a notification.
+	shortcutLines = 4
 
 	fieldPicture = "picture"
 
@@ -67,6 +77,14 @@ var scanFailures = map[string]string{
 	"interrupted": "讀到一半程式停了，例如剛好重新啟動。停下來之前可能已經記了幾筆草稿，先到「記帳」頁看一下再決定要不要重給：已經記的不會重複記。",
 }
 
+// How long a shortcut is kept waiting for what was read, and how often that is looked
+// for: under the minute after which a phone gives a request up. A picture that takes
+// longer is answered with where its result will be. Variables, so that a test need not wait.
+var (
+	shortcutWait = 45 * time.Second
+	shortcutPoll = time.Second
+)
+
 // scanSkippedOther is what the page says of an entry that was skipped for a reason it has
 // no words for.
 const scanSkippedOther = "沒有記成，原因在伺服器的 log 裡"
@@ -75,6 +93,9 @@ const scanSkippedOther = "沒有記成，原因在伺服器的 log 裡"
 type scanNewView struct {
 	Accounts []choiceGroup
 	Refused  string
+	// Shortcut is the address that a shortcut of the phone sends a picture to, and Sender
+	// the header it has to send with it.
+	Shortcut, Sender string
 }
 
 func (h *handlers) scanNew(r *http.Request) (webserver.Page, error) {
@@ -86,6 +107,7 @@ func (h *handlers) scanNew(r *http.Request) (webserver.Page, error) {
 	v := scanNewView{
 		Accounts: accountChoices(names, entryAccountKinds[entryExpense], q.Get(fieldAccount)),
 		Refused:  scanRefused[q.Get("refused")],
+		Shortcut: "https://" + r.Host + shortcutHref, Sender: webserver.SenderHeader,
 	}
 	return webserver.Page{Name: "scan_new", Title: "圖片記帳", Nav: navScan, Data: v}, nil
 }
@@ -147,6 +169,155 @@ func (h *handlers) requestScan(r *http.Request) (string, error) {
 		return link(next, url.Values{"waiting": {"1"}}), nil
 	}
 	return next, nil
+}
+
+// shortcutScan takes the picture that a shortcut of the phone sent, has it read as the
+// form of the page does, and waits a while for what was read, to answer with it: the
+// phone shows the answer as it is. The account to fall back on is the one that the
+// address names (?account=), which the owner writes into the shortcut, if any.
+func (h *handlers) shortcutScan(r *http.Request, sent []byte) (webserver.Reply, error) {
+	refuse := func(status int, why string) (webserver.Reply, error) {
+		return webserver.Reply{Status: status, Text: scanRefused[why]}, nil
+	}
+	if len(sent) == 0 {
+		return refuse(http.StatusBadRequest, "none")
+	}
+	fitted, err := h.fit(sent)
+	switch {
+	case errors.Is(err, errFitting):
+		return refuse(http.StatusConflict, "busy")
+	case errors.Is(err, picture.ErrNotAPicture):
+		return refuse(http.StatusUnsupportedMediaType, "kind")
+	case errors.Is(err, picture.ErrTooLarge):
+		return refuse(http.StatusRequestEntityTooLarge, "large")
+	case errors.Is(err, picture.ErrTooLong):
+		return refuse(http.StatusRequestEntityTooLarge, "long")
+	case err != nil:
+		return webserver.Reply{}, err
+	}
+	user, _ := webserver.UserFrom(r.Context())
+	out, err := h.p.RequestScan.RequestScan(r.Context(), usecase.RequestScanInput{
+		MediaType: fitted.MediaType, Picture: fitted.Data, Account: r.URL.Query().Get(fieldAccount), Actor: user.Name,
+	})
+	var name *usecase.UnknownNameError
+	switch {
+	case errors.Is(err, usecase.ErrScanPicture):
+		return refuse(http.StatusUnsupportedMediaType, "kind")
+	case errors.As(err, &name):
+		return webserver.Reply{Status: http.StatusBadRequest, Text: "捷徑網址裡的帳戶（account=）不是現在能用的帳戶名稱。請改成和「帳戶」頁上一字不差的名稱，或拿掉。"}, nil
+	case errors.Is(err, model.ErrScanLimit):
+		return refuse(http.StatusTooManyRequests, "limit")
+	case err != nil:
+		return webserver.Reply{}, err
+	}
+	page := "https://" + r.Host + scansHref + "/" + out.ID.String()
+	if out.Already {
+		return webserver.Reply{Status: http.StatusConflict, Text: scanRefused["busy"] + "\n" + page}, nil
+	}
+	s, done, err := h.awaitScan(r.Context(), out.ID)
+	switch {
+	case err != nil:
+		return webserver.Reply{}, err
+	case !done:
+		return webserver.Reply{Status: http.StatusAccepted, Text: "收到了，AI 還在讀。結果在這裡：\n" + page}, nil
+	}
+	return webserver.Reply{Status: http.StatusOK, Text: scanText(s) + "\n" + page}, nil
+}
+
+// awaitScan waits until the scan is no longer pending, for shortcutWait at the most, and
+// reports whether it is.
+func (h *handlers) awaitScan(ctx context.Context, id uuid.UUID) (usecase.Scan, bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, shortcutWait)
+	defer cancel()
+	tick := time.NewTicker(shortcutPoll)
+	defer tick.Stop()
+	for {
+		s, err := h.p.GetScan.GetScan(ctx, id)
+		switch {
+		case errors.Is(err, context.DeadlineExceeded):
+			return usecase.Scan{}, false, nil
+		case err != nil:
+			return usecase.Scan{}, false, err
+		case s.Status != string(model.AnalysisPending):
+			return s, true, nil
+		}
+		select {
+		case <-ctx.Done():
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				return usecase.Scan{}, false, nil
+			}
+			return usecase.Scan{}, false, ctx.Err()
+		case <-tick.C:
+		}
+	}
+}
+
+// scanText says in a few lines what came of a scan that is done or failed.
+func scanText(s usecase.Scan) string {
+	var noted, skipped []string
+	for _, e := range s.Entries {
+		line := e.Description
+		if line == "" {
+			line = "（沒有讀到說明）"
+		}
+		if e.Amount != nil {
+			line += " " + e.Amount.String() + " " + e.Currency
+		}
+		if e.TransactionID != nil {
+			noted = append(noted, line)
+			continue
+		}
+		skipped = append(skipped, line+"："+skippedWhy(e.Skipped))
+	}
+	var b strings.Builder
+	if s.Status == string(model.AnalysisFailed) {
+		b.WriteString("沒有讀完：" + scanFailure(s.Failure) + "\n")
+	}
+	switch {
+	case len(noted) > 0:
+		fmt.Fprintf(&b, "記了 %d 筆草稿，確認之後才算數。\n", len(noted))
+	case s.Status != string(model.AnalysisFailed):
+		b.WriteString("沒有記任何草稿。\n")
+	}
+	list(&b, noted)
+	if len(skipped) > 0 {
+		fmt.Fprintf(&b, "沒有記的 %d 筆：\n", len(skipped))
+		list(&b, skipped)
+	}
+	if s.Remark != "" {
+		b.WriteString("AI 說：" + s.Remark + "\n")
+	}
+	return strings.TrimSuffix(b.String(), "\n")
+}
+
+// list writes the lines, shortcutLines of them at the most, and how many more there are.
+func list(b *strings.Builder, lines []string) {
+	for i, line := range lines {
+		if i == shortcutLines {
+			fmt.Fprintf(b, "…還有 %d 筆\n", len(lines)-i)
+			return
+		}
+		b.WriteString("・" + line + "\n")
+	}
+}
+
+// skippedWhy is why an entry was not noted, as a page says it.
+func skippedWhy(code string) string {
+	if why := scanSkipped[code]; why != "" {
+		return why
+	}
+	return scanSkippedOther
+}
+
+// scanFailure is why a scan failed, as a sentence.
+func scanFailure(code string) string {
+	switch {
+	case scanFailures[code] != "":
+		return scanFailures[code]
+	case analysisFailures[code] != "":
+		return analysisFailures[code]
+	}
+	return analysisFailedOther
 }
 
 // errFitting is returned when another picture is being made fit.
@@ -223,9 +394,7 @@ func (h *handlers) scan(r *http.Request) (webserver.Page, error) {
 			v.Noted = append(v.Noted, row)
 			continue
 		}
-		if row.Why = scanSkipped[e.Skipped]; row.Why == "" {
-			row.Why = scanSkippedOther
-		}
+		row.Why = skippedWhy(e.Skipped)
 		v.Skipped = append(v.Skipped, row)
 	}
 	page := webserver.Page{Name: "scan", Title: "圖片記帳的結果", Nav: navScan}
@@ -233,15 +402,7 @@ func (h *handlers) scan(r *http.Request) (webserver.Page, error) {
 	case string(model.AnalysisDone):
 		v.Model, v.Input, v.Output = s.Model, countText(s.InputTokens), countText(s.OutputTokens)
 	case string(model.AnalysisFailed):
-		v.Failed = true
-		switch {
-		case scanFailures[s.Failure] != "":
-			v.Failure = scanFailures[s.Failure]
-		case analysisFailures[s.Failure] != "":
-			v.Failure = analysisFailures[s.Failure]
-		default:
-			v.Failure = analysisFailedOther
-		}
+		v.Failed, v.Failure = true, scanFailure(s.Failure)
 	default:
 		v.Pending, v.Refresh = true, analysisRefresh
 		v.Instead = r.URL.Query().Get("waiting") != ""
