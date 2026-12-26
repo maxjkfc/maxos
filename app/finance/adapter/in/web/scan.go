@@ -34,6 +34,10 @@ const (
 	shortcutLines = 4
 
 	fieldPicture = "picture"
+	// fieldFor is the account that the form under the steps of the shortcut chooses for
+	// its address: another than the account of the form of a picture, which is of one
+	// picture and comes back with a form that was refused.
+	fieldFor = "for"
 
 	// maxUpload is the most bytes of a picture that the form takes: a photograph as a
 	// phone takes it. It is written anew, and smaller, before it is sent on.
@@ -95,8 +99,11 @@ type scanNewView struct {
 	Refused  string
 	// Shortcut is the address that a shortcut of the phone sends a picture to, and Sender
 	// the header it has to send with it. ShortcutFor is the account that the address
-	// names to fall back on, which is the one chosen on the page; empty when it names none.
+	// names to fall back on, chosen among ShortcutAccounts; empty when it names none.
+	// Steps tells that the account was just chosen: the steps are shown open.
 	Shortcut, Sender, ShortcutFor string
+	ShortcutAccounts              []choiceGroup
+	Steps                         bool
 }
 
 func (h *handlers) scanNew(r *http.Request) (webserver.Page, error) {
@@ -109,8 +116,10 @@ func (h *handlers) scanNew(r *http.Request) (webserver.Page, error) {
 		Accounts: accountChoices(names, entryAccountKinds[entryExpense], q.Get(fieldAccount)),
 		Refused:  scanRefused[q.Get("refused")],
 		Shortcut: "https://" + r.Host + shortcutHref, Sender: webserver.SenderHeader,
+		ShortcutAccounts: accountChoices(names, entryAccountKinds[entryExpense], q.Get(fieldFor)),
+		Steps:            q.Has(fieldFor),
 	}
-	for _, group := range v.Accounts {
+	for _, group := range v.ShortcutAccounts {
 		for _, c := range group.Choices {
 			if c.Selected {
 				// Written as an address takes it: a name may have what an address reads otherwise.

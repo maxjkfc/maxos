@@ -481,9 +481,18 @@ func TestAShortcutOfThePhoneGivesAPictureAndIsToldWhatWasNoted(t *testing.T) {
 		`<form class="entry" method="get" action="/app/scans/new#shortcut" aria-label="捷徑的備用帳戶">`)
 	// With an account chosen, the address names it, written as an address takes it, and
 	// the steps are open; one that is none in use is not written into it.
-	page = s.page(scanNewHref + "?account=" + url.QueryEscape("信用卡"))
+	page = s.page(scanNewHref + "?for=" + url.QueryEscape("信用卡"))
 	wantIn(t, page, `<details class="ask-note" id="shortcut" open>`, "/app/scans/shortcut?account=%E4%BF%A1%E7%94%A8%E5%8D%A1</code>", "上面的 URL 帶著「信用卡」")
-	page = s.page(scanNewHref + "?account=" + url.QueryEscape("舊存摺"))
+	// Chosen back to none, or to one that is none in use, the steps stay open and the
+	// address names none.
+	for _, none := range []string{"", "舊存摺"} {
+		page = s.page(scanNewHref + "?for=" + url.QueryEscape(none))
+		wantIn(t, page, `<details class="ask-note" id="shortcut" open>`, "/app/scans/shortcut</code>")
+		wantNotIn(t, page, "shortcut?account=")
+	}
+	// The account of one picture, which a form that was refused comes back with, is not
+	// the account of the shortcut.
+	page = s.page(scanNewHref + "?refused=kind&account=" + url.QueryEscape("信用卡"))
 	wantIn(t, page, `<details class="ask-note" id="shortcut">`, "/app/scans/shortcut</code>")
 	wantNotIn(t, page, "shortcut?account=")
 }
