@@ -81,6 +81,7 @@ type Ports struct {
 	SetAccountRule    usecase.SetAccountRule
 	GetAccountRules   usecase.GetAccountRules
 	RemoveAccountRule usecase.RemoveAccountRule
+	SwitchAccountFee  usecase.SwitchAccountFee
 
 	// What the pages that ask a model about a month's spending call. They are there only
 	// on a site that takes forms, and only when these are given, which an app does when
@@ -156,11 +157,12 @@ func NewRegistrar(p Ports) webserver.Registrar {
 			site.Post("/app/expenses/{id}/confirm", h.confirmNoted)
 			site.Post("/app/expenses/{id}/discard", h.discardNoted)
 		}
-		if site.Writes() && p.SetAccountRule != nil && p.GetAccountRules != nil && p.RemoveAccountRule != nil {
+		if site.Writes() && p.SetAccountRule != nil && p.GetAccountRules != nil && p.RemoveAccountRule != nil && p.SwitchAccountFee != nil {
 			site.Nav(webserver.NavItem{Order: 71, Key: navRules, Label: "規則", Href: rulesHref})
 			site.Get(rulesHref, h.rules)
 			site.Post(rulesHref, h.setRule)
 			site.Post(rulesHref+"/{account}/remove", h.removeRule)
+			site.Post(rulesHref+"/{account}/fee", h.switchFee)
 		}
 		if site.Writes() && p.RequestAnalysis != nil && p.GetAnalysis != nil && p.ListAnalyses != nil {
 			site.Nav(webserver.NavItem{Order: 75, Key: navAnalyses, Label: "分析", Href: analysesHref})

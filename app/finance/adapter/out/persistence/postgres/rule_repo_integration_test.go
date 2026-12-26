@@ -61,6 +61,9 @@ func TestAnAccountHasOneRuleOrNone(t *testing.T) {
 		if r.FeePct != nil {
 			out += " fee " + r.FeePct.String()
 		}
+		if r.FeeOff {
+			out += " off"
+		}
 		return out
 	}
 	list := func() map[uuid.UUID]string {
@@ -84,6 +87,47 @@ func TestAnAccountHasOneRuleOrNone(t *testing.T) {
 	}
 	if got := list()[card]; got != "reward 0:2" {
 		t.Errorf("the rule after setting it again: %q", got)
+	}
+	// A fee that is switched off is kept, and on again when it is set so.
+	onlyFee.FeeOff = true
+	if err := rules.Set(ctx, onlyFee); err != nil {
+		t.Fatalf("Set with the fee off: %v", err)
+	}
+	if got := list()[other]; got != " fee 2 off" {
+		t.Errorf("the rule with its fee off: %q", got)
+	}
+	onlyFee.FeeOff = false
+	if err := rules.Set(ctx, onlyFee); err != nil {
+		t.Fatalf("Set with the fee on: %v", err)
+	}
+	if got := list()[other]; got != " fee 2" {
+		t.Errorf("the rule with its fee on again: %q", got)
+	}
+	// Switched alone, the rest of the rule is as it was; a rule with no fee, and an
+	// account with no rule, have nothing to switch.
+	if err := rules.Set(ctx, both); err != nil {
+		t.Fatalf("Set: %v", err)
+	}
+	if err := rules.SwitchFee(ctx, card, true); err != nil {
+		t.Fatalf("SwitchFee off: %v", err)
+	}
+	if got := list()[card]; got != "reward 0:3 2000:1 fee 1.5 off" {
+		t.Errorf("the rule after its fee was switched off: %q", got)
+	}
+	if err := rules.SwitchFee(ctx, card, false); err != nil {
+		t.Fatalf("SwitchFee on: %v", err)
+	}
+	if got := list()[card]; got != "reward 0:3 2000:1 fee 1.5" {
+		t.Errorf("the rule after its fee was switched on: %q", got)
+	}
+	if err := rules.Set(ctx, model.AccountRule{AccountID: card, RewardInstrumentID: &base, Tiers: []model.RewardTier{{Above: dec("0"), RatePct: dec("2")}}}); err != nil {
+		t.Fatalf("Set a rule with no fee: %v", err)
+	}
+	if err := rules.SwitchFee(ctx, card, true); !errors.Is(err, model.ErrNotFound) {
+		t.Errorf("SwitchFee of a rule with no fee: %v", err)
+	}
+	if err := rules.SwitchFee(ctx, uuid.New(), true); !errors.Is(err, model.ErrNotFound) {
+		t.Errorf("SwitchFee of an account with no rule: %v", err)
 	}
 	// The database refuses what the model does.
 	wantConstraint(t, rules.Set(ctx, model.AccountRule{AccountID: card}), checkViolation, "fin_account_rule_some_check")

@@ -168,8 +168,9 @@ type expenseView struct {
 	CurrencyGone, CategoryGone, AccountGone bool
 	Drafts                                  []notedDraftRow
 	MoreDrafts                              bool
-	// FeeAccounts are the accounts whose rule has a fee for a purchase abroad: the form
-	// of an expense asks whether it is one when there are any, and Foreign is its answer.
+	// FeeAccounts are the accounts whose rule has a fee for a purchase abroad, and has it
+	// on: the form of an expense asks whether it is one when there are any, and Foreign
+	// is its answer.
 	// Also is what a rule noted with what was just noted.
 	FeeAccounts []string
 	Foreign     bool
@@ -336,7 +337,7 @@ func (h *handlers) expenseForm(r *http.Request) (webserver.Page, error) {
 			return webserver.Page{}, fail(err)
 		}
 		for _, rule := range rules {
-			if rule.FeePct != nil {
+			if rule.FeePct != nil && !rule.FeeOff {
 				v.FeeAccounts = append(v.FeeAccounts, rule.Account)
 			}
 		}

@@ -66,7 +66,7 @@ func (q *Queries) InsertRewardTier(ctx context.Context, arg InsertRewardTierPara
 }
 
 const listAccountRules = `-- name: ListAccountRules :many
-SELECT account_id, reward_instrument_id, fee_pct, fee_category_id FROM fin_account_rule ORDER BY account_id
+SELECT account_id, reward_instrument_id, fee_pct, fee_category_id, fee_off FROM fin_account_rule ORDER BY account_id
 `
 
 type ListAccountRulesRow struct {
@@ -74,6 +74,7 @@ type ListAccountRulesRow struct {
 	RewardInstrumentID uuid.NullUUID
 	FeePct             decimal.NullDecimal
 	FeeCategoryID      uuid.NullUUID
+	FeeOff             bool
 }
 
 func (q *Queries) ListAccountRules(ctx context.Context) ([]ListAccountRulesRow, error) {
@@ -90,6 +91,7 @@ func (q *Queries) ListAccountRules(ctx context.Context) ([]ListAccountRulesRow, 
 			&i.RewardInstrumentID,
 			&i.FeePct,
 			&i.FeeCategoryID,
+			&i.FeeOff,
 		); err != nil {
 			return nil, err
 		}
@@ -190,12 +192,32 @@ func (q *Queries) SumAccountSpend(ctx context.Context, arg SumAccountSpendParams
 	return spent, err
 }
 
+const switchAccountRuleFee = `-- name: SwitchAccountRuleFee :execrows
+UPDATE fin_account_rule SET fee_off = $1, set_at = now()
+WHERE account_id = $2 AND fee_pct IS NOT NULL
+`
+
+type SwitchAccountRuleFeeParams struct {
+	FeeOff    bool
+	AccountID uuid.UUID
+}
+
+// Switches the fee of the rule of an account off or on, and nothing else of the rule. No
+// row is one for a rule that is gone or has no fee.
+func (q *Queries) SwitchAccountRuleFee(ctx context.Context, arg SwitchAccountRuleFeeParams) (int64, error) {
+	result, err := q.db.Exec(ctx, switchAccountRuleFee, arg.FeeOff, arg.AccountID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const upsertAccountRule = `-- name: UpsertAccountRule :exec
-INSERT INTO fin_account_rule (account_id, reward_instrument_id, fee_pct, fee_category_id)
-VALUES ($1, $2, $3, $4)
+INSERT INTO fin_account_rule (account_id, reward_instrument_id, fee_pct, fee_category_id, fee_off)
+VALUES ($1, $2, $3, $4, $5)
 ON CONFLICT (account_id) DO UPDATE SET
     reward_instrument_id = EXCLUDED.reward_instrument_id, fee_pct = EXCLUDED.fee_pct,
-    fee_category_id = EXCLUDED.fee_category_id, set_at = now()
+    fee_category_id = EXCLUDED.fee_category_id, fee_off = EXCLUDED.fee_off, set_at = now()
 `
 
 type UpsertAccountRuleParams struct {
@@ -203,6 +225,7 @@ type UpsertAccountRuleParams struct {
 	RewardInstrumentID uuid.NullUUID
 	FeePct             decimal.NullDecimal
 	FeeCategoryID      uuid.NullUUID
+	FeeOff             bool
 }
 
 func (q *Queries) UpsertAccountRule(ctx context.Context, arg UpsertAccountRuleParams) error {
@@ -211,6 +234,7 @@ func (q *Queries) UpsertAccountRule(ctx context.Context, arg UpsertAccountRulePa
 		arg.RewardInstrumentID,
 		arg.FeePct,
 		arg.FeeCategoryID,
+		arg.FeeOff,
 	)
 	return err
 }

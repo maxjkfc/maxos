@@ -17,6 +17,10 @@ type RuleRepo interface {
 	Set(ctx context.Context, r model.AccountRule) error
 	// List returns the rules, each with its tiers in the order they begin in.
 	List(ctx context.Context) ([]model.AccountRule, error)
+	// SwitchFee switches the fee of the rule of the account off or on and leaves the
+	// rest of the rule as it is, or returns model.ErrNotFound when the account has no
+	// rule with a fee.
+	SwitchFee(ctx context.Context, accountID uuid.UUID, off bool) error
 	// Delete removes the rule of the account, or returns model.ErrNotFound.
 	Delete(ctx context.Context, accountID uuid.UUID) error
 	// Spent returns what the account paid of the instrument for expenses and for parties

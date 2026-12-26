@@ -60,6 +60,9 @@ type AccountRule struct {
 	// FeeCategoryID; both are nil when the rule has no fee.
 	FeePct        *decimal.Decimal
 	FeeCategoryID *uuid.UUID
+	// FeeOff says the owner switched the fee off: the rule keeps it and notes none. It
+	// is false for a rule with no fee.
+	FeeOff bool
 }
 
 var hundred = decimal.NewFromInt(100)
@@ -90,6 +93,7 @@ func NewAccountRule(r AccountRule) (AccountRule, error) {
 	if (r.FeePct == nil) != (r.FeeCategoryID == nil) || (r.FeePct != nil && (!r.FeePct.IsPositive() || r.FeePct.GreaterThan(hundred))) {
 		return AccountRule{}, ErrRuleFeeOutOfRange
 	}
+	r.FeeOff = r.FeeOff && r.FeePct != nil
 	return r, nil
 }
 
@@ -113,9 +117,9 @@ func (r AccountRule) Reward(spent, amount decimal.Decimal) decimal.Decimal {
 }
 
 // Fee is the fee of a purchase abroad of the amount, not rounded; nothing when the rule
-// has none.
+// has none, or has it switched off.
 func (r AccountRule) Fee(amount decimal.Decimal) decimal.Decimal {
-	if r.FeePct == nil {
+	if r.FeePct == nil || r.FeeOff {
 		return decimal.Zero
 	}
 	return amount.Mul(*r.FeePct).Div(hundred)

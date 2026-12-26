@@ -27,7 +27,7 @@ func NewRuleRepo(pool *pgxpool.Pool) *RuleRepo {
 
 // Set implements repo.RuleRepo.
 func (r *RuleRepo) Set(ctx context.Context, rule model.AccountRule) error {
-	arg := dbgen.UpsertAccountRuleParams{AccountID: rule.AccountID}
+	arg := dbgen.UpsertAccountRuleParams{AccountID: rule.AccountID, FeeOff: rule.FeeOff}
 	if rule.RewardInstrumentID != nil {
 		arg.RewardInstrumentID = uuid.NullUUID{UUID: *rule.RewardInstrumentID, Valid: true}
 	}
@@ -61,7 +61,7 @@ func (r *RuleRepo) List(ctx context.Context) ([]model.AccountRule, error) {
 	}
 	rules := make([]model.AccountRule, len(rows))
 	for i, row := range rows {
-		rule := model.AccountRule{AccountID: row.AccountID}
+		rule := model.AccountRule{AccountID: row.AccountID, FeeOff: row.FeeOff}
 		if row.RewardInstrumentID.Valid {
 			rule.RewardInstrumentID = &row.RewardInstrumentID.UUID
 		}
@@ -76,6 +76,15 @@ func (r *RuleRepo) List(ctx context.Context) ([]model.AccountRule, error) {
 		rules[i] = rule
 	}
 	return rules, nil
+}
+
+// SwitchFee implements repo.RuleRepo.
+func (r *RuleRepo) SwitchFee(ctx context.Context, accountID uuid.UUID, off bool) error {
+	n, err := r.q.SwitchAccountRuleFee(ctx, dbgen.SwitchAccountRuleFeeParams{AccountID: accountID, FeeOff: off})
+	if err == nil && n == 0 {
+		return model.ErrNotFound
+	}
+	return err
 }
 
 // Delete implements repo.RuleRepo.

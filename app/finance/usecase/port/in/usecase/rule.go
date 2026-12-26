@@ -26,6 +26,8 @@ type SetAccountRuleInput struct {
 	// FeeCategory; nil, with no category, for a rule with no fee.
 	FeePct      *decimal.Decimal
 	FeeCategory string
+	// FeeOff keeps the fee and switches it off: none is noted while it is.
+	FeeOff bool
 }
 
 // RewardTier is a tier of a reward: what is spent in a month above Above, up to where
@@ -43,9 +45,11 @@ type NamedAccountRule struct {
 	// are in the order they begin in.
 	RewardCurrency string
 	Tiers          []RewardTier
-	// FeePct is nil, and FeeCategory empty, when the rule has no fee.
+	// FeePct is nil, and FeeCategory empty, when the rule has no fee. FeeOff says the
+	// fee is switched off, and none is noted.
 	FeePct      *decimal.Decimal
 	FeeCategory string
+	FeeOff      bool
 }
 
 // GetAccountRules returns the rules, by the name of the account.
@@ -57,6 +61,13 @@ type GetAccountRules interface {
 // has none, which is what a repeated call finds. What was noted by the rule stays.
 type RemoveAccountRule interface {
 	RemoveAccountRule(ctx context.Context, accountID uuid.UUID) (removed bool, err error)
+}
+
+// SwitchAccountFee switches the fee of the rule of an account off, or on again, and
+// leaves the rest of the rule as it is. It returns false when the account has no rule
+// with a fee. While the fee is off none is noted; what was noted stays.
+type SwitchAccountFee interface {
+	SwitchAccountFee(ctx context.Context, accountID uuid.UUID, off bool) (switched bool, err error)
 }
 
 // FollowOn is a draft that was noted with an expense by the rule of its account.
