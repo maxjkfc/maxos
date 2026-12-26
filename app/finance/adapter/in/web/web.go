@@ -174,6 +174,7 @@ func NewRegistrar(p Ports) webserver.Registrar {
 			site.Nav(webserver.NavItem{Order: 2, Key: navScan, Label: "圖片記帳", Href: scanNewHref})
 			site.Get(scanNewHref, h.scanNew)
 			site.PostFiles(scansHref, maxUpload, h.requestScan)
+			site.PostBody(shortcutHref, maxUpload, h.shortcutScan)
 			site.Get(scansHref+"/{id}", h.scan)
 		}
 		if site.Writes() && p.FetchInvoices != nil && p.GetInvoices != nil && p.GetInvoiceFetch != nil {

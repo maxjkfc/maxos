@@ -1007,9 +1007,15 @@ summary {
   color: var(--muted);
 }
 
-details > ul {
+details > ul,
+details > ol {
   margin: 0.4rem 0 0;
   padding-left: 1.2rem;
+}
+
+/* An address in the steps of a list is long: it breaks where it has to. */
+details code {
+  overflow-wrap: anywhere;
 }
 
 /* Charts (inline SVG from pkg/svgchart) and budget meters */

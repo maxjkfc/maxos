@@ -348,3 +348,166 @@ func TestAFormWithAFileHasMoreTimeToArrive(t *testing.T) {
 		t.Errorf("a form that takes longer than a form with files may: %d, want %d", got, http.StatusRequestTimeout)
 	}
 }
+
+// The time a body has to arrive in is not the time its receiver has: one that arrives
+// slowly, and is then worked on for longer than is left of that time, is not cut off.
+// net/http does not end a request whose body it has read when that time runs out; this
+// holds it to that, for a shortcut is kept waiting for most of a minute after its picture.
+func TestAReceiverIsNotCutOffByTheTimeItsBodyHadToArrive(t *testing.T) {
+	t.Cleanup(webserver.SetUploadTime(400 * time.Millisecond))
+	pages, err := webserver.NewRegistry((&logBuffer{}).logger(), []webserver.Registrar{func(site *webserver.Site) {
+		site.PostBody("/app/bodies", 1<<10, func(r *http.Request, _ []byte) (webserver.Reply, error) {
+			select {
+			case <-r.Context().Done():
+				return webserver.Reply{Status: http.StatusGatewayTimeout, Text: "cut off"}, nil
+			case <-time.After(800 * time.Millisecond):
+				return webserver.Reply{Status: http.StatusOK, Text: "done"}, nil
+			}
+		})
+	}}).PagesThatWrite(user, tokenGuard, formKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewUnstartedServer(pages)
+	server.Config.ReadTimeout = 100 * time.Millisecond
+	server.Start()
+	t.Cleanup(server.Close)
+
+	body, sent := io.Pipe()
+	go func() {
+		_, _ = sent.Write([]byte("the first half"))
+		time.Sleep(200 * time.Millisecond)
+		_, _ = sent.Write([]byte("and the second"))
+		_ = sent.Close()
+	}()
+	req, err := http.NewRequestWithContext(t.Context(), "POST", server.URL+"/app/bodies", body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Host = "maxos.example"
+	req.Header.Set("X-Token", "ok")
+	req.Header.Set(webserver.SenderHeader, "shortcut")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("the body did not get an answer: %v", err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	if res.StatusCode != http.StatusOK {
+		t.Errorf("a receiver at work past the time its body had: %d, want %d", res.StatusCode, http.StatusOK)
+	}
+}
+
+// program sends a body to the path as a program does, with the headers given.
+func program(pages http.Handler, path string, body []byte, headers map[string]string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest("POST", path, bytes.NewReader(body))
+	req.Host = "maxos.example"
+	req.Header.Set("X-Token", "ok")
+	for name, value := range headers {
+		req.Header.Set(name, value)
+	}
+	rec := httptest.NewRecorder()
+	pages.ServeHTTP(rec, req)
+	return rec
+}
+
+// What a program sends is taken without the token of a page, and only from what is no
+// page: it carries the header no form can, and says nothing of a browser.
+func TestABodyIsTakenFromAProgramAndFromNoPage(t *testing.T) {
+	var got [][]byte
+	var plain []string
+	logs := &logBuffer{}
+	pages, err := webserver.NewRegistry(logs.logger(), []webserver.Registrar{func(site *webserver.Site) {
+		site.Templates(formTemplates, "t/*.gohtml")
+		site.Get("/app/{$}", func(*http.Request) (webserver.Page, error) {
+			return webserver.Page{Name: "form", Title: "表單"}, nil
+		})
+		site.PostBody("/app/bodies", 1<<10, func(r *http.Request, body []byte) (webserver.Reply, error) {
+			switch string(body) {
+			case "broken":
+				return webserver.Reply{}, io.ErrUnexpectedEOF
+			case "taken, then broken":
+				return webserver.Reply{Status: http.StatusAccepted, Text: "收到了"}, io.ErrUnexpectedEOF
+			}
+			got = append(got, body)
+			who, _ := webserver.UserFrom(r.Context())
+			return webserver.Reply{Status: http.StatusAccepted, Text: "收到了，" + who.Name}, nil
+		})
+		site.Post("/app/things", func(r *http.Request) (string, error) {
+			plain = append(plain, r.PostForm.Get("name"))
+			return "/app/", nil
+		})
+	}}).PagesThatWrite(user, tokenGuard, formKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sender := map[string]string{webserver.SenderHeader: "shortcut"}
+
+	rec := program(pages, "/app/bodies", []byte("picture"), sender)
+	if rec.Code != http.StatusAccepted || !strings.HasPrefix(rec.Body.String(), "收到了，") || rec.Header().Get("Content-Type") != "text/plain; charset=utf-8" {
+		t.Fatalf("a body of a program: %d %q as %q", rec.Code, rec.Body, rec.Header().Get("Content-Type"))
+	}
+	wantSecure(t, "the answer to a program", rec)
+	if len(got) != 1 || string(got[0]) != "picture" {
+		t.Fatalf("the receiver got %q", got)
+	}
+	for name, tt := range map[string]struct {
+		body    []byte
+		headers map[string]string
+		want    int
+	}{
+		"without the header":     {[]byte("x"), nil, http.StatusForbidden},
+		"of a page of this site": {[]byte("x"), map[string]string{webserver.SenderHeader: "shortcut", "Sec-Fetch-Site": "same-origin"}, http.StatusForbidden},
+		"of a page of another":   {[]byte("x"), map[string]string{webserver.SenderHeader: "shortcut", "Sec-Fetch-Site": "cross-site"}, http.StatusForbidden},
+		// A browser too old to say where it sends from still says these.
+		"with an origin":           {[]byte("x"), map[string]string{webserver.SenderHeader: "shortcut", "Origin": "https://maxos.example"}, http.StatusForbidden},
+		"with what it is for":      {[]byte("x"), map[string]string{webserver.SenderHeader: "shortcut", "Sec-Fetch-Dest": "empty"}, http.StatusForbidden},
+		"taken before it fails":    {[]byte("taken, then broken"), sender, http.StatusAccepted},
+		"larger than it may be":    {bytes.Repeat([]byte("p"), 2<<10), sender, http.StatusRequestEntityTooLarge},
+		"that the receiver fails":  {[]byte("broken"), sender, http.StatusInternalServerError},
+		"of one the guard refuses": {[]byte("x"), map[string]string{webserver.SenderHeader: "shortcut", "X-Token": "no"}, http.StatusUnauthorized},
+	} {
+		rec := program(pages, "/app/bodies", tt.body, tt.headers)
+		if rec.Code != tt.want {
+			t.Errorf("a body %s: %d, want %d", name, rec.Code, tt.want)
+		}
+		if strings.Contains(rec.Body.String(), "unexpected EOF") {
+			t.Errorf("a body %s: the answer says what went wrong: %q", name, rec.Body)
+		}
+	}
+	if len(got) != 1 {
+		t.Errorf("after the refusals the receiver got %d bodies, want the one", len(got))
+	}
+	// The header is what counts, and not what it says.
+	if rec := program(pages, "/app/bodies", []byte("picture"), map[string]string{webserver.SenderHeader: ""}); rec.Code != http.StatusAccepted {
+		t.Errorf("a body with the header and no value: %d, want %d", rec.Code, http.StatusAccepted)
+	}
+	if !strings.Contains(logs.String(), "unexpected EOF") {
+		t.Error("what the receiver failed with is not in the log")
+	}
+	// The header opens no form: a form is still asked for the token of its page.
+	if rec := program(pages, "/app/things", []byte("name=x"), sender); rec.Code != http.StatusForbidden || len(plain) != 0 {
+		t.Errorf("the header on a form: %d, done %d times", rec.Code, len(plain))
+	}
+	// The browser of a script of another site asks first, and is not told that it may.
+	ask := httptest.NewRequest("OPTIONS", "/app/bodies", nil)
+	ask.Host = "maxos.example"
+	ask.Header.Set("X-Token", "ok")
+	ask.Header.Set("Access-Control-Request-Headers", "x-maxos-sender")
+	asked := httptest.NewRecorder()
+	pages.ServeHTTP(asked, ask)
+	if asked.Code != http.StatusMethodNotAllowed || asked.Header().Get("Access-Control-Allow-Origin") != "" || asked.Header().Get("Access-Control-Allow-Headers") != "" {
+		t.Errorf("a preflight: %d, allowing %q", asked.Code, asked.Header().Get("Access-Control-Allow-Headers"))
+	}
+
+	// Pages that only read take no body, and a path with a wildcard none either.
+	if _, err := webserver.NewRegistry((&logBuffer{}).logger(), []webserver.Registrar{func(site *webserver.Site) {
+		site.PostBody("/app/bodies", 1<<10, func(*http.Request, []byte) (webserver.Reply, error) { return webserver.Reply{}, nil })
+	}}).Pages(user, tokenGuard); err == nil {
+		t.Error("pages that only read were built with a path that takes a body")
+	}
+	if _, err := webserver.NewRegistry((&logBuffer{}).logger(), []webserver.Registrar{func(site *webserver.Site) {
+		site.PostBody("/app/bodies/{id}", 1<<10, func(*http.Request, []byte) (webserver.Reply, error) { return webserver.Reply{}, nil })
+	}}).PagesThatWrite(user, tokenGuard, formKey); err == nil {
+		t.Error("a body is taken at a path with a wildcard")
+	}
+}

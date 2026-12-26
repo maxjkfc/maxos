@@ -15,7 +15,10 @@
 //   - Only GET (and HEAD) is served; any other method is 405. The pages that
 //     PagesThatWrite builds take forms as well (Site.Post): a POST is let through
 //     in one place (Site.methods), and only when a page of this site sent it with
-//     the token that page was given.
+//     the token that page was given. The one exception is a path that takes the
+//     body a program sends (Site.PostBody), which no page has a token for: it is
+//     let through only when it carries a header no form can send and nothing a
+//     browser says of its requests (Site.receive).
 //   - A handler returns the page to show or an error; an *Error becomes its status
 //     with a page that says what is wrong, anything else a 500 page that says
 //     nothing of the cause (it is logged).
@@ -224,6 +227,8 @@ type Site struct {
 	now func() time.Time
 	// files are the paths whose form sends files, and the most bytes each may send.
 	files map[string]int64
+	// bodies are the paths that take the body a program sends: Site.PostBody.
+	bodies map[string]bool
 }
 
 // Nav adds an entry to the navigation.
@@ -319,10 +324,14 @@ func (s *Site) identify(next http.Handler) http.Handler {
 // It is the one place that decides which methods a request may have. Pages that take
 // forms let POST through as well, after the one check of every form (Site.form): no
 // action does it for itself. A POST to a path that has no action is the 405 of the mux.
+// The one POST that is no form is that of a program (Site.PostBody), which has its own
+// check in the place of this one.
 func (s *Site) methods(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.Method == http.MethodGet, r.Method == http.MethodHead:
+			next.ServeHTTP(w, r)
+		case r.Method == http.MethodPost && s.bodies[r.URL.Path]:
 			next.ServeHTTP(w, r)
 		case r.Method == http.MethodPost && s.Writes():
 			if err := s.form(w, r); err != nil {
