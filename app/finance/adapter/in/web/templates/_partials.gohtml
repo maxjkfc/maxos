@@ -65,6 +65,13 @@
 </table>
 </div>{{end}}
 
+{{/* What a noted draft says of itself, above its buttons: what it is, its day and kind, its categories, and what it does to each account. */}}
+{{define "noted-draft"}}<div class="noted-head"><a href="{{.Href}}">{{.Title}}</a><span class="muted small">{{.Day}}・{{.Kind}}</span></div>
+{{with .Categories}}<div class="muted small">類別：{{range $i, $c := .}}{{if $i}}、{{end}}{{$c}}{{end}}</div>
+{{end}}
+{{range .Lines}}<div class="noted-head"><span class="muted small">{{.Account}}</span>{{template "amount" .Amount}}</div>
+{{end}}{{end}}
+
 {{/* The groups of options of a select. */}}
 {{define "choices"}}{{range .}}<optgroup label="{{.Label}}">
 {{range .Choices}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>

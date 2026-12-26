@@ -37,13 +37,10 @@
 
 <h2>等著確認的草稿</h2>
 <p class="muted small">在這裡記的，與 AI 記的。確認之後才算進餘額與支出；匯入的草稿不在這裡。</p>
-{{if .Drafts}}<ul class="noted">
+{{if .Drafts}}<p class="ask-note"><a class="button" href="/app/expenses/drafts">只看草稿，一筆接一筆確認</a></p>
+<ul class="noted">
 {{range .Drafts}}<li class="card">
-<div class="noted-head"><a href="{{.Href}}">{{.Title}}</a><span class="muted small">{{.Day}}・{{.Kind}}</span></div>
-{{with .Categories}}<div class="muted small">類別：{{range $i, $c := .}}{{if $i}}、{{end}}{{$c}}{{end}}</div>
-{{end}}
-{{range .Lines}}<div class="noted-head"><span class="muted small">{{.Account}}</span>{{template "amount" .Amount}}</div>
-{{end}}<div class="noted-actions">
+{{template "noted-draft" .}}<div class="noted-actions">
 <form method="post" action="/app/expenses/{{.ID}}/confirm"><input type="hidden" name="token" value="{{$.Token}}"><input type="hidden" name="kind" value="{{$.Data.Kind}}"><button class="button-primary" type="submit" aria-label="確認 {{.Title}}">確認</button></form>
 <form method="post" action="/app/expenses/{{.ID}}/discard"><input type="hidden" name="token" value="{{$.Token}}"><input type="hidden" name="kind" value="{{$.Data.Kind}}"><button type="submit" aria-label="丟掉 {{.Title}}">丟掉</button></form>
 {{if .EditHref}}<a class="button" href="{{.EditHref}}" aria-label="修改 {{.Title}}">修改</a>

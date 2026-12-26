@@ -145,6 +145,7 @@ func NewRegistrar(p Ports) webserver.Registrar {
 		if site.Writes() && p.NoteExpense != nil && p.NoteIncome != nil && p.NoteTransfer != nil && p.ListNotedDrafts != nil && p.ConfirmNotedDrafts != nil && p.DiscardNotedDraft != nil {
 			site.Nav(webserver.NavItem{Order: 1, Key: navExpense, Label: "記帳", Href: expenseHref})
 			site.Get(expenseHref, h.expenseForm)
+			site.Get(notedHref, h.noted)
 			site.Post("/app/expenses", h.noteEntry)
 			site.Post("/app/expenses/{id}/confirm", h.confirmNoted)
 			site.Post("/app/expenses/{id}/discard", h.discardNoted)

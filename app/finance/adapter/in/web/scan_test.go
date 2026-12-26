@@ -280,7 +280,7 @@ func TestThePageOfAScanShowsWhatWasNotedAndWhatWasNot(t *testing.T) {
 	page = s.page(scansHref + "/" + done.String())
 	wantNotIn(t, page, `http-equiv="refresh"`, "<script>", "<b>金額</b>")
 	wantIn(t, page, "AI 說：第二筆 &lt;b&gt;金額&lt;/b&gt; 看不清楚", "<h2>記成草稿的（1 筆）</h2>", "<h2>沒有記的（3 筆）</h2>",
-		`<a href="/app/transactions/`+draft.String()+`">看這筆草稿</a>`, `<a class="button" href="/app/expenses/new">到「記帳」頁確認或丟掉</a>`,
+		`<a href="/app/transactions/`+draft.String()+`">看這筆草稿</a>`, `<a class="button" href="/app/expenses/drafts">去確認或丟掉這些草稿</a>`,
 		"這是 AI（claude-sonnet-5-6）從圖片讀出來的，可能讀錯", "1,800 個輸入 token、220 個輸出 token", `<a href="/app/scans/new">再給一張</a>`)
 	rows := strings.Split(page, `<li class="card">`)[1:]
 	if len(rows) != 4 {

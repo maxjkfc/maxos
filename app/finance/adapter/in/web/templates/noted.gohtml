@@ -1,0 +1,18 @@
+{{define "content"}}{{with .Data}}
+<p class="muted small">在記帳頁記的，與 AI、圖片、發票記的草稿。按「確認」或「丟掉」之後留在這一頁，停在下一筆。確認之後才算進餘額與支出。<a href="/app/expenses/new">回記帳頁</a></p>
+{{with .Done}}<p class="notice" role="status">{{.}}</p>
+{{end}}{{if .Drafts}}<ul class="noted">
+{{range .Drafts}}<li class="card" id="d-{{.ID}}">
+{{with .Said}}<p class="notice" role="status">{{.}}</p>
+{{end}}{{template "noted-draft" .}}<div class="noted-actions">
+<form method="post" action="/app/expenses/{{.ID}}/confirm"><input type="hidden" name="token" value="{{$.Token}}"><input type="hidden" name="from" value="drafts"><input type="hidden" name="next" value="{{.Next}}"><button class="button-primary" type="submit" aria-label="確認 {{.Title}}">確認</button></form>
+<form method="post" action="/app/expenses/{{.ID}}/discard"><input type="hidden" name="token" value="{{$.Token}}"><input type="hidden" name="from" value="drafts"><input type="hidden" name="next" value="{{.Next}}"><button type="submit" aria-label="丟掉 {{.Title}}">丟掉</button></form>
+{{if .EditHref}}<a class="button" href="{{.EditHref}}" aria-label="修改 {{.Title}}">修改</a>
+{{end}}
+</div>
+</li>
+{{end}}</ul>
+{{if .MoreDrafts}}<p class="muted small">還有更多，確認或丟掉上面的之後會列出來。</p>
+{{end}}{{else}}<p class="empty">沒有等著確認的草稿。</p>
+{{end}}
+{{end}}{{end}}
