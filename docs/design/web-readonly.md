@@ -33,7 +33,7 @@
 | `/app/investments` | 投資：非幣別標的的數量、平均成本、現值、未實現與已實現損益、領過的股利、報酬率、同樣的錢放進大盤（股票與基金對 0050、加密貨幣對 BTC）會是多少，連到各標的的交易 | | `GetInvestments` |
 | `/app/expenses/drafts` | 確認草稿：只列記下來的草稿（最多 50 筆），沒有表單；確認或丟掉一筆之後回到這一頁、停在下一筆（第 5 節「手機記帳」）。只有 `view tailnet --record` 有 | `done`、`at`（剛處理完時停在哪一筆） | `ListNotedDrafts` |
 | `/app/analyses`、`/app/analyses/{id}` | 分析：請 AI 看一個月的支出、問過的清單、一次分析的回答（第 5 節「請 AI 分析支出」）。只有 `view tailnet --record` 而且設了 `MAXOS_ANTHROPIC_API_KEY` 才有 | `month`、`question`、`refused`（被拒絕的表單帶回來的） | `ListAnalyses`；`GetAnalysis`；POST 是 `RequestAnalysis` |
-| `/app/scans/new`、`/app/scans/{id}` | 圖片記帳：給一張圖片請 AI 讀出支出、記成草稿；一張圖的結果（第 5 節「圖片記帳」）。POST `/app/scans/shortcut` 收手機捷徑送來的圖。只有 `view tailnet --record` 而且設了 `MAXOS_ANTHROPIC_API_KEY` 才有 | `account`、`refused`（被拒絕的表單帶回來的） | `GetScan`；POST `/app/scans`（multipart）是 `RequestScan` |
+| `/app/scans/new`、`/app/scans/{id}` | 圖片記帳：給一張圖片請 AI 讀出支出、記成草稿；一張圖的結果（第 5 節「圖片記帳」）。POST `/app/scans/shortcut` 收手機捷徑送來的圖。只有 `view tailnet --record` 而且設了 `MAXOS_ANTHROPIC_API_KEY` 才有 | `account`、`refused`（被拒絕的表單帶回來的）；`for`（捷徑網址要帶的備用帳戶，和 `account` 分開） | `GetScan`；POST `/app/scans`（multipart）是 `RequestScan`；POST `/app/scans/shortcut`（本文是圖片）也是 |
 | `/app/rules` | 回饋與手續費規則：各帳戶的規則，與設定、移除它的表單（第 5 節「帳戶的規則」）。只有 `view tailnet --record` 有 | `account`（把那個帳戶的規則填進表單）、`done`、`refused` 與被拒絕的表單帶回來的欄位 | `GetAccountRules`；POST `/app/rules` 是 `SetAccountRule`，POST `/app/rules/{account}/remove` 是 `RemoveAccountRule`，POST `/app/rules/{account}/fee` 是 `SwitchAccountFee`（手續費的開關） |
 | `/app/static/app.css` | 唯一的樣式表 | | |
 | `/app/static/manifest.webmanifest`、`icon-180.png`、`icon-192.png`、`icon-512.png` | 把頁面放到手機主畫面、裝成電腦的應用程式用的 manifest 與圖示（`display: standalone`，從 `/app/` 開）。沒有 service worker：頁面不跑 script，也不在裝置上存任何東西，所以沒有離線 | | |
