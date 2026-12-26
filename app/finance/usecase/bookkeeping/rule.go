@@ -20,6 +20,7 @@ var (
 	_ usecase.SetAccountRule    = (*Service)(nil)
 	_ usecase.GetAccountRules   = (*Service)(nil)
 	_ usecase.RemoveAccountRule = (*Service)(nil)
+	_ usecase.SwitchAccountFee  = (*Service)(nil)
 )
 
 // feeWords is what the fee that a rule notes is described as, before what was bought.
@@ -76,6 +77,15 @@ func (s *Service) GetAccountRules(ctx context.Context) ([]usecase.NamedAccountRu
 // RemoveAccountRule removes the rule of the account.
 func (s *Service) RemoveAccountRule(ctx context.Context, accountID uuid.UUID) (bool, error) {
 	err := s.d.Rules.Delete(ctx, accountID)
+	if errors.Is(err, model.ErrNotFound) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// SwitchAccountFee switches the fee of the rule of the account off or on.
+func (s *Service) SwitchAccountFee(ctx context.Context, accountID uuid.UUID, off bool) (bool, error) {
+	err := s.d.Rules.SwitchFee(ctx, accountID, off)
 	if errors.Is(err, model.ErrNotFound) {
 		return false, nil
 	}

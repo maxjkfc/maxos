@@ -5,6 +5,12 @@ ON CONFLICT (account_id) DO UPDATE SET
     reward_instrument_id = EXCLUDED.reward_instrument_id, fee_pct = EXCLUDED.fee_pct,
     fee_category_id = EXCLUDED.fee_category_id, fee_off = EXCLUDED.fee_off, set_at = now();
 
+-- name: SwitchAccountRuleFee :execrows
+-- Switches the fee of the rule of an account off or on, and nothing else of the rule. No
+-- row is one for a rule that is gone or has no fee.
+UPDATE fin_account_rule SET fee_off = @fee_off, set_at = now()
+WHERE account_id = @account_id AND fee_pct IS NOT NULL;
+
 -- name: DeleteRewardTiers :exec
 DELETE FROM fin_reward_tier WHERE account_id = $1;
 

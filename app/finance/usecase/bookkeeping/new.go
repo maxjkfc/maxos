@@ -124,5 +124,6 @@ func Module() fx.Option {
 		fx.As(new(usecase.SetAccountRule)),
 		fx.As(new(usecase.GetAccountRules)),
 		fx.As(new(usecase.RemoveAccountRule)),
+		fx.As(new(usecase.SwitchAccountFee)),
 	))
 }

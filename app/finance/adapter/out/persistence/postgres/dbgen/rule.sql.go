@@ -192,6 +192,26 @@ func (q *Queries) SumAccountSpend(ctx context.Context, arg SumAccountSpendParams
 	return spent, err
 }
 
+const switchAccountRuleFee = `-- name: SwitchAccountRuleFee :execrows
+UPDATE fin_account_rule SET fee_off = $1, set_at = now()
+WHERE account_id = $2 AND fee_pct IS NOT NULL
+`
+
+type SwitchAccountRuleFeeParams struct {
+	FeeOff    bool
+	AccountID uuid.UUID
+}
+
+// Switches the fee of the rule of an account off or on, and nothing else of the rule. No
+// row is one for a rule that is gone or has no fee.
+func (q *Queries) SwitchAccountRuleFee(ctx context.Context, arg SwitchAccountRuleFeeParams) (int64, error) {
+	result, err := q.db.Exec(ctx, switchAccountRuleFee, arg.FeeOff, arg.AccountID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const upsertAccountRule = `-- name: UpsertAccountRule :exec
 INSERT INTO fin_account_rule (account_id, reward_instrument_id, fee_pct, fee_category_id, fee_off)
 VALUES ($1, $2, $3, $4, $5)

@@ -37,7 +37,7 @@ var (
 	rulesDone = map[string]string{
 		"set":     "規則存好了。之後在這個帳戶記的支出會照它多記。",
 		"removed": "規則移除了。已經照它記下的草稿和交易不會動。",
-		"fee_off": "手續費關掉了，設定還留著。之後記的支出不會加手續費；已經記下的不會動。",
+		"fee_off": "手續費關掉了，設定還留著。之後記的支出不會加手續費；已經記下的不會動，但修改那筆草稿時會照現在的開關重算，手續費就沒了。",
 		"fee_on":  "手續費打開了。之後勾了「國外交易」的支出會加手續費。",
 	}
 	rulesRefused = map[refusal]string{
@@ -245,39 +245,24 @@ func (h *handlers) removeRule(r *http.Request) (string, error) {
 }
 
 // switchFee switches the fee of the rule of the account of the path off, when the form
-// says so, or on: the rule is stored again as it is, but for that. A rule that is gone,
-// or has no fee, has nothing to switch.
+// says so, or on, and nothing else of the rule. A rule that is gone, or has no fee, has
+// nothing to switch.
 func (h *handlers) switchFee(r *http.Request) (string, error) {
 	id, err := pathID(r.PathValue("account"), "這個帳戶")
 	if err != nil {
 		return "", err
 	}
-	rules, err := h.p.GetAccountRules.GetAccountRules(r.Context())
-	if err != nil {
-		return "", fail(err)
-	}
 	off := r.PostForm.Get(fieldFeeOff) != ""
-	for _, rule := range rules {
-		if rule.AccountID != id || rule.FeePct == nil {
-			continue
-		}
-		in := usecase.SetAccountRuleInput{
-			Account: rule.Account, RewardCurrency: rule.RewardCurrency, Tiers: rule.Tiers,
-			FeePct: rule.FeePct, FeeCategory: rule.FeeCategory, FeeOff: off,
-		}
-		_, err := h.p.SetAccountRule.SetAccountRule(r.Context(), in)
-		var name *usecase.UnknownNameError
-		switch {
-		case errors.As(err, &name), errors.Is(err, model.ErrArchived):
-			return link(rulesHref, url.Values{"refused": {"gone"}}), nil
-		case err != nil:
-			return "", fail(err)
-		case off:
-			return link(rulesHref, url.Values{"done": {"fee_off"}}), nil
-		}
-		return link(rulesHref, url.Values{"done": {"fee_on"}}), nil
+	switched, err := h.p.SwitchAccountFee.SwitchAccountFee(r.Context(), id, off)
+	switch {
+	case err != nil:
+		return "", fail(err)
+	case !switched:
+		return link(rulesHref, url.Values{"refused": {"switch"}}), nil
+	case off:
+		return link(rulesHref, url.Values{"done": {"fee_off"}}), nil
 	}
-	return link(rulesHref, url.Values{"refused": {"switch"}}), nil
+	return link(rulesHref, url.Values{"done": {"fee_on"}}), nil
 }
 
 // ruleNumber is a number of the form of a rule: an amount as amountOf reads it, which may

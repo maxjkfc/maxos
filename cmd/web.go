@@ -85,6 +85,7 @@ type financeWebPorts struct {
 	SetAccountRule     usecase.SetAccountRule     `optional:"true"`
 	GetAccountRules    usecase.GetAccountRules    `optional:"true"`
 	RemoveAccountRule  usecase.RemoveAccountRule  `optional:"true"`
+	SwitchAccountFee   usecase.SwitchAccountFee   `optional:"true"`
 
 	// Only an app that has ModelModule provides these.
 	RequestAnalysis usecase.RequestAnalysis `optional:"true"`
@@ -140,6 +141,7 @@ func newFinanceWebRegistrar(p financeWebPorts) webserver.Registrar {
 		SetAccountRule:        p.SetAccountRule,
 		GetAccountRules:       p.GetAccountRules,
 		RemoveAccountRule:     p.RemoveAccountRule,
+		SwitchAccountFee:      p.SwitchAccountFee,
 		RequestAnalysis:       p.RequestAnalysis,
 		GetAnalysis:           p.GetAnalysis,
 		ListAnalyses:          p.ListAnalyses,

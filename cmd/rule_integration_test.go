@@ -118,6 +118,16 @@ func TestTheRuleOfAnAccountNotesTheRewardAndTheFeeWithAnExpense(t *testing.T) {
 			t.Errorf("%s: %d to %q, want refused=%s", name, rec.Code, rec.Header().Get("Location"), tt.want)
 		}
 	}
+	// A form that is refused comes back with its fee still off.
+	refusedOff := url.Values{"fee_off": {"1"}, "rate1": {"3%"}}
+	for field, values := range rule {
+		if field != "rate1" {
+			refusedOff[field] = values
+		}
+	}
+	if next, err := url.Parse(send("/app/rules", refusedOff).Header().Get("Location")); err != nil || next.Query().Get("refused") != "number" || next.Query().Get("fee_off") != "1" {
+		t.Errorf("a refused form with the fee off goes to %v, %v", next, err)
+	}
 	if rec := send("/app/rules", url.Values{"account": {"國泰Cube 信用卡"}}); !strings.Contains(rec.Header().Get("Location"), "refused=empty") {
 		t.Errorf("a rule of nothing goes to %q", rec.Header().Get("Location"))
 	}
@@ -301,7 +311,7 @@ func TestTheRuleOfAnAccountNotesTheRewardAndTheFeeWithAnExpense(t *testing.T) {
 	if rec := send(feeSwitch[1], url.Values{"fee_off": {"1"}}); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/app/rules?done=fee_off" {
 		t.Fatalf("switch the fee off: %d to %q", rec.Code, rec.Header().Get("Location"))
 	}
-	if page := get("/app/rules"); !strings.Contains(page, "1.5 %，記到「手續費」（關著，不會加）") || !strings.Contains(page, ">開手續費<") || !strings.Contains(page, "當月累計超過 2000 TWD") {
+	if page := get("/app/rules"); !strings.Contains(page, "1.5 %，記到「手續費」（關著，不會加）") || !strings.Contains(page, ">開手續費<") || !strings.Contains(page, "當月的消費回饋 3 %") || !strings.Contains(page, "當月累計超過 2000 TWD") {
 		t.Errorf("the page of the rules after the fee was switched off:\n%s", page)
 	}
 	if filled := get("/app/rules?account=" + url.QueryEscape("國泰Cube 信用卡")); !strings.Contains(filled, `name="fee_off" value="1" checked`) || !strings.Contains(filled, `name="fee" value="1.5"`) {
@@ -312,6 +322,18 @@ func TestTheRuleOfAnAccountNotesTheRewardAndTheFeeWithAnExpense(t *testing.T) {
 	}
 	if got := expense("fee-off-0001", "100", map[string]any{"foreign": true}); len(got.Also) != 1 || got.Also[0].What != "reward" || got.NotAlso != "" {
 		t.Errorf("abroad, with the fee off: %v (%s)", got.with(), got.NotAlso)
+	}
+	// Switching it touches nothing else of the rule, and the form stores the switch too:
+	// the rule set again with the fee still off stays off, and set without it is on.
+	stillOff := url.Values{"fee_off": {"1"}}
+	for field, values := range rule {
+		stillOff[field] = values
+	}
+	if rec := send("/app/rules", stillOff); rec.Header().Get("Location") != "/app/rules?done=set" {
+		t.Fatalf("the rule again, its fee off: %d to %q", rec.Code, rec.Header().Get("Location"))
+	}
+	if page := get("/app/rules"); !strings.Contains(page, "（關著，不會加）") || !strings.Contains(page, "當月的消費回饋 3 %") {
+		t.Errorf("the rule that was set again with its fee off:\n%s", page)
 	}
 	// On again, it is charged as before.
 	if rec := send(feeSwitch[1], url.Values{}); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/app/rules?done=fee_on" {

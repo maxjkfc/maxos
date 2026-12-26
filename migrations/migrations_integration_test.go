@@ -1140,17 +1140,27 @@ func TestMigration0023GoesDownUnlessAFeeWasSwitchedOff(t *testing.T) {
 	ctx := context.Background()
 	pool, provider := atVersion(t, 23)
 	atTwentyThree := schema(t, pool)
-	account := "018f0000-0000-7000-8000-000000000023"
+	if _, err := provider.Down(ctx); err != nil {
+		t.Fatalf("down to 0022: %v", err)
+	}
+	account, fees := "018f0000-0000-7000-8000-000000000023", "018f0000-0000-7000-8000-000000000123"
 	if _, err := pool.Exec(ctx, `INSERT INTO fin_account (id, name, kind) VALUES ($1, 'card', 'card')`, account); err != nil {
 		t.Fatalf("an account: %v", err)
 	}
-	// A rule that was set before the switch was there has its fee on.
-	if _, err := pool.Exec(ctx, `INSERT INTO fin_account_rule (account_id, reward_instrument_id) VALUES ($1, (SELECT id FROM fin_instrument LIMIT 1))`, account); err != nil {
-		t.Fatalf("set a rule: %v", err)
+	if _, err := pool.Exec(ctx, `INSERT INTO fin_category (id, direction, name) VALUES ($1, 'expense', 'fees')`, fees); err != nil {
+		t.Fatalf("a category: %v", err)
+	}
+	// A rule that was set before the switch was there keeps its fee, and has it on.
+	if _, err := pool.Exec(ctx, `INSERT INTO fin_account_rule (account_id, fee_pct, fee_category_id) VALUES ($1, 1.5, $2)`, account, fees); err != nil {
+		t.Fatalf("set a rule at 0022: %v", err)
+	}
+	if _, err := provider.UpTo(ctx, 23); err != nil {
+		t.Fatalf("up to 0023 with a rule: %v", err)
 	}
 	var off bool
-	if err := pool.QueryRow(ctx, `SELECT fee_off FROM fin_account_rule`).Scan(&off); err != nil || off {
-		t.Errorf("a rule that says nothing of the switch has its fee off (%v), %v", off, err)
+	var pct, category string
+	if err := pool.QueryRow(ctx, `SELECT fee_off, fee_pct::text, fee_category_id::text FROM fin_account_rule`).Scan(&off, &pct, &category); err != nil || off || pct != "1.5" || category != fees {
+		t.Errorf("the rule after 0023: off %v, fee %s of %s, %v", off, pct, category, err)
 	}
 	if _, err := pool.Exec(ctx, `UPDATE fin_account_rule SET fee_off = true`); err != nil {
 		t.Fatalf("switch it off: %v", err)
@@ -1168,7 +1178,7 @@ func TestMigration0023GoesDownUnlessAFeeWasSwitchedOff(t *testing.T) {
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM fin_account_rule`).Scan(&kept); err != nil || kept != 1 {
 		t.Errorf("%d rules are left after Down, want the one that was set, %v", kept, err)
 	}
-	if _, err := pool.Exec(ctx, `DELETE FROM fin_account_rule; DELETE FROM fin_account WHERE id = '`+account+`'`); err != nil {
+	if _, err := pool.Exec(ctx, `DELETE FROM fin_account_rule; DELETE FROM fin_account WHERE id = '`+account+`'; DELETE FROM fin_category WHERE id = '`+fees+`'`); err != nil {
 		t.Fatalf("clear it: %v", err)
 	}
 	if _, err := provider.UpTo(ctx, 23); err != nil {

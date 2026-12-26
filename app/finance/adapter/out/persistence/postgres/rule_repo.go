@@ -78,6 +78,15 @@ func (r *RuleRepo) List(ctx context.Context) ([]model.AccountRule, error) {
 	return rules, nil
 }
 
+// SwitchFee implements repo.RuleRepo.
+func (r *RuleRepo) SwitchFee(ctx context.Context, accountID uuid.UUID, off bool) error {
+	n, err := r.q.SwitchAccountRuleFee(ctx, dbgen.SwitchAccountRuleFeeParams{AccountID: accountID, FeeOff: off})
+	if err == nil && n == 0 {
+		return model.ErrNotFound
+	}
+	return err
+}
+
 // Delete implements repo.RuleRepo.
 func (r *RuleRepo) Delete(ctx context.Context, accountID uuid.UUID) error {
 	n, err := r.q.DeleteAccountRule(ctx, accountID)

@@ -63,6 +63,13 @@ type RemoveAccountRule interface {
 	RemoveAccountRule(ctx context.Context, accountID uuid.UUID) (removed bool, err error)
 }
 
+// SwitchAccountFee switches the fee of the rule of an account off, or on again, and
+// leaves the rest of the rule as it is. It returns false when the account has no rule
+// with a fee. While the fee is off none is noted; what was noted stays.
+type SwitchAccountFee interface {
+	SwitchAccountFee(ctx context.Context, accountID uuid.UUID, off bool) (switched bool, err error)
+}
+
 // FollowOn is a draft that was noted with an expense by the rule of its account.
 type FollowOn struct {
 	// What is "reward" or "fee".
