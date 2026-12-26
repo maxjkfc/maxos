@@ -349,8 +349,20 @@ func feeMemos(fees []usecase.NoteFee) []string {
 	return memos
 }
 
-// NoteExpense notes an expense.
+// NoteExpense notes an expense, and with it what the rule of its account gives. A key
+// that noted before has that looked at again while its expense is a draft, so that what
+// could not be noted the first time is.
 func (s *Service) NoteExpense(ctx context.Context, in usecase.NoteExpenseInput) (usecase.NoteOutput, error) {
+	out, err := s.noteExpense(ctx, in)
+	if err != nil || strings.TrimSpace(in.Account) == "" || out.Transaction.Status != string(model.StatusDraft) {
+		return out, err
+	}
+	out.FollowOns, out.FollowErr = s.followOns(ctx, in, out.Transaction)
+	return out, nil
+}
+
+// noteExpense notes an expense and nothing with it.
+func (s *Service) noteExpense(ctx context.Context, in usecase.NoteExpenseInput) (usecase.NoteOutput, error) {
 	memos := lineMemos(in.Lines)
 	for _, share := range in.Shares {
 		memos = append(memos, share.Memo)

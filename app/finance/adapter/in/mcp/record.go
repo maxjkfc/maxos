@@ -40,9 +40,16 @@ type feeInput struct {
 }
 
 type recordOutput struct {
-	Draft     transaction `json:"draft"`
-	Duplicate bool        `json:"duplicate" jsonschema:"True if this idempotency_key was already used: nothing was written, and draft is what was recorded then."`
-	Rates     []string    `json:"exchange_rates,omitempty" jsonschema:"The exchange rates that amounts in TWD were worked out with. Show them to the owner."`
+	Draft     transaction    `json:"draft"`
+	Duplicate bool           `json:"duplicate" jsonschema:"True if this idempotency_key was already used: nothing was written, and draft is what was recorded then."`
+	Rates     []string       `json:"exchange_rates,omitempty" jsonschema:"The exchange rates that amounts in TWD were worked out with. Show them to the owner."`
+	Also      []alsoRecorded `json:"also_recorded,omitempty" jsonschema:"Drafts that the rule of the account recorded with an expense: its reward, and the fee of a purchase abroad. Show them to the owner, and do not record them again. They are confirmed and discarded with the expense."`
+	NotAlso   string         `json:"not_also_recorded,omitempty" jsonschema:"Why something that the rule of the account gives was not recorded with the expense. Tell the owner; calling again with the same idempotency_key tries once more."`
+}
+
+type alsoRecorded struct {
+	What  string      `json:"what" jsonschema:"reward or fee."`
+	Draft transaction `json:"draft"`
 }
 
 // addRecordTool adds a tool that records a draft. note reads the input with the reader
@@ -59,7 +66,14 @@ func addRecordTool[In any](s *sdk.Server, name, title, description string, note 
 		if err != nil {
 			return nil, recordOutput{}, explainRecord(err)
 		}
-		return nil, recordOutput{Draft: toTransaction(out.Transaction), Duplicate: out.Duplicate, Rates: rateTexts(out.Rates)}, nil
+		res := recordOutput{Draft: toTransaction(out.Transaction), Duplicate: out.Duplicate, Rates: rateTexts(out.Rates)}
+		for _, with := range out.FollowOns {
+			res.Also = append(res.Also, alsoRecorded{What: with.What, Draft: toTransaction(with.Transaction)})
+		}
+		if out.FollowErr != nil {
+			res.NotAlso = out.FollowErr.Error()
+		}
+		return nil, res, nil
 	})
 }
 
@@ -120,6 +134,7 @@ type expenseInput struct {
 	Currency string         `json:"currency" jsonschema:"The code of the currency the account was charged in, for example TWD, USD or JPY."`
 	Lines    []expenseLine  `json:"lines" jsonschema:"What the owner's own part was spent on, one line for each category. Usually one."`
 	Shares   []expenseShare `json:"shares,omitempty" jsonschema:"The parts paid for others, who then owe the owner. They are not in lines: the account is charged lines and shares together."`
+	Foreign  bool           `json:"foreign,omitempty" jsonschema:"True when it was bought abroad, or from a shop abroad, with a card that may charge a fee for that. The rule of the account then records the fee with it, when it has one: do not record that fee yourself."`
 }
 
 type expenseLine struct {
@@ -138,9 +153,10 @@ type expenseShare struct {
 
 func addRecordExpenseTool(s *sdk.Server, caller mcpserver.Caller, uc usecase.NoteExpense) {
 	addRecordTool(s, "record_expense", "Record expense draft",
-		"Record one expense of the owner: something bought or paid for. Money paid only for others is not one: use record_dealing. Paying off a credit card is not one either: use record_transfer.",
+		"Record one expense of the owner: something bought or paid for. Money paid only for others is not one: use record_dealing. Paying off a credit card is not one either: use record_transfer. "+
+			"An account may have a rule that records the reward of the expense, and the fee when foreign is true, as drafts of their own: they come back in also_recorded, so do not call record_reward for them.",
 		func(ctx context.Context, r *reader, in expenseInput) (usecase.NoteOutput, error) {
-			n := usecase.NoteExpenseInput{Account: in.Account, PaidBy: in.PaidBy, Currency: in.Currency}
+			n := usecase.NoteExpenseInput{Account: in.Account, PaidBy: in.PaidBy, Currency: in.Currency, Foreign: in.Foreign}
 			for i, l := range in.Lines {
 				field := fmt.Sprintf("lines[%d].", i)
 				n.Lines = append(n.Lines, usecase.NoteLine{

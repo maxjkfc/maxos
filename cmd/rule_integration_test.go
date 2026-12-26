@@ -1,0 +1,235 @@
+package cmd_test
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// also is what a record tool answers with for an expense on an account that has a rule.
+type also struct {
+	recorded
+	Also []struct {
+		What  string
+		Draft toolTransaction
+	} `json:"also_recorded"`
+	NotAlso string `json:"not_also_recorded"`
+}
+
+// with writes what came with an expense as "what: postings".
+func (a also) with() []string {
+	var out []string
+	for _, w := range a.Also {
+		out = append(out, w.What+": "+strings.Join(moves(w.Draft), ", "))
+	}
+	return out
+}
+
+var ruleRemoval = regexp.MustCompile(`action="(/app/rules/[0-9a-f-]{36}/remove)"`)
+
+func TestTheRuleOfAnAccountNotesTheRewardAndTheFeeWithAnExpense(t *testing.T) {
+	b := newBooksOfAllKinds(t)
+	pages := recordPages(t, b)
+	ctx := context.Background()
+	count := func(where string) int {
+		t.Helper()
+		var n int
+		if err := b.pool.QueryRow(ctx, `SELECT count(*) FROM fin_transaction WHERE `+where).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	get := func(path string) string {
+		t.Helper()
+		rec := served(pages, servedRequest("GET", path))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s: %d %s", path, rec.Code, rec.Body)
+		}
+		return rec.Body.String()
+	}
+	send := func(path string, form url.Values) *httptest.ResponseRecorder {
+		t.Helper()
+		form.Set("token", formToken.FindStringSubmatch(get("/app/rules"))[1])
+		return served(pages, sentForm(path, form))
+	}
+	expense := func(key, amount string, fields map[string]any) also {
+		t.Helper()
+		args := asked(map[string]any{
+			"idempotency_key": key, "account": "國泰Cube 信用卡", "currency": "TWD", "description": "訂房",
+			"lines": []map[string]any{{"category": "娛樂/其他", "amount": amount}},
+		})
+		for name, value := range fields {
+			args[name] = value
+		}
+		var got also
+		b.ok("record_expense", args, &got)
+		return got
+	}
+
+	// No rule: the page says so, the form of an expense does not ask whether it was
+	// bought abroad, and nothing comes with an expense.
+	if page := get("/app/rules"); !strings.Contains(page, "還沒有設定規則") {
+		t.Errorf("the page of the rules with none:\n%s", page)
+	}
+	if strings.Contains(get("/app/expenses/new"), `name="foreign"`) {
+		t.Error("the form asks whether it was bought abroad when no rule has a fee")
+	}
+	if got := expense("no-rule-0001", "100", map[string]any{"foreign": true}); len(got.Also) != 0 || got.NotAlso != "" {
+		t.Errorf("with no rule: %v %s", got.with(), got.NotAlso)
+	}
+
+	// A form that is not a rule stores none and comes back saying why, filled as it was.
+	rule := url.Values{
+		"account": {"國泰Cube 信用卡"}, "reward": {"TWD"}, "above1": {"0"}, "rate1": {"3"}, "above2": {"2,000"}, "rate2": {"1"},
+		"fee": {"1.5"}, "fee_category": {"手續費"},
+	}
+	for name, tt := range map[string]struct{ field, value, want string }{
+		"no account":                 {"account", "", "account"},
+		"a tier half filled":         {"rate2", "", "number"},
+		"a rate that is no number":   {"rate1", "3%", "number"},
+		"tiers with no currency":     {"reward", "", "tiers"},
+		"two tiers at one amount":    {"above2", "0", "tiers"},
+		"a rate above a hundred":     {"rate1", "101", "range"},
+		"a fee of nothing":           {"fee", "0", "fee"},
+		"a fee with no category":     {"fee_category", "", "fee"},
+		"a category that is not one": {"fee_category", "沒有這個類別", "gone"},
+	} {
+		bad := url.Values{}
+		for field, values := range rule {
+			bad[field] = values
+		}
+		bad.Set(tt.field, tt.value)
+		rec := send("/app/rules", bad)
+		next, err := url.Parse(rec.Header().Get("Location"))
+		if rec.Code != http.StatusSeeOther || err != nil || next.Path != "/app/rules" || next.Query().Get("refused") != tt.want || next.Query().Get("above1") != "0" {
+			t.Errorf("%s: %d to %q, want refused=%s", name, rec.Code, rec.Header().Get("Location"), tt.want)
+		}
+	}
+	if rec := send("/app/rules", url.Values{"account": {"國泰Cube 信用卡"}}); !strings.Contains(rec.Header().Get("Location"), "refused=empty") {
+		t.Errorf("a rule of nothing goes to %q", rec.Header().Get("Location"))
+	}
+	if page := get("/app/rules"); !strings.Contains(page, "還沒有設定規則") {
+		t.Error("a form that was refused stored a rule")
+	}
+
+	// The rule: three hundredths of the first 2,000 of a month and one of the rest, and
+	// 1.5 hundredths for a purchase abroad.
+	if rec := send("/app/rules", rule); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/app/rules?done=set" {
+		t.Fatalf("the rule: %d to %q", rec.Code, rec.Header().Get("Location"))
+	}
+	page := get("/app/rules")
+	for _, want := range []string{"當月的消費回饋 3 %", "當月累計超過 2000 TWD 的部分回饋 1 %", "1.5 %，記到「手續費」"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the page of the rules lacks %q", want)
+		}
+	}
+	// Asked for the account, the form is filled with its rule.
+	if filled := get("/app/rules?account=" + url.QueryEscape("國泰Cube 信用卡")); !strings.Contains(filled, `name="above2" value="2000"`) ||
+		!strings.Contains(filled, `name="fee" value="1.5"`) || !strings.Contains(filled, `<option value="TWD" selected`) {
+		t.Errorf("the form is not filled with the rule:\n%s", filled)
+	}
+	if !strings.Contains(get("/app/expenses/new"), `name="foreign"`) {
+		t.Error("the form of an expense does not ask whether it was bought abroad")
+	}
+
+	// An expense abroad: its reward and its fee are drafts of their own.
+	before := count("true")
+	first := expense("abroad-00001", "1000", map[string]any{"foreign": true})
+	want := []string{"reward: account(國泰Cube 信用卡) 30 TWD, reward() -30 TWD =-30", "fee: account(國泰Cube 信用卡) -15 TWD, expense(手續費) 15 TWD =15"}
+	if got := first.with(); !slices.Equal(got, want) || first.NotAlso != "" {
+		t.Errorf("with an expense abroad:\n got %q\nwant %q (%s)", got, want, first.NotAlso)
+	}
+	// Recorded again with its key, nothing more is.
+	if again := expense("abroad-00001", "1000", map[string]any{"foreign": true}); !again.Duplicate || len(again.Also) != 2 || count("true") != before+3 {
+		t.Errorf("recorded again: duplicate %v, %v, %d transactions more", again.Duplicate, again.with(), count("true")-before)
+	}
+	// The next one, from the page: what was spent before it counts (100 before the rule
+	// and 1,000 with it), the fee does not. 900 more at three hundredths and 600 at one.
+	form := get("/app/expenses/new")
+	rec := served(pages, sentForm("/app/expenses", url.Values{
+		"token": {formToken.FindStringSubmatch(form)[1]}, "key": {formKey.FindStringSubmatch(form)[1]}, "amount": {"1500"}, "currency": {"TWD"},
+		"category": {"娛樂/其他"}, "account": {"國泰Cube 信用卡"}, "date": {"2026-11-14"}, "description": {"門票"},
+	}))
+	if next, err := url.Parse(rec.Header().Get("Location")); err != nil || next.Query().Get("done") != "noted" || next.Query().Get("also") != "reward" {
+		t.Fatalf("the expense of the page goes to %q", rec.Header().Get("Location"))
+	}
+	// The drafts are told with what came with them, which is no draft of its own there.
+	drafts := get("/app/expenses/drafts")
+	rows := strings.Split(drafts, `<li class="card"`)[1:]
+	if len(rows) != 3 || !strings.Contains(rows[0], "門票") || !strings.Contains(rows[0], "照規則的回饋・國泰Cube 信用卡") || !strings.Contains(rows[0], "&#43;33.00") ||
+		!strings.Contains(rows[1], "照規則的手續費・國泰Cube 信用卡") || !strings.Contains(rows[1], "−15.00") || !strings.Contains(rows[1], "&#43;30.00") {
+		t.Errorf("the drafts:\n%s", drafts)
+	}
+	// Changing the first is changing a purchase abroad.
+	if edit := get("/app/expenses/new?replaces=" + first.Draft.ID); !strings.Contains(edit, `name="foreign" value="1" checked`) {
+		t.Error("the form of a draft that has a fee is not one of a purchase abroad")
+	}
+
+	// Confirmed, what came with it is confirmed too.
+	token := url.Values{"token": {formToken.FindStringSubmatch(get("/app/expenses/new"))[1]}}
+	if rec := served(pages, sentForm("/app/expenses/"+first.Draft.ID+"/confirm", token)); rec.Code != http.StatusSeeOther {
+		t.Fatalf("confirm: %d %s", rec.Code, rec.Body)
+	}
+	if n := count("status = 'confirmed'"); n != 3 {
+		t.Errorf("%d transactions are confirmed, want the expense, its reward and its fee", n)
+	}
+	// Recorded again once it is confirmed, the rule is not looked at again.
+	if again := expense("abroad-00001", "1000", map[string]any{"foreign": true}); len(again.Also) != 0 {
+		t.Errorf("recorded again after it was confirmed: %v", again.with())
+	}
+	// Discarded, what came with it goes too: the expense of the page and its reward.
+	second := draftForm.FindStringSubmatch(get("/app/expenses/new"))
+	if second == nil {
+		t.Fatal("the expense of the page is not listed")
+	}
+	if rec := served(pages, sentForm("/app/expenses/"+second[1]+"/discard", token)); rec.Code != http.StatusSeeOther {
+		t.Fatalf("discard: %d %s", rec.Code, rec.Body)
+	}
+	// The one that was noted before there was a rule is left.
+	if n := count("status = 'draft'"); n != 1 {
+		t.Errorf("%d drafts are left, want the one of before the rule", n)
+	}
+
+	// A reward that the owner discards by itself is not noted again with the key.
+	third := expense("third-000001", "100", nil)
+	if got := third.with(); !slices.Equal(got, []string{"reward: account(國泰Cube 信用卡) 3 TWD, reward() -3 TWD =-3"}) {
+		t.Errorf("with the third expense: %q", got)
+	}
+	if rec := served(pages, sentForm("/app/expenses/"+third.Also[0].Draft.ID+"/discard", token)); rec.Code != http.StatusSeeOther {
+		t.Fatalf("discard the reward: %d %s", rec.Code, rec.Body)
+	}
+	if again := expense("third-000001", "100", nil); len(again.Also) != 0 || again.NotAlso != "" || count("kind = 'reward' AND status = 'draft'") != 0 {
+		t.Errorf("a reward that was discarded is noted again: %v %s", again.with(), again.NotAlso)
+	}
+	// An expense in another currency than the reward is given none, and has its fee.
+	if got := expense("dollars-0001", "10", map[string]any{"currency": "USD", "foreign": true}).with(); !slices.Equal(got, []string{"fee: account(國泰Cube 信用卡) -0.15 USD, expense(手續費) 0.15 USD =4.97"}) {
+		t.Errorf("with an expense in dollars: %q", got)
+	}
+
+	// In the base currency both are whole: 3 hundredths of 99 is 2.97, and 1.5 of it 1.485.
+	if got := expense("whole-000001", "99", map[string]any{"foreign": true}).with(); !slices.Equal(got, []string{
+		"reward: account(國泰Cube 信用卡) 3 TWD, reward() -3 TWD =-3", "fee: account(國泰Cube 信用卡) -1 TWD, expense(手續費) 1 TWD =1",
+	}) {
+		t.Errorf("with an expense of 99: %q", got)
+	}
+
+	// Removed, nothing comes with an expense any more; what was noted stays.
+	removal := ruleRemoval.FindStringSubmatch(get("/app/rules"))
+	if removal == nil {
+		t.Fatal("the rule has no button to remove it")
+	}
+	if rec := send(removal[1], url.Values{}); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/app/rules?done=removed" {
+		t.Fatalf("remove: %d to %q", rec.Code, rec.Header().Get("Location"))
+	}
+	if got := expense("after-000001", "100", map[string]any{"foreign": true}); len(got.Also) != 0 || count("status = 'confirmed'") != 3 {
+		t.Errorf("after the rule was removed: %v", got.with())
+	}
+	if rec := send(removal[1], url.Values{}); rec.Code != http.StatusSeeOther {
+		t.Errorf("removing it again: %d", rec.Code)
+	}
+}

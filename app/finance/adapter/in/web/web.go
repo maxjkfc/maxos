@@ -76,6 +76,12 @@ type Ports struct {
 	ConfirmNotedDrafts usecase.ConfirmNotedDrafts
 	DiscardNotedDraft  usecase.DiscardNotedDraft
 
+	// What the page of the rules of the accounts calls, on the same terms. With them the
+	// form of an expense asks whether it was bought abroad, when a rule has a fee for it.
+	SetAccountRule    usecase.SetAccountRule
+	GetAccountRules   usecase.GetAccountRules
+	RemoveAccountRule usecase.RemoveAccountRule
+
 	// What the pages that ask a model about a month's spending call. They are there only
 	// on a site that takes forms, and only when these are given, which an app does when
 	// it has a key of the model.
@@ -150,6 +156,12 @@ func NewRegistrar(p Ports) webserver.Registrar {
 			site.Post("/app/expenses/{id}/confirm", h.confirmNoted)
 			site.Post("/app/expenses/{id}/discard", h.discardNoted)
 		}
+		if site.Writes() && p.SetAccountRule != nil && p.GetAccountRules != nil && p.RemoveAccountRule != nil {
+			site.Nav(webserver.NavItem{Order: 71, Key: navRules, Label: "規則", Href: rulesHref})
+			site.Get(rulesHref, h.rules)
+			site.Post(rulesHref, h.setRule)
+			site.Post(rulesHref+"/{account}/remove", h.removeRule)
+		}
 		if site.Writes() && p.RequestAnalysis != nil && p.GetAnalysis != nil && p.ListAnalyses != nil {
 			site.Nav(webserver.NavItem{Order: 75, Key: navAnalyses, Label: "分析", Href: analysesHref})
 			site.Get(analysesHref, h.analyses)
@@ -190,6 +202,7 @@ const (
 	navAnalyses     = "analyses"
 	navScan         = "scan"
 	navInvoices     = "invoices"
+	navRules        = "rules"
 )
 
 // today is the day it is for the user, as a date at midnight UTC.

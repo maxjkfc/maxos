@@ -4,6 +4,7 @@
 {{end}}
 {{with .Refused}}<p class="notice notice-refused" role="alert">{{.}}</p>
 {{end}}{{with .Done}}<p class="notice" role="status">{{.}}</p>
+{{end}}{{with .Also}}<p class="notice" role="status">{{.}}</p>
 {{end}}{{if .Replaces}}<p class="notice">正在修改「{{.Editing}}」。送出後會記成新的草稿，並丟掉原本那筆；換算成 TWD 的金額會照當天匯率重算。{{if .EditingArea}}領域「{{.EditingArea}}」{{else}}沒有領域{{end}}、{{if .EditingProject}}專案「{{.EditingProject}}」{{else}}沒有專案{{end}}照原本的，改了日期也不會跟著換。<a href="/app/expenses/new">不改了</a></p>
 {{end}}<form class="entry" method="post" action="/app/expenses">
 <input type="hidden" name="token" value="{{$.Token}}">
@@ -32,6 +33,8 @@
 {{end}}{{template "choices" .Accounts}}</select></label>
 {{end}}<label>日期<input type="date" name="date" value="{{.Day}}" required></label>
 <label>說明<input type="text" name="description" value="{{.Description}}" maxlength="200" autocomplete="off"></label>
+{{if .FeeAccounts}}<label class="entry-check"><input type="checkbox" name="foreign" value="1"{{if .Foreign}} checked{{end}}><span>國外交易：照帳戶的規則多記一筆手續費（{{range $i, $a := .FeeAccounts}}{{if $i}}、{{end}}{{$a}}{{end}}）</span></label>
+{{end}}
 <button class="button-primary" type="submit">{{if .Replaces}}改好了，記成草稿{{else}}記成草稿{{end}}</button>
 </form>
 

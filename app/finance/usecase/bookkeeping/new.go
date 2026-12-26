@@ -8,6 +8,7 @@ import (
 	"github.com/maxjkfc/maxos/app/finance/usecase/port/out/clock"
 	"github.com/maxjkfc/maxos/app/finance/usecase/port/out/rate"
 	"github.com/maxjkfc/maxos/app/finance/usecase/port/out/repo"
+	"github.com/maxjkfc/maxos/app/finance/usecase/port/out/tx"
 	inboxusecase "github.com/maxjkfc/maxos/app/inbox/usecase/port/in/usecase"
 )
 
@@ -72,6 +73,11 @@ type Deps struct {
 
 	GetImportRetirement usecase.GetImportRetirement
 
+	// Rules are the rules of the accounts and what was noted by them; Tx has the writes
+	// of one rule made together.
+	Rules repo.RuleRepo
+	Tx    tx.Transactor
+
 	Rates  rate.Source
 	Prices rate.History
 	Clock  clock.Clock
@@ -115,5 +121,8 @@ func Module() fx.Option {
 		fx.As(new(usecase.ConfirmNotedDrafts)),
 		fx.As(new(usecase.DiscardNotedDraft)),
 		fx.As(new(usecase.GetBookkeepingContext)),
+		fx.As(new(usecase.SetAccountRule)),
+		fx.As(new(usecase.GetAccountRules)),
+		fx.As(new(usecase.RemoveAccountRule)),
 	))
 }

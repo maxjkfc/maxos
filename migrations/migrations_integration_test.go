@@ -143,7 +143,7 @@ func wantSameSchema(t *testing.T, name string, got, want []string) {
 // latestVersion is the version of the newest migration, which the test database is
 // at. The tests of an older migration begin at its version, by rolling the newer
 // ones back, which an empty database lets them do.
-const latestVersion = 21
+const latestVersion = 22
 
 // atVersion returns a database that has the migrations up to the version applied:
 // the template has them all, so the newer ones are rolled back.
@@ -1134,6 +1134,64 @@ func TestMigration0015GoesDownUnlessAGoalIsSet(t *testing.T) {
 		t.Fatalf("up to 0015 again: %v", err)
 	}
 	wantSameSchema(t, "the schema after up again", schema(t, pool), atFifteen)
+}
+
+func TestMigration0022GoesDownUnlessARuleWasSet(t *testing.T) {
+	ctx := context.Background()
+	pool, provider := atVersion(t, 22)
+	account := "018f0000-0000-7000-8000-000000000022"
+	if _, err := pool.Exec(ctx, `INSERT INTO fin_account (id, name, kind) VALUES ($1, 'card', 'card')`, account); err != nil {
+		t.Fatalf("an account: %v", err)
+	}
+	rule := `INSERT INTO fin_account_rule (account_id, reward_instrument_id, fee_pct, fee_category_id) VALUES ($1, (SELECT id FROM fin_instrument LIMIT 1), $2, $3)`
+	if _, err := pool.Exec(ctx, rule, account, nil, nil); err != nil {
+		t.Fatalf("set a rule: %v", err)
+	}
+	// An account has one rule.
+	if _, err := pool.Exec(ctx, rule, account, nil, nil); err == nil || pgError(t, err).ConstraintName != "fin_account_rule_pkey" {
+		t.Errorf("a second rule of the account: %v", err)
+	}
+	// A fee has no category of its own here, and there is no category without a fee.
+	if _, err := pool.Exec(ctx, `UPDATE fin_account_rule SET fee_pct = 1.5`); err == nil || pgError(t, err).ConstraintName != "fin_account_rule_fee_check" {
+		t.Errorf("a fee with no category: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE fin_account_rule SET reward_instrument_id = NULL`); err == nil || pgError(t, err).ConstraintName != "fin_account_rule_some_check" {
+		t.Errorf("a rule of nothing: %v", err)
+	}
+	tier := `INSERT INTO fin_reward_tier (account_id, above, rate_pct) VALUES ($1, $2, $3)`
+	if _, err := pool.Exec(ctx, tier, account, 0, 3); err != nil {
+		t.Fatalf("a tier: %v", err)
+	}
+	for name, row := range map[string][2]any{
+		"fin_reward_tier_pkey":        {0, 1},
+		"fin_reward_tier_above_check": {-1, 1},
+		"fin_reward_tier_rate_check":  {5, 100.5},
+	} {
+		if _, err := pool.Exec(ctx, tier, account, row[0], row[1]); err == nil || pgError(t, err).ConstraintName != name {
+			t.Errorf("a tier that %s refuses: %v", name, err)
+		}
+	}
+	if _, err := provider.Down(ctx); err == nil {
+		t.Fatal("Down succeeded and dropped the rule that the owner set")
+	}
+	if _, err := pool.Exec(ctx, `DELETE FROM fin_account_rule; DELETE FROM fin_account WHERE id = '`+account+`'`); err != nil {
+		t.Fatalf("clear it, which the refusal has to have left: %v", err)
+	}
+	var tiers int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM fin_reward_tier`).Scan(&tiers); err != nil || tiers != 0 {
+		t.Errorf("%d tiers are left of a rule that is gone, %v", tiers, err)
+	}
+	if _, err := provider.Down(ctx); err != nil {
+		t.Fatalf("Down with none: %v", err)
+	}
+	atTwentyOne := schema(t, pool)
+	if _, err := provider.UpTo(ctx, 22); err != nil {
+		t.Fatalf("up to 0022 again: %v", err)
+	}
+	if _, err := provider.Down(ctx); err != nil {
+		t.Fatalf("Down again: %v", err)
+	}
+	wantSameSchema(t, "the schema after up and down again", schema(t, pool), atTwentyOne)
 }
 
 func TestMigration0021GoesDownUnlessInvoicesWereFetched(t *testing.T) {

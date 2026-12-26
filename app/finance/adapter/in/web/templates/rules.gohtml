@@ -1,0 +1,47 @@
+{{define "content"}}{{with .Data}}
+<p class="muted small">在一個帳戶記支出的當下，照這裡的規則多記一筆回饋的草稿；勾了「國外交易」的再多記一筆手續費的草稿。它們跟著那筆支出一起確認、一起丟掉。手續費是估的，帳單出來後不對就改掉或丟掉。</p>
+{{with .Refused}}<p class="notice notice-refused" role="alert">{{.}}</p>
+{{end}}{{with .Done}}<p class="notice" role="status">{{.}}</p>
+{{end}}<h2>現在的規則</h2>
+{{if .Rules}}<ul class="noted">
+{{range .Rules}}<li class="card">
+<div class="noted-head"><strong>{{.Account}}</strong></div>
+{{range .Reward}}<div class="muted small">回饋：{{.}}</div>
+{{end}}{{with .Fee}}<div class="muted small">國外交易手續費：{{.}}</div>
+{{end}}<div class="noted-actions">
+<a class="button" href="{{.EditHref}}" aria-label="修改 {{.Account}} 的規則">修改</a>
+<form method="post" action="{{.Remove}}"><input type="hidden" name="token" value="{{$.Token}}"><button type="submit" aria-label="移除 {{.Account}} 的規則">移除</button></form>
+</div>
+</li>
+{{end}}</ul>
+{{else}}<p class="empty">還沒有設定規則。</p>
+{{end}}
+<h2 id="rule-form">設定一個帳戶的規則</h2>
+<p class="muted small">一個帳戶一條規則，再存一次會蓋掉原本的。</p>
+<form class="entry" method="post" action="/app/rules" aria-labelledby="rule-form">
+<input type="hidden" name="token" value="{{$.Token}}">
+<label>帳戶<select name="account" required>
+<option value="">請選擇</option>
+{{template "choices" .Accounts}}</select></label>
+<fieldset class="entry-group">
+<legend>回饋</legend>
+<label>回饋的幣別（只有用這個幣別記的支出才算，也才有回饋）<select name="reward">
+<option value="">沒有回饋</option>
+{{range .Currencies}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>
+{{end}}</select></label>
+{{range .Tiers}}<div class="entry-pair">
+<label>第 {{.N}} 級：累計超過<input type="text" name="{{.AboveName}}" value="{{.Above}}" inputmode="decimal" autocomplete="off"></label>
+<label>回饋（%）<input type="text" name="{{.RateName}}" value="{{.Rate}}" inputmode="decimal" autocomplete="off"></label>
+</div>
+{{end}}<p class="muted small">每一級是「當月累計消費超過多少的部分，回饋幾 %」。例：2,000 以內 3 %、超過的 1 %，就是第 1 級填 0 和 3，第 2 級填 2000 和 1。用不到的級留空。</p>
+</fieldset>
+<fieldset class="entry-group">
+<legend>國外交易手續費</legend>
+<label>手續費（%，沒有就留空）<input type="text" name="fee" value="{{.Fee}}" inputmode="decimal" autocomplete="off"></label>
+<label>手續費記到哪個類別<select name="fee_category">
+<option value="">請選擇</option>
+{{template "choices" .Categories}}</select></label>
+</fieldset>
+<button class="button-primary" type="submit">存起來</button>
+</form>
+{{end}}{{end}}

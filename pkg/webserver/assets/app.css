@@ -2345,6 +2345,48 @@ table.wide {
   margin: 0;
 }
 
+/* A box to tick, with what it says beside it: the box keeps its own size. */
+.entry .entry-check {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-weight: 400;
+  color: var(--text);
+}
+
+.entry .entry-check input {
+  flex: none;
+  width: 1.25rem;
+  min-height: 0;
+  height: 1.25rem;
+  padding: 0;
+  accent-color: var(--accent);
+}
+
+/* Fields that belong together, under what they are about; two that are read as one line
+   sit side by side. */
+.entry .entry-group {
+  display: grid;
+  gap: 0.85rem;
+  margin: 0;
+  padding: 0.85rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.entry .entry-group legend {
+  padding: 0 0.4rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.entry .entry-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0.6rem;
+  align-items: end;
+}
+
 /* What is said of a form or an answer, under it, as wide as it. */
 .ask-note {
   max-width: 30rem;

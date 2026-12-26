@@ -59,6 +59,12 @@ type FinCategory struct {
 	ParentMustBeTop *bool
 }
 
+type FinFollowOn struct {
+	TransactionID uuid.UUID
+	OriginID      uuid.UUID
+	What          string
+}
+
 type FinInstitution struct {
 	ID         uuid.UUID
 	Name       string
@@ -144,6 +150,12 @@ type FinRecurringCharge struct {
 	StartsOn     time.Time
 	EndsOn       *time.Time
 	CreatedAt    time.Time
+}
+
+type FinRewardTier struct {
+	AccountID uuid.UUID
+	Above     decimal.Decimal
+	RatePct   decimal.Decimal
 }
 
 type FinScan struct {

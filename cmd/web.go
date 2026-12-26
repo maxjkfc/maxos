@@ -82,6 +82,9 @@ type financeWebPorts struct {
 	ListNotedDrafts    usecase.ListNotedDrafts    `optional:"true"`
 	ConfirmNotedDrafts usecase.ConfirmNotedDrafts `optional:"true"`
 	DiscardNotedDraft  usecase.DiscardNotedDraft  `optional:"true"`
+	SetAccountRule     usecase.SetAccountRule     `optional:"true"`
+	GetAccountRules    usecase.GetAccountRules    `optional:"true"`
+	RemoveAccountRule  usecase.RemoveAccountRule  `optional:"true"`
 
 	// Only an app that has ModelModule provides these.
 	RequestAnalysis usecase.RequestAnalysis `optional:"true"`
@@ -134,6 +137,9 @@ func newFinanceWebRegistrar(p financeWebPorts) webserver.Registrar {
 		ListNotedDrafts:       p.ListNotedDrafts,
 		ConfirmNotedDrafts:    p.ConfirmNotedDrafts,
 		DiscardNotedDraft:     p.DiscardNotedDraft,
+		SetAccountRule:        p.SetAccountRule,
+		GetAccountRules:       p.GetAccountRules,
+		RemoveAccountRule:     p.RemoveAccountRule,
 		RequestAnalysis:       p.RequestAnalysis,
 		GetAnalysis:           p.GetAnalysis,
 		ListAnalyses:          p.ListAnalyses,
