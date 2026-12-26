@@ -160,8 +160,13 @@ func (s *Service) recordAll(
 		if err != nil {
 			return err
 		}
-		out, err = s.store(ctx, key, txns...)
-		return err
+		if out, err = s.store(ctx, key, txns...); err != nil || out.Duplicate || d.Follows == nil {
+			return err
+		}
+		if err := s.transactions.Follow(ctx, model.FollowOn{TransactionID: out.Transaction.ID, OriginID: d.Follows.OriginID, What: model.FollowKind(d.Follows.What)}); err != nil {
+			return fmt.Errorf("keep what the transaction was recorded with: %w", err)
+		}
+		return nil
 	})
 	if err != nil {
 		return usecase.RecordOutput{}, err

@@ -128,6 +128,8 @@ type transaction struct {
 	Project     string    `json:"project,omitempty"`
 	Area        string    `json:"area,omitempty"`
 	Tags        []string  `json:"tags,omitempty"`
+	Follows     string    `json:"recorded_with,omitempty" jsonschema:"Only in list_drafts: the id of the expense that the rule of its account recorded this draft with. It is confirmed and discarded with that expense."`
+	FollowKind  string    `json:"recorded_as,omitempty" jsonschema:"What it is of that expense: reward or fee."`
 	Postings    []posting `json:"postings" jsonschema:"Where the money moved. In book account, negative leaves the account and positive comes in. In book expense, positive is spent. In books income and reward, negative is earned. In book dealing, positive is more that the party owes the owner and negative is less, or more that the owner owes. Books conversion, opening, adjustment and instalment only balance the rest."`
 }
 
@@ -155,7 +157,11 @@ func toTransaction(t usecase.NamedTransaction) transaction {
 		Project:     t.Project,
 		Area:        t.Area,
 		Tags:        t.Tags,
+		FollowKind:  t.FollowKind,
 		Postings:    make([]posting, len(t.Postings)),
+	}
+	if t.Follows != nil {
+		out.Follows = t.Follows.String()
 	}
 	for i, p := range t.Postings {
 		out.Postings[i] = posting{

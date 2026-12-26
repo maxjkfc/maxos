@@ -7,6 +7,7 @@ package bookkeeping
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"time"
 
@@ -48,8 +49,18 @@ func (s *Service) ListNotedDrafts(ctx context.Context, in usecase.ListNotedDraft
 		return usecase.ListNotedDraftsOutput{}, err
 	}
 	out := usecase.ListNotedDraftsOutput{HasMore: page.HasMore, Drafts: make([]usecase.NamedTransaction, len(page.Transactions))}
+	ids := make([]uuid.UUID, len(page.Transactions))
 	for i, t := range page.Transactions {
-		out.Drafts[i] = dir.named(t)
+		out.Drafts[i], ids[i] = dir.named(t), t.ID
+	}
+	links, err := s.d.Rules.FollowOns(ctx, ids)
+	if err != nil {
+		return usecase.ListNotedDraftsOutput{}, fmt.Errorf("look up what the rules noted: %w", err)
+	}
+	for _, l := range links {
+		if i := slices.Index(ids, l.TransactionID); i >= 0 {
+			out.Drafts[i].Follows, out.Drafts[i].FollowKind = &l.OriginID, string(l.What)
+		}
 	}
 	return out, nil
 }
@@ -123,6 +134,21 @@ func (s *Service) ConfirmNotedDrafts(ctx context.Context, ids []uuid.UUID) (usec
 	if err != nil {
 		return usecase.ConfirmNotedDraftsOutput{}, err
 	}
+	// What a rule noted with a draft is confirmed with it, while it is a draft still.
+	with, err := s.followers(ctx, drafts)
+	if err != nil {
+		return usecase.ConfirmNotedDraftsOutput{}, err
+	}
+	var also []uuid.UUID
+	for _, id := range with {
+		t, err := s.d.GetTransaction.GetTransaction(ctx, id)
+		if err != nil {
+			return usecase.ConfirmNotedDraftsOutput{}, err
+		}
+		if t.Status == string(model.StatusDraft) {
+			drafts, also = append(drafts, id), append(also, id)
+		}
+	}
 	if len(drafts) > 0 {
 		confirmed, err := s.d.Confirm.ConfirmTransactions(ctx, usecase.ConfirmTransactionsInput{IDs: drafts})
 		if err != nil {
@@ -134,6 +160,9 @@ func (s *Service) ConfirmNotedDrafts(ctx context.Context, ids []uuid.UUID) (usec
 	}
 	for _, id := range order {
 		out.Transactions = append(out.Transactions, dir.named(byID[id]))
+	}
+	for _, id := range also {
+		out.With = append(out.With, dir.named(byID[id]))
 	}
 	return out, nil
 }
@@ -155,6 +184,20 @@ func (s *Service) DiscardNotedDraft(ctx context.Context, id uuid.UUID) (bool, er
 	}
 	if err := kept(t); err != nil {
 		return false, err
+	}
+	// What a rule noted with it goes first, so that none is left without it; one that
+	// was confirmed since stays. A transaction that is no draft is left to the ledger to
+	// refuse, with what came with it untouched.
+	if t.Status == string(model.StatusDraft) {
+		with, err := s.followers(ctx, []uuid.UUID{id})
+		if err != nil {
+			return false, err
+		}
+		for _, f := range with {
+			if err := s.d.Discard.DiscardDraft(ctx, f); err != nil && !errors.Is(err, model.ErrNotFound) && !errors.Is(err, model.ErrNotDraft) {
+				return false, err
+			}
+		}
 	}
 	err = s.d.Discard.DiscardDraft(ctx, id)
 	if errors.Is(err, model.ErrNotFound) {

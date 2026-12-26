@@ -70,7 +70,8 @@
 {{with .Categories}}<div class="muted small">類別：{{range $i, $c := .}}{{if $i}}、{{end}}{{$c}}{{end}}</div>
 {{end}}
 {{range .Lines}}<div class="noted-head"><span class="muted small">{{.Account}}</span>{{template "amount" .Amount}}</div>
-{{end}}{{end}}
+{{end}}{{range .With}}{{$with := .}}{{range .Lines}}<div class="noted-head"><span class="muted small">{{$with.Label}}・{{.Account}}</span>{{template "amount" .Amount}}</div>
+{{end}}{{end}}{{end}}
 
 {{/* The groups of options of a select. */}}
 {{define "choices"}}{{range .}}<optgroup label="{{.Label}}">

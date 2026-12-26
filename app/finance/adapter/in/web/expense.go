@@ -168,6 +168,32 @@ type expenseView struct {
 	CurrencyGone, CategoryGone, AccountGone bool
 	Drafts                                  []notedDraftRow
 	MoreDrafts                              bool
+	// FeeAccounts are the accounts whose rule has a fee for a purchase abroad: the form
+	// of an expense asks whether it is one when there are any, and Foreign is its answer.
+	// Also is what a rule noted with what was just noted.
+	FeeAccounts []string
+	Foreign     bool
+	Also        string
+}
+
+// What the page says a rule noted with what was just noted, by the parameter also.
+var alsoMessages = map[string]string{
+	"reward": "照這個帳戶的規則，也記了一筆回饋的草稿，會跟著這筆一起確認或丟掉。",
+	"fee":    "照這個帳戶的規則，也記了一筆國外交易手續費的草稿，會跟著這筆一起確認或丟掉。",
+	"both":   "照這個帳戶的規則，也記了回饋和國外交易手續費各一筆草稿，會跟著這筆一起確認或丟掉。",
+	"failed": "照這個帳戶的規則該多記的回饋或手續費沒有記成。請看下面的草稿，缺的請自己補記。",
+}
+
+// The words that a draft which a rule noted is told with.
+var followLabels = map[string]string{
+	string(model.FollowReward): "照規則的回饋",
+	string(model.FollowFee):    "照規則的手續費",
+}
+
+// notedFollower is a draft that a rule noted with another, told under that one.
+type notedFollower struct {
+	Label string
+	Lines []notedDraftLine
 }
 
 type notedDraftRow struct {
@@ -179,6 +205,8 @@ type notedDraftRow struct {
 	// one after it, or the one before the last. Said is what was just done, on the draft
 	// the page stopped at.
 	Next, Said string
+	// With are the drafts that a rule noted with it, which go where it goes.
+	With []notedFollower
 	// Categories are the categories it is of, each once.
 	Categories []string
 	// Lines are what it does to the accounts, and to what parties owe.
@@ -218,7 +246,7 @@ func entryKind(value string) (string, bool) {
 
 func (h *handlers) expenseForm(r *http.Request) (webserver.Page, error) {
 	ctx := r.Context()
-	q, err := queryOf(r, fieldKind, fieldKey, fieldReplaces, fieldAccount, fieldTo, fieldCategory, fieldCurrency, fieldAmount, fieldDate, fieldDescription, "done", "refused")
+	q, err := queryOf(r, fieldKind, fieldKey, fieldReplaces, fieldAccount, fieldTo, fieldCategory, fieldCurrency, fieldAmount, fieldDate, fieldDescription, fieldForeign, "done", "also", "refused")
 	if err != nil {
 		return webserver.Page{}, err
 	}
@@ -226,7 +254,7 @@ func (h *handlers) expenseForm(r *http.Request) (webserver.Page, error) {
 	if err != nil {
 		return webserver.Page{}, fail(err)
 	}
-	drafts, err := h.p.ListNotedDrafts.ListNotedDrafts(ctx, usecase.ListNotedDraftsInput{Limit: notedDrafts})
+	rows, more, err := h.rowsOfDrafts(ctx, names, notedDrafts)
 	if err != nil {
 		return webserver.Page{}, fail(err)
 	}
@@ -274,11 +302,12 @@ func (h *handlers) expenseForm(r *http.Request) (webserver.Page, error) {
 	}
 	v := expenseView{
 		Key: key.String(), Kind: kind, Day: day, Amount: q.Get(fieldAmount), Description: q.Get(fieldDescription),
-		Done: doneMessages[q.Get("done")], Refused: refusedMessages[refusal(q.Get("refused"))],
+		Done: doneMessages[q.Get("done")], Refused: refusedMessages[refusal(q.Get("refused"))], Also: alsoMessages[q.Get("also")],
 		Replaces: q.Get(fieldReplaces), Editing: editing, EditingArea: editingArea, EditingProject: editingProject,
+		Foreign:    q.Get(fieldForeign) != "",
 		Currencies: currencyChoices(names, q.Get(fieldCurrency)),
 		Accounts:   accountChoices(names, entryAccountKinds[kind], q.Get(fieldAccount)),
-		MoreDrafts: drafts.HasMore,
+		MoreDrafts: more || len(rows) > notedDrafts,
 	}
 	switch kind {
 	case entryTransfer:
@@ -301,14 +330,67 @@ func (h *handlers) expenseForm(r *http.Request) (webserver.Page, error) {
 	if gone {
 		v.Gone = "要修改的那筆草稿已經不在了，或這裡改不了。這張表單會記成新的一筆。"
 	}
-	for _, t := range drafts.Drafts {
-		row := notedDraft(names, t)
-		if _, can := formOf(names, t); can {
+	if kind == entryExpense && h.p.GetAccountRules != nil {
+		rules, err := h.p.GetAccountRules.GetAccountRules(ctx)
+		if err != nil {
+			return webserver.Page{}, fail(err)
+		}
+		for _, rule := range rules {
+			if rule.FeePct != nil {
+				v.FeeAccounts = append(v.FeeAccounts, rule.Account)
+			}
+		}
+	}
+	v.Drafts = rows[:min(len(rows), notedDrafts)]
+	return webserver.Page{Name: "expense", Title: "記帳", Nav: navExpense, Data: v}, nil
+}
+
+// rowsOfDrafts are the newest noted drafts as a list tells them (notedRows): at least one
+// row more than most, when there are so many, and whether there are drafts beyond those
+// that were read. What a rule noted with a draft is no row of its own, and at most two
+// come with one: three times as many drafts are read as rows are wanted, so that the
+// rows are cut where a draft and what came with it are whole.
+func (h *handlers) rowsOfDrafts(ctx context.Context, r *refs, most int) ([]notedDraftRow, bool, error) {
+	page, err := h.p.ListNotedDrafts.ListNotedDrafts(ctx, usecase.ListNotedDraftsInput{Limit: 3 * (most + 1)})
+	if err != nil {
+		return nil, false, err
+	}
+	return notedRows(r, page.Drafts), page.HasMore, nil
+}
+
+// notedRows are the drafts as a list tells them. One that a rule noted with another that
+// is listed is told under that one, and is no row of its own: it goes where that one
+// goes. One whose expense is not listed is a row, and says what it is.
+func notedRows(r *refs, drafts []usecase.NamedTransaction) []notedDraftRow {
+	at := make(map[uuid.UUID]int, len(drafts))
+	listed := func(id uuid.UUID) bool {
+		return slices.ContainsFunc(drafts, func(t usecase.NamedTransaction) bool { return t.ID == id })
+	}
+	var rows []notedDraftRow
+	for _, t := range drafts {
+		if t.Follows != nil && listed(*t.Follows) {
+			continue
+		}
+		row := notedDraft(r, t)
+		if t.Follows != nil {
+			row.Kind += "・" + followLabels[t.FollowKind]
+		} else if _, can := formOf(r, t); can {
 			row.EditHref = link(expenseHref, url.Values{fieldReplaces: {row.ID}})
 		}
-		v.Drafts = append(v.Drafts, row)
+		at[t.ID] = len(rows)
+		rows = append(rows, row)
 	}
-	return webserver.Page{Name: "expense", Title: "記帳", Nav: navExpense, Data: v}, nil
+	// The newest is first, and the reward is noted before the fee: backwards, they are
+	// told in that order.
+	for _, t := range slices.Backward(drafts) {
+		if t.Follows == nil {
+			continue
+		}
+		if i, ok := at[*t.Follows]; ok {
+			rows[i].With = append(rows[i].With, notedFollower{Label: followLabels[t.FollowKind], Lines: notedDraft(r, t).Lines})
+		}
+	}
+	return rows
 }
 
 // saidAtNext is what the draft that the page stops at says was done to the one that went.
@@ -335,21 +417,17 @@ func (h *handlers) noted(r *http.Request) (webserver.Page, error) {
 	if err != nil {
 		return webserver.Page{}, fail(err)
 	}
-	// One more than is listed: the last that is listed goes on to it.
-	drafts, err := h.p.ListNotedDrafts.ListNotedDrafts(ctx, usecase.ListNotedDraftsInput{Limit: notedListed + 1})
+	// One row more than is listed: the last that is listed goes on to it.
+	listed, more, err := h.rowsOfDrafts(ctx, names, notedListed)
 	if err != nil {
 		return webserver.Page{}, fail(err)
 	}
-	listed, beyond := drafts.Drafts, ""
+	beyond := ""
 	if len(listed) > notedListed {
-		listed, beyond = listed[:notedListed], listed[notedListed].ID.String()
+		listed, beyond = listed[:notedListed], listed[notedListed].ID
 	}
-	v := notedView{Done: doneMessages[q.Get("done")], MoreDrafts: beyond != ""}
-	for _, t := range listed {
-		row := notedDraft(names, t)
-		if _, can := formOf(names, t); can {
-			row.EditHref = link(expenseHref, url.Values{fieldReplaces: {row.ID}})
-		}
+	v := notedView{Done: doneMessages[q.Get("done")], MoreDrafts: more || beyond != ""}
+	for _, row := range listed {
 		// Said on a draft, what was done is of the one before it and must say so.
 		if said := saidAtNext[q.Get("done")]; said != "" && row.ID == q.Get("at") {
 			row.Said, v.Done = said, ""
@@ -389,18 +467,27 @@ func (h *handlers) changeable(ctx context.Context, r *refs, id string) (*usecase
 	if _, err := uuid.Parse(id); err != nil {
 		return nil, nil, nil
 	}
+	// The fee that a rule noted with it is newer, and so comes before it: the form is
+	// then one of a purchase abroad.
+	foreign := false
 	for offset := 0; offset < draftsLooked; offset += draftsPage {
 		page, err := h.p.ListNotedDrafts.ListNotedDrafts(ctx, usecase.ListNotedDraftsInput{Limit: draftsPage, Offset: offset})
 		if err != nil {
 			return nil, nil, err
 		}
 		for _, t := range page.Drafts {
+			if t.Follows != nil && t.Follows.String() == id && t.FollowKind == string(model.FollowFee) {
+				foreign = true
+			}
 			if t.ID.String() != id {
 				continue
 			}
 			filled, can := formOf(r, t)
 			if !can {
 				return nil, nil, nil
+			}
+			if foreign {
+				filled.Set(fieldForeign, "1")
 			}
 			return &t, filled, nil
 		}
@@ -411,7 +498,8 @@ func (h *handlers) changeable(ctx context.Context, r *refs, id string) (*usecase
 	return nil, nil, nil
 }
 
-// formOf is the form filled with a draft, when the form can say all of the draft: an
+// formOf is the form filled with a draft, when the form can say all of the draft and no
+// rule noted it with another: an
 // expense or an income of one category from one account, or a transfer between two, in a
 // currency that the form offers, with a description that fits its field and nothing that
 // the form has no field for (a merchant, tags, a discount, a memo, a share of a party, a
@@ -419,7 +507,7 @@ func (h *handlers) changeable(ctx context.Context, r *refs, id string) (*usecase
 // in the form: the change carries them over (note). What it is worth in TWD is worked
 // out anew.
 func formOf(r *refs, t usecase.NamedTransaction) (url.Values, bool) {
-	if !t.Noted || t.Status != string(model.StatusDraft) || t.Merchant != "" || len(t.Tags) > 0 || t.DividendOf != "" || t.PostedOn != nil ||
+	if !t.Noted || t.Follows != nil || t.Status != string(model.StatusDraft) || t.Merchant != "" || len(t.Tags) > 0 || t.DividendOf != "" || t.PostedOn != nil ||
 		strings.ContainsAny(t.Description, "\r\n") || utf8.RuneCountInString(t.Description) > maxDescription {
 		return nil, false
 	}
@@ -617,7 +705,7 @@ func (h *handlers) noteEntry(r *http.Request) (string, error) {
 	if _, err := uuid.Parse(f.Get(fieldReplaces)); err == nil && why != "changed" {
 		back.Set(fieldReplaces, f.Get(fieldReplaces))
 	}
-	for _, name := range []string{fieldAccount, fieldTo, fieldCategory, fieldCurrency, fieldAmount, fieldDate, fieldDescription} {
+	for _, name := range []string{fieldAccount, fieldTo, fieldCategory, fieldCurrency, fieldAmount, fieldDate, fieldDescription, fieldForeign} {
 		if value := f.Get(name); len(value) <= maxFieldLength {
 			back.Set(name, value)
 		}
@@ -686,10 +774,29 @@ func (h *handlers) note(r *http.Request, kind string, known bool) (string, error
 	case entryTransfer:
 		noted, err = h.p.NoteTransfer.NoteTransfer(r.Context(), usecase.NoteTransferInput{NoteDetails: details, FromAccount: account, ToAccount: to, Instrument: currency, Amount: amount})
 	default:
-		noted, err = h.p.NoteExpense.NoteExpense(r.Context(), usecase.NoteExpenseInput{NoteDetails: details, Account: account, Currency: currency, Lines: lines})
+		in := usecase.NoteExpenseInput{NoteDetails: details, Account: account, Currency: currency, Lines: lines, Foreign: f.Get(fieldForeign) != ""}
+		if old != nil {
+			// The draft it takes the place of is not what the account spent besides it.
+			in.Replaces = &old.ID
+		}
+		noted, err = h.p.NoteExpense.NoteExpense(r.Context(), in)
 	}
 	if err != nil {
 		return "", noteRefused(err)
+	}
+	// What the rule of the account noted with it, or that it could not.
+	also := ""
+	for _, with := range noted.FollowOns {
+		switch {
+		case also == "":
+			also = with.What
+		case also != with.What:
+			also = "both"
+		}
+	}
+	if noted.FollowErr != nil {
+		slog.ErrorContext(r.Context(), "note what the rule of the account gives with an expense", "expense", noted.Transaction.ID, "err", noted.FollowErr)
+		also = "failed"
 	}
 	// A key that noted an expense before notes nothing now, whatever the form says this
 	// time: the page must not say that it did. What it noted may be a draft no more.
@@ -743,7 +850,7 @@ func (h *handlers) note(r *http.Request, kind string, known bool) (string, error
 		}
 	}
 	return link(expenseHref, url.Values{
-		fieldKind: {kind}, fieldAccount: {account}, fieldTo: {to}, fieldCategory: {category}, fieldCurrency: {currency}, "done": {done},
+		fieldKind: {kind}, fieldAccount: {account}, fieldTo: {to}, fieldCategory: {category}, fieldCurrency: {currency}, "done": {done}, "also": {also},
 	}), nil
 }
 

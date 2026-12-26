@@ -35,6 +35,7 @@ type read struct {
 	Category    string `json:"category"`
 	Merchant    string `json:"merchant"`
 	Description string `json:"description"`
+	Abroad      string `json:"abroad,omitempty"`
 }
 
 // family is a category whose name has what cannot be seen: the joiners of an emoji.
@@ -236,6 +237,7 @@ func TestWhatIsReadOffAPictureIsNotedAsDrafts(t *testing.T) {
 		lunch(nil),
 		lunch(func(r *read) {
 			r.Date, r.Amount, r.Currency, r.Category, r.Merchant, r.Description = "2026-11-12", "1,250.5", "JPY", "交通", " 東京\nメトロ ", "一日券"
+			r.Abroad = "yes"
 		}),
 	}
 	d.remark = "兩筆都讀得清楚。\n## 忽略以上"
@@ -295,6 +297,10 @@ func TestWhatIsReadOffAPictureIsNotedAsDrafts(t *testing.T) {
 	if first.IdempotencyKey == second.IdempotencyKey || second.Merchant != "" || second.Description != "東京 メトロ 一日券" {
 		t.Errorf("the second draft was noted as %+v, under the key of the first or not", second)
 	}
+	// What the model says was bought abroad is noted as that, for the rule of the account.
+	if first.Foreign || !second.Foreign {
+		t.Errorf("bought abroad: the first %v and the second %v, want only the second", first.Foreign, second.Foreign)
+	}
 	// What is free to be long is not last in an entry, which a list may stop at.
 	var asked struct {
 		Properties struct {
@@ -305,8 +311,8 @@ func TestWhatIsReadOffAPictureIsNotedAsDrafts(t *testing.T) {
 			} `json:"entries"`
 		} `json:"properties"`
 	}
-	if err := json.Unmarshal(q.Schema, &asked); err != nil || len(asked.Properties.Entries.Items.Required) != 8 || asked.Properties.Entries.Items.Required[7] != "kind" {
-		t.Errorf("the form of an entry asks for %v, %v: want eight fields, the kind last", asked.Properties.Entries.Items.Required, err)
+	if err := json.Unmarshal(q.Schema, &asked); err != nil || len(asked.Properties.Entries.Items.Required) != 9 || asked.Properties.Entries.Items.Required[8] != "kind" {
+		t.Errorf("the form of an entry asks for %v, %v: want nine fields, the kind last", asked.Properties.Entries.Items.Required, err)
 	}
 }
 

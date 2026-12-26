@@ -171,6 +171,7 @@ func FinanceModule() fx.Option {
 			fx.Annotate(financepg.NewCostBasisRepo, fx.As(new(financerepo.CostBasisRepo))),
 			fx.Annotate(financepg.NewGoalRepo, fx.As(new(financerepo.GoalRepo))),
 			fx.Annotate(financepg.NewMixRepo, fx.As(new(financerepo.MixRepo))),
+			fx.Annotate(financepg.NewRuleRepo, fx.As(new(financerepo.RuleRepo))),
 			fx.Annotate(financepg.NewImportRetirementRepo, fx.As(new(financerepo.ImportRetirementRepo))),
 			fx.Annotate(financepg.NewPriceRepo, fx.As(new(financerateout.Store))),
 			fx.Annotate(postgres.NewDB, fx.As(new(financetx.Transactor))),

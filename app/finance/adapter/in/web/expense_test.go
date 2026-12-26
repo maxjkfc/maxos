@@ -429,6 +429,70 @@ func TestTheDraftsAreGoneThroughOnTheirOwnPage(t *testing.T) {
 	wantIn(t, s.page(notedHref), "沒有等著確認的草稿。")
 }
 
+// What a rule noted with an expense is told under the expense, and is no row of its own;
+// one whose expense is not listed is a row that says what it is, and is not changed here.
+func TestWhatARuleNotedIsToldWithItsExpense(t *testing.T) {
+	draft := func(n int, kind model.Kind, words string, amount int64) usecase.NamedTransaction {
+		t := usecase.NamedTransaction{
+			ID: seqID(n), Kind: string(kind), Status: string(model.StatusDraft), Noted: true, OccurredOn: date(2026, time.November, 13), Description: words,
+			Postings: []usecase.NamedPosting{{Book: string(model.BookAccount), Name: "錢包", Currency: "TWD", Quantity: decimal.NewFromInt(amount)}},
+		}
+		if kind == model.KindExpense {
+			t.Postings = append(t.Postings, usecase.NamedPosting{Book: string(model.BookExpense), Name: "飲食", Currency: "TWD", Quantity: decimal.NewFromInt(-amount)})
+		}
+		return t
+	}
+	follows := func(t usecase.NamedTransaction, origin int, what model.FollowKind) usecase.NamedTransaction {
+		t.Follows, t.FollowKind = new(seqID(origin)), string(what)
+		return t
+	}
+	// Newest first: the fee and the reward of the expense 1, and a reward whose expense
+	// is not listed.
+	n := &notes{drafts: []usecase.NamedTransaction{
+		follows(draft(4, model.KindReward, "舊的", 9), 8, model.FollowReward),
+		follows(draft(3, model.KindExpense, "國外交易手續費 訂房", -15), 1, model.FollowFee),
+		follows(draft(2, model.KindReward, "訂房", 30), 1, model.FollowReward),
+		draft(1, model.KindExpense, "訂房", -1000),
+	}}
+	s := populated().writingSite(t, n)
+	for _, path := range []string{notedHref, expenseHref} {
+		page := s.page(path)
+		rows := strings.Split(page, `<li class="card"`)[1:]
+		if len(rows) != 2 {
+			t.Fatalf("%s lists %d drafts, want the expense and the reward that is alone:\n%s", path, len(rows), page)
+		}
+		wantIn(t, rows[0], "舊的", "回饋・照規則的回饋", "&#43;9.00")
+		wantNotIn(t, rows[0], "replaces=")
+		wantIn(t, rows[1], "訂房", "−1,000.00", "照規則的回饋・錢包", "&#43;30.00", "照規則的手續費・錢包", "−15.00", "replaces="+seqID(1).String())
+		if strings.Index(rows[1], "照規則的回饋・錢包") > strings.Index(rows[1], "照規則的手續費・錢包") {
+			t.Errorf("%s tells the fee before the reward", path)
+		}
+	}
+	// More than the page lists, each with what came with it: the rows are whole, and the
+	// last one listed goes on to the next expense, not to what came with one.
+	n.drafts = nil
+	for i := notedListed + 1; i >= 1; i-- {
+		n.drafts = append(n.drafts, follows(draft(1000+i, model.KindReward, "便當", 3), i, model.FollowReward), draft(i, model.KindExpense, "便當", -100))
+	}
+	page := s.page(notedHref)
+	rows := strings.Split(page, `<li class="card"`)[1:]
+	if len(rows) != notedListed || strings.Count(page, "照規則的回饋・錢包") != notedListed || !strings.Contains(rows[notedListed-1], `name="next" value="`+seqID(1).String()+`"`) || !strings.Contains(page, "還有更多") {
+		t.Errorf("%d rows of %d expenses with a reward each, or the last goes on to what is no expense", len(rows), notedListed+1)
+	}
+	n.drafts = n.drafts[len(n.drafts)-2:]
+	// What the rule noted with what was just noted is said, by the word for it.
+	for _, word := range []string{"reward", "fee", "both", "failed"} {
+		if said := s.page(expenseHref + "?done=noted&also=" + word); strings.Count(said, `role="status"`) != 2 {
+			t.Errorf("also=%s is not said", word)
+		}
+	}
+	if said := s.page(expenseHref + "?done=noted&also=other"); strings.Count(said, `role="status"`) != 1 {
+		t.Error("an also that is none says something")
+	}
+	// The form of an expense on a site with no rules does not ask where it was bought.
+	wantNotIn(t, s.page(expenseHref), `name="foreign"`)
+}
+
 func TestADraftIsChangedByNotingItAgain(t *testing.T) {
 	f := populated()
 	posting := func(book model.Book, name, quantity string) usecase.NamedPosting {

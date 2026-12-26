@@ -34,6 +34,7 @@
 | `/app/expenses/drafts` | 確認草稿：只列記下來的草稿（最多 50 筆），沒有表單；確認或丟掉一筆之後回到這一頁、停在下一筆（第 5 節「手機記帳」）。只有 `view tailnet --record` 有 | `done`、`at`（剛處理完時停在哪一筆） | `ListNotedDrafts` |
 | `/app/analyses`、`/app/analyses/{id}` | 分析：請 AI 看一個月的支出、問過的清單、一次分析的回答（第 5 節「請 AI 分析支出」）。只有 `view tailnet --record` 而且設了 `MAXOS_ANTHROPIC_API_KEY` 才有 | `month`、`question`、`refused`（被拒絕的表單帶回來的） | `ListAnalyses`；`GetAnalysis`；POST 是 `RequestAnalysis` |
 | `/app/scans/new`、`/app/scans/{id}` | 圖片記帳：給一張圖片請 AI 讀出支出、記成草稿；一張圖的結果（第 5 節「圖片記帳」）。只有 `view tailnet --record` 而且設了 `MAXOS_ANTHROPIC_API_KEY` 才有 | `account`、`refused`（被拒絕的表單帶回來的） | `GetScan`；POST `/app/scans`（multipart）是 `RequestScan` |
+| `/app/rules` | 回饋與手續費規則：各帳戶的規則，與設定、移除它的表單（第 5 節「帳戶的規則」）。只有 `view tailnet --record` 有 | `account`（把那個帳戶的規則填進表單）、`done`、`refused` 與被拒絕的表單帶回來的欄位 | `GetAccountRules`；POST `/app/rules` 是 `SetAccountRule`，POST `/app/rules/{account}/remove` 是 `RemoveAccountRule` |
 | `/app/static/app.css` | 唯一的樣式表 | | |
 | `/app/static/manifest.webmanifest`、`icon-180.png`、`icon-192.png`、`icon-512.png` | 把頁面放到手機主畫面、裝成電腦的應用程式用的 manifest 與圖示（`display: standalone`，從 `/app/` 開）。沒有 service worker：頁面不跑 script，也不在裝置上存任何東西，所以沒有離線 | | |
 | `/app` | 轉到 `/app/`（驗證之後才轉） | | |
@@ -207,6 +208,18 @@ internal/webtest                  測試用的 Access 替身（自簽金鑰）
 - **啟動**：`InvoiceModule` 在啟動時先讀一次最後一次抓取，讀不到（例如還沒套 migration 0021）就不啟動並提示 `make record-migrate`，免得之後每次開總覽都失敗。
 - **失敗**（`fin_invoice_fetch.failure`）：分析的那幾種，加上 `unread`／`refused`（模型對問到的每一張都沒有答案）、`invoice-key`（401）、`invoices`（來源連不上、逾時或格式不對；來源的逾時不會被說成「模型太忙」）、`account`（設定的帳戶不是能付支出的帳戶）。失敗前已經記的留著，下一次從剩下的接著做。`invoice-key`、`account`、模型的 `key` 與 `credit` 會在總覽多一則通知（`invoiceNotice`，只讀最後一次抓取，不讀發票清單），因為只有使用者能處理；其他的自己會過去，不通知。
 - **已知限制**：帳戶是猜的。重複只看日期、幣別、金額：先前記的日期或金額不同（折抵、兩張合記一筆、分攤）就認不出來，會多一筆要丟掉的草稿——2026-09、10 兩個已確認的月份實測只有約一半的發票對得上，所以起始日是設定，不往回補。之後才從別處（信用卡帳單、圖片、匯入）記進來的同一筆，不會知道發票已經記過。來源是第三方服務，沒有公開的次數限制與服務條款可查；不開 App 時它會不會自己同步沒有查證。金鑰到期要人工換。來源的格式若改成欄位還在但意思不同，這裡看不出來。送給模型的清單依開立時間排序，所以相對先後看得出來；品項文字本身若含日期也會送出。守門同圖片記帳。
+
+**帳戶的規則**（使用者決定，2026-12-26：回饋規則要能存起來；記錄的當下就把回饋也記下來，手續費也是；手續費要看品項、帳單出來才知道，所以用勾選的；跟著消費一起確認、一起丟掉；網頁上要能自己改）。
+
+- **規則**（`fin_account_rule`、`fin_reward_tier`，migration 0022；`model.AccountRule`）：一個帳戶一條，有回饋、手續費或兩者。回饋是一種幣別加一到三級，每級「當月累計超過多少的部分回饋幾 %」；手續費是國外交易的 % 與記到哪個支出類別。例：Ether.fi 卡 USD，0 以上 3 %、2000 以上 1 %。
+- **什麼時候算**：`NoteExpense` 記成一筆草稿之後（`bookkeeping/rule.go` 的 `followOns`），所以網頁表單、AI 的 `record_expense`、圖片記帳、抓發票都一樣。別人代付的（`PaidBy`）沒有。
+- **回饋**：只有支出的幣別與規則的幣別相同才有。當月已經花的＝這個帳戶這個幣別、同一個月、日期不晚於這筆的支出與代付（`expense`，與 `dealing` 流出的部分；不含作廢、不含這一筆、不含規則記下的手續費），含草稿。修改一筆草稿時（`NoteExpenseInput.Replaces`）被取代的那筆也不算，否則只改說明也會被當成多花了一次。帳戶、幣別、日期、專案、領域、標籤都照**存下來的那筆支出**，不照這次的請求：同一個鍵再送一次、換了帳戶或幣別時，支出不會變，跟著的也不會記到別的帳戶去。這一筆落在各級的部分各乘各的比例，四捨五入到幣別的小數位（TWD 到整數：台灣的卡帳單以元計，99 元的 1.5 % 是 1 元；手續費也一樣），大於 0 才記一筆 `reward` 草稿，說明與支出相同。
+- **手續費**：`NoteExpenseInput.Foreign` 為真而且規則有手續費時，支出金額乘比例、四捨五入，記一筆支出草稿（說明「國外交易手續費 …」、規則的類別、同帳戶同幣別）。它不再觸發規則，也不算進當月已經花的。`Foreign` 的來源：記帳表單的勾選（有任何規則有手續費時才出現）、`record_expense` 的 `foreign`、圖片記帳請模型多答的 `abroad`。抓發票不標。金額是估的：帳單出來後不對就改掉或丟掉。
+- **跟著走**（`fin_follow_on`：草稿 id、它跟著的支出 id、`reward`／`fee`）：`ConfirmNotedDrafts` 確認一筆時，把跟著它而且還是草稿的一起確認（同一個 `ConfirmTransactions`，全有或全無）；`DiscardNotedDraft` 先丟跟著它的草稿、再丟它（已經確認的留著）。修改一筆支出＝記新的（照規則重算）＋丟舊的（連同跟著的）。單獨確認或丟掉跟著的那一筆也可以。作廢已確認的支出不會連帶作廢。
+- **冪等與原子性**：跟著的草稿的鍵是「支出的 id:reward」／「:fee」。它和「它跟著誰」（`RecordDetails.Follows` → `TransactionRepo.Follow`）在帳本的同一個資料庫交易裡寫入：不會有記下了卻沒連上的草稿；支出在中間被丟掉時，跟著的那筆整筆不寫。支出記成之後，這一步用不跟著請求取消的 context（15 秒），使用者離開頁面不會讓它少記。同一個鍵再記一次支出時，只要支出還是草稿就再看一次規則：第一次沒記成的會補上，已經有的不會多，使用者單獨丟掉的不會再記（`ErrDiscarded`）。沒記成的原因放在 `NoteOutput.FollowErr`：支出照樣算記成，頁面與工具說明該多記的沒記成；圖片記帳與抓發票只寫進 log。
+- **清單**：`ListNotedDrafts` 標出哪幾筆是跟著的（`Follows`、`FollowKind`）。記帳頁與確認草稿頁把跟著的併在那筆支出底下顯示（「照規則的回饋」「照規則的手續費」各一行），不另列一筆；它的支出不在清單裡時才自己列一筆，而且不能用表單修改。
+- **工具**：`list_drafts` 的每筆多了 `recorded_with`／`recorded_as`；`confirm_drafts` 回答多了 `also_confirmed`；`settle_recurring_charges` 記下的扣款也有 `also_recorded`。三個工具的說明都寫了「跟著的會一起確認、一起丟掉」。
+- **已知限制**：只算日曆月、單一幣別；依類別或通路給不同回饋的卡表達不了。退款是記成收入的，不會減少當月已經花的，所以退款之後的回饋會照沒退款算。先記月底、後補月初的支出時，先記的那筆不會重算。規則改了或移除了，已經記下的不動。手續費那筆也是一筆支出，抓發票與圖片記帳比對「同日同額」時會把它算進去；明細截圖已經把手續費另列一筆時，提示詞請模型不要標國外，但模型可能標錯而多記一筆。丟掉一筆支出時是先一筆一筆丟跟著的、再丟它，各是一個資料庫交易：最後一步失敗時支出還在、跟著的已經丟了，而且不會再自動補記；另一個請求剛好在「讀出跟著的」與「丟掉支出」之間記下一筆跟著的（同一個鍵重送與丟掉同時發生）時，那一筆會留下來、不再跟著誰，要自己丟。
 
 ## 6. 刻意不顯示的
 

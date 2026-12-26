@@ -131,6 +131,18 @@ type RecordDetails struct {
 	AreaID *uuid.UUID
 	// TagIDs must be tags that exist and are not archived.
 	TagIDs []uuid.UUID
+	// Follows, when set, says that the transaction is recorded because another was, by
+	// the rule of its account: that is kept with it, in the same database transaction,
+	// so that there is no such draft that does not go where the other goes. The other
+	// has to be there still.
+	Follows *Follow
+}
+
+// Follow is the transaction that another is recorded with, and what the other is of it:
+// "reward" or "fee".
+type Follow struct {
+	OriginID uuid.UUID
+	What     string
 }
 
 // RecordOutput is the result of the use cases that record a transaction.

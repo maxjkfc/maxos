@@ -174,6 +174,9 @@ type settledItem struct {
 	Duplicate bool         `json:"duplicate,omitempty" jsonschema:"True when it was recorded before this call."`
 	Rates     []string     `json:"exchange_rates,omitempty"`
 	Problem   string       `json:"problem,omitempty" jsonschema:"Why nothing was done about it."`
+	// As a record tool answers: see recordOutput.
+	Also    []alsoRecorded `json:"also_recorded,omitempty" jsonschema:"Drafts that the rule of the account recorded with the charge: its reward. Show them to the owner, and do not record them again."`
+	NotAlso string         `json:"not_also_recorded,omitempty" jsonschema:"Why something that the rule of the account gives was not recorded with the charge."`
 }
 
 func addSettleChargesTool(s *sdk.Server, caller mcpserver.Caller, record usecase.RecordCharge, settle usecase.SettleNamedCharge) {
@@ -222,7 +225,9 @@ func settleOne(ctx context.Context, caller mcpserver.Caller, record usecase.Reco
 		if err != nil {
 			return settledItem{}, explainSet(err)
 		}
-		return settledItem{Draft: new(toTransaction(out.Transaction)), Duplicate: out.Duplicate, Rates: rateTexts(out.Rates)}, nil
+		item := settledItem{Draft: new(toTransaction(out.Transaction)), Duplicate: out.Duplicate, Rates: rateTexts(out.Rates)}
+		item.Also, item.NotAlso = alsoOf(out)
+		return item, nil
 	case "link":
 		id, err := parseID("transaction_id", in.TransactionID)
 		if err != nil {

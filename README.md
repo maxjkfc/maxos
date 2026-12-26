@@ -161,6 +161,14 @@ With the same key, the pages get 圖片記帳 (`/app/scans/new`): give it a phot
 - **Twice**: a transaction of the same day, account and amount that is there already is not noted again, so a list that overlaps what you noted before, or the same picture given twice, adds nothing.
 - **It can misread**: check the amount, the day and the account before you confirm. A day has at most 30 pictures, one at a time, and a picture at most 40 entries. A JPEG or PNG of up to 12 MiB is taken, and made smaller before it is sent. A screenshot of a very long list is refused, because it would be too small to read: give it in parts. HEIC is not read: take a screenshot, or let the phone convert it.
 
+#### Rewards and fees that come with an expense
+
+規則 (`/app/rules`, with `--record`) keeps a rule for an account: what it gives back of what it spends in a month, in up to three tiers (for example 3 % of the first 2,000 USD and 1 % of the rest), and the fee of a purchase abroad, in percent. `make record-migrate` once more for it (migration 0022), before `make record-up`.
+
+An expense that is noted on an account with a rule, from the form, by the AI, from a picture or from an invoice, has its reward noted with it as a draft of its own; one that you tick as 國外交易 (the AI and the reader of pictures say so themselves) has the fee noted too. They are confirmed and discarded with the expense, and noted anew when the expense is changed. The fee is a guess until the statement says what it was: discard it or change it then.
+
+Only a calendar month and one currency are counted: an expense in another currency than the rule's is given nothing. A card whose reward depends on what was bought, or where, cannot be told here.
+
 #### Fetching invoices
 
 With a key of [發票存摺](https://invos.com.tw) as well, the pages get 發票 (`/app/invoices`): the e-invoices of your carrier (載具) are fetched every few hours, and when you press the button, and each new one becomes a **draft** of an expense, which you confirm or discard on the page that notes transactions. `make record-migrate` once more for it (migration 0021), before `make record-up`: with the key and without the migration the app does not start, and says so.

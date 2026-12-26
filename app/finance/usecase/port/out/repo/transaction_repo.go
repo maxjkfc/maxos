@@ -156,6 +156,10 @@ type TransactionRepo interface {
 	// LockInboxItem makes any other call for the same inbox item wait until the
 	// database transaction ends, which it must be called in.
 	LockInboxItem(ctx context.Context, itemID uuid.UUID) error
+	// Follow keeps that a transaction was recorded because its origin was, by the rule
+	// of an account. Keeping it again changes nothing. It is called in the database
+	// transaction that inserts the transaction.
+	Follow(ctx context.Context, f model.FollowOn) error
 	// InboxItemDiscarded reports whether a transaction that was recorded from the inbox
 	// item has been deleted.
 	InboxItemDiscarded(ctx context.Context, itemID uuid.UUID) (bool, error)

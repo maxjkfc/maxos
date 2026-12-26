@@ -103,6 +103,11 @@ type NamedTransaction struct {
 	Area     string
 	Tags     []string
 	Postings []NamedPosting
+	// Follows is the expense that a rule noted it with, and FollowKind what it is of
+	// that expense, "reward" or "fee"; nil and empty for one that was noted by itself.
+	// Only ListNotedDrafts says so.
+	Follows    *uuid.UUID
+	FollowKind string
 }
 
 // NamedPosting is a posting with the name of the account, the category or the party it
@@ -147,9 +152,15 @@ type NoteDetails struct {
 	NoProject bool
 	Area      string
 	Tags      []string
+	// Follows is set by the rule of an account for what it notes with an expense (see
+	// RecordDetails.Follows). Every other caller leaves it nil.
+	Follows *Follow
 }
 
-// NoteExpense notes an expense.
+// NoteExpense notes an expense. When the account has a rule (SetAccountRule), what the
+// rule gives is noted with it, each a draft of its own: the reward, and for a purchase
+// abroad the fee. They are confirmed and discarded with the expense. An expense that a
+// party paid has none.
 type NoteExpense interface {
 	NoteExpense(ctx context.Context, in NoteExpenseInput) (NoteOutput, error)
 }
@@ -164,6 +175,13 @@ type NoteExpenseInput struct {
 	Currency string
 	Lines    []NoteLine
 	Shares   []NoteShare
+	// Foreign says that it was bought abroad: the account's rule then notes the fee of
+	// that, when it has one.
+	Foreign bool
+	// Replaces is the draft that this one takes the place of, which is discarded once
+	// this is noted: it is not counted in what the account has spent in the month, so
+	// that the reward of the rule is what it would be without it.
+	Replaces *uuid.UUID
 }
 
 // NoteIncome notes an income.
@@ -297,6 +315,11 @@ type NoteOutput struct {
 	Duplicate bool
 	// Rates are the rates that were needed, one for each currency.
 	Rates []UsedRate
+	// FollowOns are the drafts that the rule of the account noted with an expense, the
+	// reward first. FollowErr is why one that the rule gives was not noted: the expense
+	// is noted all the same, and noting it again with its key tries once more.
+	FollowOns []FollowOn
+	FollowErr error
 }
 
 // ListNotedDrafts lists the drafts that were noted and wait to be confirmed, newest
@@ -315,7 +338,8 @@ type ListNotedDraftsOutput struct {
 }
 
 // ConfirmNotedDrafts confirms drafts, all or none. One that is confirmed already is
-// left as it is, so that the call can be repeated.
+// left as it is, so that the call can be repeated. The drafts that a rule noted with
+// one of them are confirmed with it.
 type ConfirmNotedDrafts interface {
 	ConfirmNotedDrafts(ctx context.Context, ids []uuid.UUID) (ConfirmNotedDraftsOutput, error)
 }
@@ -323,12 +347,16 @@ type ConfirmNotedDrafts interface {
 // ConfirmNotedDraftsOutput has the transactions in the order of the ids, each once.
 type ConfirmNotedDraftsOutput struct {
 	Transactions []NamedTransaction
+	// With are the drafts that a rule noted with one of them and that were confirmed
+	// with it by this call.
+	With []NamedTransaction
 	// AlreadyConfirmed is how many of them were confirmed before the call.
 	AlreadyConfirmed int
 }
 
 // DiscardNotedDraft deletes a draft; its words stay in the inbox. It returns false when
-// there is no such transaction, which is what a repeated call finds.
+// there is no such transaction, which is what a repeated call finds. The drafts that a
+// rule noted with it go too; one of them that was confirmed since stays.
 type DiscardNotedDraft interface {
 	DiscardNotedDraft(ctx context.Context, id uuid.UUID) (discarded bool, err error)
 }
