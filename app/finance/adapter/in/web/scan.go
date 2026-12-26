@@ -208,7 +208,7 @@ func (h *handlers) scan(r *http.Request) (webserver.Page, error) {
 	}
 	v := scanView{
 		Href: scansHref + "/" + s.ID.String(), Asked: webserver.FormatMoment(s.RequestedAt, h.location()),
-		Remark: s.Remark, Drafts: expenseHref, New: scanNewHref,
+		Remark: s.Remark, Drafts: notedHref, New: scanNewHref,
 	}
 	for _, e := range s.Entries {
 		row := scanRow{Account: e.Account, Category: e.Category, Description: e.Description}

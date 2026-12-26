@@ -358,6 +358,61 @@ func TestThePageThatNotesAnExpense(t *testing.T) {
 	}
 }
 
+// The page of the drafts alone: a draft confirmed or discarded there comes back to it, at
+// the draft after the one that went, which says what was done.
+func TestTheDraftsAreGoneThroughOnTheirOwnPage(t *testing.T) {
+	draft := func(n int, words string) usecase.NamedTransaction {
+		return usecase.NamedTransaction{
+			ID: seqID(n), Kind: string(model.KindExpense), Status: string(model.StatusDraft), Noted: true, OccurredOn: date(2026, time.November, 13), Description: words,
+			Postings: []usecase.NamedPosting{
+				{Book: string(model.BookAccount), Name: "錢包", Currency: "TWD", Quantity: decimal.NewFromInt(-120)},
+				{Book: string(model.BookExpense), Name: "飲食", Currency: "TWD", Quantity: decimal.NewFromInt(120)},
+			},
+		}
+	}
+	first, second, last := seqID(1).String(), seqID(2).String(), seqID(3).String()
+	n := &notes{drafts: []usecase.NamedTransaction{draft(1, "早餐"), draft(2, "午餐"), draft(3, "晚餐")}}
+	s := populated().writingSite(t, n)
+
+	page := s.page(notedHref)
+	wantIn(t, page, `id="d-`+first+`"`, "早餐", "類別：飲食", "−120.00", `name="from" value="drafts"`)
+	wantNotIn(t, page, `name="amount"`, `role="status"`)
+	// Each draft names the one to stop at when it goes: the one after it, and for the
+	// last the one before.
+	rows := strings.Split(page, `<li class="card"`)[1:]
+	for i, next := range []string{second, last, second} {
+		if !strings.Contains(rows[i], `name="next" value="`+next+`"`) {
+			t.Errorf("draft %d does not go on to %s:\n%s", i+1, next, rows[i])
+		}
+	}
+	for _, action := range []string{"confirm", "discard"} {
+		path := "/app/expenses/" + first + "/" + action
+		res := s.send(path, url.Values{fieldFrom: {fromNoted}, fieldNext: {second}})
+		to, err := url.Parse(res.Header.Get("Location"))
+		if res.Code != http.StatusSeeOther || err != nil || to.Path != notedHref || to.Query().Get("at") != second || to.Query().Get("done") == "" || to.Fragment != "d-"+second {
+			t.Errorf("%s goes to %q", action, res.Header.Get("Location"))
+		}
+		// A next that is no draft is no place to stop at.
+		res = s.send(path, url.Values{fieldFrom: {fromNoted}, fieldNext: {`x"#y`}})
+		if got := res.Header.Get("Location"); got != notedHref+"?done="+action+"ed" {
+			t.Errorf("%s with a next that is none goes to %q", action, got)
+		}
+	}
+	// The draft that the page stops at says what was done, once.
+	page = s.page(notedHref + "?done=confirmed&at=" + second)
+	rows = strings.Split(page, `<li class="card"`)
+	if strings.Count(page, `role="status"`) != 1 || !strings.Contains(rows[2], "已確認。") {
+		t.Errorf("what was done is not said at the draft:\n%s", page)
+	}
+	// It is said above the list when the draft to stop at is not listed.
+	page = s.page(notedHref + "?done=discarded&at=" + seqID(9).String())
+	if rows = strings.Split(page, `<li class="card"`); strings.Count(page, `role="status"`) != 1 || !strings.Contains(rows[0], "已丟掉那筆草稿。") {
+		t.Errorf("what was done is not said above the list:\n%s", page)
+	}
+	n.drafts = nil
+	wantIn(t, s.page(notedHref), "沒有等著確認的草稿。")
+}
+
 func TestADraftIsChangedByNotingItAgain(t *testing.T) {
 	f := populated()
 	posting := func(book model.Book, name, quantity string) usecase.NamedPosting {

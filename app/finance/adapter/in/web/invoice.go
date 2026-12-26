@@ -96,7 +96,7 @@ func (h *handlers) invoices(r *http.Request) (webserver.Page, error) {
 	}
 	v := invoicesView{
 		Href: invoicesHref, Account: got.Account, Since: webserver.FormatDate(got.Since),
-		Refused: invoiceRefused[r.URL.Query().Get("refused")], Drafts: expenseHref,
+		Refused: invoiceRefused[r.URL.Query().Get("refused")], Drafts: notedHref,
 	}
 	page := webserver.Page{Name: "invoices", Title: "發票", Nav: navInvoices}
 	if last := got.Last; last != nil {

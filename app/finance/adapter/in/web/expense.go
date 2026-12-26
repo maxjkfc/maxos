@@ -32,6 +32,19 @@ const (
 	formWords = "（網頁表單）"
 	// notedDrafts is how many of the noted drafts the page lists.
 	notedDrafts = 20
+	// notedHref is the page of the noted drafts alone, which a draft confirmed or discarded
+	// there comes back to: the next draft is where the last one was, with no form above it
+	// to scroll past. notedListed is how many it lists.
+	notedHref   = "/app/expenses/drafts"
+	notedListed = 50
+)
+
+// The fields of the buttons of a draft on the page of the drafts alone: that the page to
+// come back to is that one, and the draft to stop at, which is the one after it.
+const (
+	fieldFrom = "from"
+	fieldNext = "next"
+	fromNoted = "drafts"
 )
 
 // The fields of the form.
@@ -162,6 +175,10 @@ type notedDraftRow struct {
 	// EditHref is the form filled with it, and empty for a draft that the form cannot say
 	// all of.
 	EditHref string
+	// Next is the draft the page of the drafts alone stops at once this one is gone: the
+	// one after it, or the one before the last. Said is what was just done, on the draft
+	// the page stopped at.
+	Next, Said string
 	// Categories are the categories it is of, each once.
 	Categories []string
 	// Lines are what it does to the accounts, and to what parties owe.
@@ -292,6 +309,63 @@ func (h *handlers) expenseForm(r *http.Request) (webserver.Page, error) {
 		v.Drafts = append(v.Drafts, row)
 	}
 	return webserver.Page{Name: "expense", Title: "記帳", Nav: navExpense, Data: v}, nil
+}
+
+// notedView is the page of the noted drafts alone.
+type notedView struct {
+	// Done is what was just done, when the page stopped at no draft that could say it.
+	Done       string
+	Drafts     []notedDraftRow
+	MoreDrafts bool
+}
+
+func (h *handlers) noted(r *http.Request) (webserver.Page, error) {
+	ctx := r.Context()
+	q, err := queryOf(r, "done", "at")
+	if err != nil {
+		return webserver.Page{}, err
+	}
+	names, err := h.loadRefs(ctx, needAccounts|needCategories)
+	if err != nil {
+		return webserver.Page{}, fail(err)
+	}
+	drafts, err := h.p.ListNotedDrafts.ListNotedDrafts(ctx, usecase.ListNotedDraftsInput{Limit: notedListed})
+	if err != nil {
+		return webserver.Page{}, fail(err)
+	}
+	v := notedView{Done: doneMessages[q.Get("done")], MoreDrafts: drafts.HasMore}
+	for _, t := range drafts.Drafts {
+		row := notedDraft(names, t)
+		if _, can := formOf(names, t); can {
+			row.EditHref = link(expenseHref, url.Values{fieldReplaces: {row.ID}})
+		}
+		if row.ID == q.Get("at") {
+			row.Said, v.Done = v.Done, ""
+		}
+		v.Drafts = append(v.Drafts, row)
+	}
+	for i := range v.Drafts {
+		switch {
+		case i+1 < len(v.Drafts):
+			v.Drafts[i].Next = v.Drafts[i+1].ID
+		case i > 0:
+			v.Drafts[i].Next = v.Drafts[i-1].ID
+		}
+	}
+	return webserver.Page{Name: "noted", Title: "確認草稿", Nav: navExpense, Data: v}, nil
+}
+
+// afterDraft is the page that a draft confirmed or discarded goes back to: the form it was
+// under, of the kind it was of, or the page of the drafts alone, at the draft after it.
+func afterDraft(r *http.Request, done string) string {
+	if r.PostForm.Get(fieldFrom) != fromNoted {
+		return link(expenseHref, url.Values{fieldKind: {kindOfForm(r)}, "done": {done}})
+	}
+	next, err := uuid.Parse(r.PostForm.Get(fieldNext))
+	if err != nil {
+		return link(notedHref, url.Values{"done": {done}})
+	}
+	return link(notedHref, url.Values{"done": {done}, "at": {next.String()}}) + "#d-" + next.String()
 }
 
 // changeable is the noted draft of the id and the form filled with it, or nil when there
@@ -718,7 +792,7 @@ func (h *handlers) confirmNoted(r *http.Request) (string, error) {
 	if _, err := h.p.ConfirmNotedDrafts.ConfirmNotedDrafts(r.Context(), []uuid.UUID{id}); err != nil {
 		return "", draftRefused(err)
 	}
-	return link(expenseHref, url.Values{fieldKind: {kindOfForm(r)}, "done": {"confirmed"}}), nil
+	return afterDraft(r, "confirmed"), nil
 }
 
 // discardNoted discards the draft of the path. One that is gone already was discarded.
@@ -730,7 +804,7 @@ func (h *handlers) discardNoted(r *http.Request) (string, error) {
 	if _, err := h.p.DiscardNotedDraft.DiscardNotedDraft(r.Context(), id); err != nil {
 		return "", draftRefused(err)
 	}
-	return link(expenseHref, url.Values{fieldKind: {kindOfForm(r)}, "done": {"discarded"}}), nil
+	return afterDraft(r, "discarded"), nil
 }
 
 // kindOfForm is the kind of the form that the page of a draft's button showed, which the

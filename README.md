@@ -90,7 +90,7 @@ tailscale serve --https=443 off
 
 #### Noting transactions from the phone
 
-`maxos view tailnet --record` (`make record-tailnet`, in place of `make view-tailnet`) adds one page that writes, 記帳 (`/app/expenses/new`): an expense, an income or a transfer between two accounts (`?kind=expense|income|transfer`: an amount, a category or the account it goes to, an account, a day and a description) is noted as a draft, the way the tools of the AI note one, and the page lists the noted drafts with a button to confirm and one to discard each. Nothing counts until it is confirmed. Everything else is as `view tailnet`: the same guard, no `/mcp`, `127.0.0.1` only. What differs is that the connection to the database can write.
+`maxos view tailnet --record` (`make record-tailnet`, in place of `make view-tailnet`) adds one page that writes, 記帳 (`/app/expenses/new`): an expense, an income or a transfer between two accounts (`?kind=expense|income|transfer`: an amount, a category or the account it goes to, an account, a day and a description) is noted as a draft, the way the tools of the AI note one, and the page lists the noted drafts with a button to confirm and one to discard each. `/app/expenses/drafts` lists the drafts alone, to go through many of them: a draft confirmed or discarded there comes back to that page, at the draft after it. Nothing counts until it is confirmed. Everything else is as `view tailnet`: the same guard, no `/mcp`, `127.0.0.1` only. What differs is that the connection to the database can write.
 
 With `--record` the limits below are no longer about reading only: every device of your Tailscale account, and any program on this machine that connects to the port, can note, confirm and discard drafts too.
 

@@ -31,6 +31,7 @@
 | `/app/networth` | 淨資產：今天的合計、每個標的的數量、價格與佔淨資產的比例、三種分法（依標的的種類、帳戶的種類、機構）、儲蓄率與預備金撐得住幾個月、離目標還差多少、目標配置與要增加或減少的金額、最近十二個月底的數字與變化的原因 | | `GetNetWorth` |
 | `/app/cashflow` | 現金流預測：這個月與之後幾個月（預設共六個月，`?months=` 1 到 24）已知要付的（卡費、分期、固定扣款）、每一筆哪一天付、帳戶裡的錢付完還剩多少、照平均每個月底手邊的錢；見 `cash-flow.md` | | `GetCashFlow` |
 | `/app/investments` | 投資：非幣別標的的數量、平均成本、現值、未實現與已實現損益、領過的股利、報酬率、同樣的錢放進大盤（股票與基金對 0050、加密貨幣對 BTC）會是多少，連到各標的的交易 | | `GetInvestments` |
+| `/app/expenses/drafts` | 確認草稿：只列記下來的草稿（最多 50 筆），沒有表單；確認或丟掉一筆之後回到這一頁、停在下一筆（第 5 節「手機記帳」）。只有 `view tailnet --record` 有 | `done`、`at`（剛處理完時停在哪一筆） | `ListNotedDrafts` |
 | `/app/analyses`、`/app/analyses/{id}` | 分析：請 AI 看一個月的支出、問過的清單、一次分析的回答（第 5 節「請 AI 分析支出」）。只有 `view tailnet --record` 而且設了 `MAXOS_ANTHROPIC_API_KEY` 才有 | `month`、`question`、`refused`（被拒絕的表單帶回來的） | `ListAnalyses`；`GetAnalysis`；POST 是 `RequestAnalysis` |
 | `/app/scans/new`、`/app/scans/{id}` | 圖片記帳：給一張圖片請 AI 讀出支出、記成草稿；一張圖的結果（第 5 節「圖片記帳」）。只有 `view tailnet --record` 而且設了 `MAXOS_ANTHROPIC_API_KEY` 才有 | `account`、`refused`（被拒絕的表單帶回來的） | `GetScan`；POST `/app/scans`（multipart）是 `RequestScan` |
 | `/app/static/app.css` | 唯一的樣式表 | | |
@@ -144,7 +145,7 @@ internal/webtest                  測試用的 Access 替身（自簽金鑰）
 
 **現在有的：手機記帳**（使用者決定，2026-12-25：用 Tailscale 就好）。只有 `maxos view tailnet --record`（`make record-tailnet`）有，`view`、不帶旗標的 `view tailnet` 與 `serve` 都沒有這一頁，送表單得到 405。
 
-- **範圍**：一頁 `/app/expenses/new`（導覽的第一項「記帳」），`?kind=expense|income|transfer` 切換支出、收入、轉帳（頁面上方的連結；不給是支出）。表單是金額、幣別、類別、帳戶、日期、說明，轉帳沒有類別、改成轉出與轉入兩個帳戶（任何種類的帳戶，所以繳卡費、還貸款也是它）；送出後記成**草稿**（`NoteExpense`／`NoteIncome`／`NoteTransfer`，與 AI 的 `record_expense` 等同一批 use case，來源 `web`，身分是設定的 Tailscale 帳號）；同一頁列出最近 20 筆記下來的草稿（`ListNotedDrafts`：這裡記的與 AI 記的，不含匯入的），每筆有「確認」（`ConfirmNotedDrafts`）與「丟掉」（`DiscardNotedDraft`）。送出後回到同一頁，保留剛才的種類與選的帳戶、類別、幣別，方便連續記；確認或丟掉草稿後也回到原本的種類。切換種類的連結保留各種類都有的欄位（帳戶、幣別、金額、日期、說明）。
+- **範圍**：一頁 `/app/expenses/new`（導覽的第一項「記帳」），`?kind=expense|income|transfer` 切換支出、收入、轉帳（頁面上方的連結；不給是支出）。表單是金額、幣別、類別、帳戶、日期、說明，轉帳沒有類別、改成轉出與轉入兩個帳戶（任何種類的帳戶，所以繳卡費、還貸款也是它）；送出後記成**草稿**（`NoteExpense`／`NoteIncome`／`NoteTransfer`，與 AI 的 `record_expense` 等同一批 use case，來源 `web`，身分是設定的 Tailscale 帳號）；要一次處理很多筆時用 `/app/expenses/drafts`（使用者要求，2026-12-26：在記帳頁確認一筆就回到頁首的表單，要一直往下捲）：只有草稿、最多 50 筆，按鈕多送 `from=drafts` 與 `next`（下一筆的 id），處理完轉回 `/app/expenses/drafts?done=…&at=<next>#d-<next>`，「已確認」寫在停下來的那一筆上；同一頁列出最近 20 筆記下來的草稿（`ListNotedDrafts`：這裡記的與 AI 記的，不含匯入的），每筆有「確認」（`ConfirmNotedDrafts`）與「丟掉」（`DiscardNotedDraft`）。送出後回到同一頁，保留剛才的種類與選的帳戶、類別、幣別，方便連續記；確認或丟掉草稿後也回到原本的種類。切換種類的連結保留各種類都有的欄位（帳戶、幣別、金額、日期、說明）。
 - **不做**：換匯、買賣等其他種類；多行、別人代付、分攤、轉帳的手續費；作廢已確認的。那些交給 AI。
 - **怎麼開**：`webserver.Registry.PagesThatWrite(userOf, guard, key)` 建出的頁面才收表單；`Site.Writes()` 為真時 registrar 才登記那一頁與 `Site.Post`。`Pages(…)` 建的頁面上 `Site.Post` 是建置錯誤。`TailnetRecordModule` 另外帶進 `InboxModule` 與 `BookkeepingModule`，連線不是唯讀（`localApp` 的 `readOnly` 為假；價格因此也會存進 `fin_price`）。
 - **每個 POST 的檢查在一個地方**（`Site.methods` → `Site.form`，在守門與身分之後、任何 action 之前）：

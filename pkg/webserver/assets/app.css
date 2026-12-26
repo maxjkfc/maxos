@@ -2442,6 +2442,8 @@ table.wide {
 .noted li {
   display: grid;
   gap: 0.45rem;
+  /* The draft that a page stops at is not flush with the top of the window. */
+  scroll-margin-top: 0.75rem;
 }
 
 .noted-head {
