@@ -10,6 +10,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
+
+	"github.com/maxjkfc/maxos/app/finance/domain/model"
 	"github.com/maxjkfc/maxos/app/finance/usecase/port/in/usecase"
 )
 
@@ -270,6 +273,20 @@ func TestTheRuleOfAnAccountNotesTheRewardAndTheFeeWithAnExpense(t *testing.T) {
 		"reward: account(國泰Cube 信用卡) 3 TWD, reward() -3 TWD =-3", "fee: account(國泰Cube 信用卡) -1 TWD, expense(手續費) 1 TWD =1",
 	}) {
 		t.Errorf("with an expense of 99: %q", got)
+	}
+
+	// What is recorded with an expense that is gone is not stored at all: there is no
+	// such draft left that goes with nothing.
+	before = count("true")
+	_, err := b.ledger.RecordReward.RecordReward(ctx, usecase.RecordRewardInput{
+		RecordDetails: usecase.RecordDetails{
+			IdempotencyKey: "with-nothing-1", OccurredOn: day,
+			Follows: &usecase.Follow{OriginID: uuid.New(), What: "reward"},
+		},
+		AccountID: b.cash.ID, InstrumentID: model.BaseCurrencyID, Amount: dec("5"),
+	})
+	if err == nil || count("true") != before {
+		t.Errorf("a reward of an expense that is gone: %v, %d transactions more", err, count("true")-before)
 	}
 
 	// Removed, nothing comes with an expense any more; what was noted stays.

@@ -130,18 +130,20 @@ func (s *Service) followOns(ctx context.Context, in usecase.NoteExpenseInput, t 
 	if err != nil {
 		return nil, err
 	}
-	accountID, err := find("account", account, anyOf(dir.accounts))
-	if err != nil {
-		return nil, err
+	// The names are the ledger's own, of the transaction it stored: they are matched as
+	// they are written, so that one which only looks like another is not taken for it.
+	accountID, ok := exactly(account, dir.accounts)
+	if !ok {
+		return nil, fmt.Errorf("the account %q of the expense is not one of the ledger", account)
 	}
 	i := slices.IndexFunc(rules, func(r model.AccountRule) bool { return r.AccountID == accountID })
 	if i < 0 {
 		return nil, nil
 	}
 	rule := rules[i]
-	instrumentID, err := find("instrument", currency, anyOf(dir.instruments))
-	if err != nil {
-		return nil, err
+	instrumentID, ok := exactly(currency, dir.instruments)
+	if !ok {
+		return nil, fmt.Errorf("the currency %q of the expense is not one of the ledger", currency)
 	}
 
 	// A card of the base currency bills and gives back whole units of it, whatever
@@ -198,6 +200,16 @@ func (s *Service) followOns(ctx context.Context, in usecase.NoteExpenseInput, t 
 		})
 	}
 	return noted, errors.Join(problems...)
+}
+
+// exactly is the entry whose name is written just so, in use or not.
+func exactly(name string, entries []entry) (uuid.UUID, bool) {
+	for _, e := range entries {
+		if e.name == name {
+			return e.id, true
+		}
+	}
+	return uuid.Nil, false
 }
 
 // followers are the drafts that a rule noted with any of the transactions.

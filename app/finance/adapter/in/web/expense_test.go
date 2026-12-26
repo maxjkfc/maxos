@@ -468,6 +468,18 @@ func TestWhatARuleNotedIsToldWithItsExpense(t *testing.T) {
 			t.Errorf("%s tells the fee before the reward", path)
 		}
 	}
+	// More than the page lists, each with what came with it: the rows are whole, and the
+	// last one listed goes on to the next expense, not to what came with one.
+	n.drafts = nil
+	for i := notedListed + 1; i >= 1; i-- {
+		n.drafts = append(n.drafts, follows(draft(1000+i, model.KindReward, "便當", 3), i, model.FollowReward), draft(i, model.KindExpense, "便當", -100))
+	}
+	page := s.page(notedHref)
+	rows := strings.Split(page, `<li class="card"`)[1:]
+	if len(rows) != notedListed || strings.Count(page, "照規則的回饋・錢包") != notedListed || !strings.Contains(rows[notedListed-1], `name="next" value="`+seqID(1).String()+`"`) || !strings.Contains(page, "還有更多") {
+		t.Errorf("%d rows of %d expenses with a reward each, or the last goes on to what is no expense", len(rows), notedListed+1)
+	}
+	n.drafts = n.drafts[len(n.drafts)-2:]
 	// What the rule noted with what was just noted is said, by the word for it.
 	for _, word := range []string{"reward", "fee", "both", "failed"} {
 		if said := s.page(expenseHref + "?done=noted&also=" + word); strings.Count(said, `role="status"`) != 2 {

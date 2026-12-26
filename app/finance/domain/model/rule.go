@@ -95,8 +95,7 @@ func NewAccountRule(r AccountRule) (AccountRule, error) {
 
 // Reward is what the rule gives back of an amount that is spent when spent was spent in
 // the month already: each part of it at the rate of the tier it falls in. It is not
-// rounded. What was given back of earlier spending, which makes spent less than nothing,
-// counts as nothing spent.
+// rounded. A spent that is less than nothing counts as nothing spent.
 func (r AccountRule) Reward(spent, amount decimal.Decimal) decimal.Decimal {
 	from := decimal.Max(spent, decimal.Zero)
 	to := from.Add(amount)
