@@ -88,15 +88,13 @@ func (r *RuleRepo) Delete(ctx context.Context, accountID uuid.UUID) error {
 }
 
 // Spent implements repo.RuleRepo.
-func (r *RuleRepo) Spent(ctx context.Context, accountID, instrumentID uuid.UUID, from, to time.Time, but uuid.UUID) (decimal.Decimal, error) {
+func (r *RuleRepo) Spent(ctx context.Context, accountID, instrumentID uuid.UUID, from, to time.Time, but ...uuid.UUID) (decimal.Decimal, error) {
+	if but == nil {
+		but = []uuid.UUID{}
+	}
 	return r.q.SumAccountSpend(ctx, dbgen.SumAccountSpendParams{
 		AccountID: uuid.NullUUID{UUID: accountID, Valid: true}, InstrumentID: instrumentID, FromDay: from, ToDay: to, But: but,
 	})
-}
-
-// Follow implements repo.RuleRepo.
-func (r *RuleRepo) Follow(ctx context.Context, f model.FollowOn) error {
-	return r.q.InsertFollowOn(ctx, dbgen.InsertFollowOnParams{TransactionID: f.TransactionID, OriginID: f.OriginID, What: string(f.What)})
 }
 
 // FollowOns implements repo.RuleRepo.

@@ -111,9 +111,9 @@ func TestWhatARuleNotedGoesWithItsExpense(t *testing.T) {
 	expense, reward, fee, alone := e.store(e.expense("follow-on-a", "1000")).ID, e.store(e.expense("follow-on-b", "30")).ID, e.store(e.expense("follow-on-c", "15")).ID, e.store(e.expense("follow-on-d", "250")).ID
 	gone := e.setStatus(e.storeConfirmed(e.expense("follow-on-e", "70")).ID, model.StatusVoid).ID
 	first := time.Date(ledgerDay.Year(), ledgerDay.Month(), 1, 0, 0, 0, 0, time.UTC)
-	spent := func(from, to time.Time, but uuid.UUID) string {
+	spent := func(from, to time.Time, but ...uuid.UUID) string {
 		t.Helper()
-		got, err := rules.Spent(ctx, e.cash.ID, e.twd.ID, from, to, but)
+		got, err := rules.Spent(ctx, e.cash.ID, e.twd.ID, from, to, but...)
 		if err != nil {
 			t.Fatalf("Spent: %v", err)
 		}
@@ -132,6 +132,25 @@ func TestWhatARuleNotedGoesWithItsExpense(t *testing.T) {
 	if got, err := rules.Spent(ctx, e.bank.ID, e.twd.ID, first, ledgerDay, gone); err != nil || !got.IsZero() {
 		t.Errorf("spent by another account: %s, %v", got, err)
 	}
+	// What was paid for a party is spent, and what a party paid back is not; with none
+	// left out, and with two.
+	e.store(e.dealingOf("follow-on-f", ledgerDay, e.partyA, e.twd, "300", model.DealingPaidOut))
+	e.store(e.dealingOf("follow-on-g", ledgerDay, e.partyA, e.twd, "120", model.DealingReceived))
+	if got, err := rules.Spent(ctx, e.bank.ID, e.twd.ID, first, ledgerDay); err != nil || got.String() != "300" {
+		t.Errorf("spent with what was paid for a party and what was paid back: %s, %v, want 300", got, err)
+	}
+	if got := spent(first, ledgerDay, alone, expense); got != "45" {
+		t.Errorf("spent but for two: %s, want 45", got)
+	}
+	// The month is the days asked for: the day before it is not in it. Another currency
+	// is another sum.
+	e.store(e.expenseOf(e.header("follow-on-h", first.AddDate(0, 0, -1)), "999"))
+	if got := spent(first, ledgerDay, gone); got != "1295" {
+		t.Errorf("spent, with an expense of the day before the month: %s, want 1295", got)
+	}
+	if got, err := rules.Spent(ctx, e.cash.ID, e.usd.ID, first, ledgerDay); err != nil || !got.IsZero() {
+		t.Errorf("spent of another currency: %s, %v", got, err)
+	}
 	if got, err := rules.FollowOns(ctx, nil); err != nil || got != nil {
 		t.Errorf("FollowOns of none: %v, %v", got, err)
 	}
@@ -141,7 +160,7 @@ func TestWhatARuleNotedGoesWithItsExpense(t *testing.T) {
 		// Kept again, and as something else: it stays what it was.
 		{TransactionID: reward, OriginID: alone, What: model.FollowFee},
 	} {
-		if err := rules.Follow(ctx, f); err != nil {
+		if err := e.txns.Follow(ctx, f); err != nil {
 			t.Fatalf("Follow: %v", err)
 		}
 	}
@@ -159,8 +178,10 @@ func TestWhatARuleNotedGoesWithItsExpense(t *testing.T) {
 	if got := spent(first, ledgerDay, gone); got != "1250" {
 		t.Errorf("spent, without what the rule noted: %s, want 1250", got)
 	}
-	wantConstraint(t, rules.Follow(ctx, model.FollowOn{TransactionID: alone, OriginID: alone, What: model.FollowFee}), checkViolation, "fin_follow_on_other_check")
-	wantConstraint(t, rules.Follow(ctx, model.FollowOn{TransactionID: alone, OriginID: expense, What: "tip"}), checkViolation, "fin_follow_on_what_check")
+	wantConstraint(t, e.txns.Follow(ctx, model.FollowOn{TransactionID: alone, OriginID: alone, What: model.FollowFee}), checkViolation, "fin_follow_on_other_check")
+	wantConstraint(t, e.txns.Follow(ctx, model.FollowOn{TransactionID: alone, OriginID: expense, What: "tip"}), checkViolation, "fin_follow_on_what_check")
+	// With an expense that is gone there is nothing to keep: the draft is not stored.
+	wantConstraint(t, e.txns.Follow(ctx, model.FollowOn{TransactionID: alone, OriginID: uuid.New(), What: model.FollowFee}), foreignKeyViolation, "fin_follow_on_origin_id_fkey")
 	// Gone with what it is of, and with its expense.
 	if _, err := pool.Exec(ctx, `DELETE FROM fin_transaction WHERE id = $1`, fee); err != nil {
 		t.Fatal(err)

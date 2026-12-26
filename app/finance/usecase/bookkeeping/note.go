@@ -101,6 +101,7 @@ func (s *Service) note(
 		ProjectID:      look.optional("project", d.Project, dir.projects),
 		NoProject:      d.NoProject,
 		AreaID:         look.optional("area", d.Area, dir.areas),
+		Follows:        d.Follows,
 	}
 	for _, tag := range d.Tags {
 		details.TagIDs = append(details.TagIDs, look.id("tag", tag, dir.tags))
@@ -354,12 +355,20 @@ func feeMemos(fees []usecase.NoteFee) []string {
 // could not be noted the first time is.
 func (s *Service) NoteExpense(ctx context.Context, in usecase.NoteExpenseInput) (usecase.NoteOutput, error) {
 	out, err := s.noteExpense(ctx, in)
-	if err != nil || strings.TrimSpace(in.Account) == "" || out.Transaction.Status != string(model.StatusDraft) {
+	if err != nil || out.Transaction.Status != string(model.StatusDraft) {
 		return out, err
 	}
+	// The expense is noted: the one who asked going away does not leave it without
+	// what comes with it.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), followWait)
+	defer cancel()
 	out.FollowOns, out.FollowErr = s.followOns(ctx, in, out.Transaction)
 	return out, nil
 }
+
+// followWait is how long what the rule of an account gives with an expense is given to
+// be noted.
+const followWait = 15 * time.Second
 
 // noteExpense notes an expense and nothing with it.
 func (s *Service) noteExpense(ctx context.Context, in usecase.NoteExpenseInput) (usecase.NoteOutput, error) {

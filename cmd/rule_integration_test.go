@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/maxjkfc/maxos/app/finance/usecase/port/in/usecase"
 )
 
 // also is what a record tool answers with for an expense on an account that has a rule.
@@ -169,6 +171,38 @@ func TestTheRuleOfAnAccountNotesTheRewardAndTheFeeWithAnExpense(t *testing.T) {
 	if edit := get("/app/expenses/new?replaces=" + first.Draft.ID); !strings.Contains(edit, `name="foreign" value="1" checked`) {
 		t.Error("the form of a draft that has a fee is not one of a purchase abroad")
 	}
+	// The tools list what came with an expense as that, each with the expense it is of.
+	var waiting listed
+	b.ok("list_drafts", map[string]any{}, &waiting)
+	with := map[string]string{}
+	for _, d := range waiting.Drafts {
+		if d.RecordedWith != "" {
+			with[d.RecordedAs] += d.RecordedWith + " "
+		}
+	}
+	if strings.Count(with["reward"], first.Draft.ID) != 1 || strings.Count(with["fee"], first.Draft.ID) != 1 || len(strings.Fields(with["reward"])) != 2 {
+		t.Errorf("list_drafts says what came with what: %v", with)
+	}
+
+	// A draft that is changed is noted anew and the old one discarded: the old one is
+	// not what the account spent besides it. The one of the page, 1,500 after 1,100,
+	// was given 33; with only its description changed it is given 33 again, and not
+	// what 1,500 after 2,600 would be given.
+	changed := draftForm.FindStringSubmatch(get("/app/expenses/new"))
+	edit := get("/app/expenses/new?replaces=" + changed[1])
+	rec = served(pages, sentForm("/app/expenses", url.Values{
+		"token": {formToken.FindStringSubmatch(edit)[1]}, "key": {formKey.FindStringSubmatch(edit)[1]}, "replaces": {changed[1]}, "amount": {"1500"}, "currency": {"TWD"},
+		"category": {"娛樂/其他"}, "account": {"國泰Cube 信用卡"}, "date": {"2026-11-14"}, "description": {"門票兩張"},
+	}))
+	if next, err := url.Parse(rec.Header().Get("Location")); err != nil || next.Query().Get("done") != "replaced" || next.Query().Get("also") != "reward" {
+		t.Fatalf("the change goes to %q", rec.Header().Get("Location"))
+	}
+	if rows := strings.Split(get("/app/expenses/drafts"), `<li class="card"`)[1:]; len(rows) != 3 || !strings.Contains(rows[0], "門票兩張") || !strings.Contains(rows[0], "&#43;33.00") {
+		t.Errorf("the drafts after the change:\n%s", strings.Join(rows, "\n"))
+	}
+	if n := count("kind = 'reward' AND status = 'draft'"); n != 2 {
+		t.Errorf("%d rewards are drafts after the change, want that of the first and that of the new one", n)
+	}
 
 	// Confirmed, what came with it is confirmed too.
 	token := url.Values{"token": {formToken.FindStringSubmatch(get("/app/expenses/new"))[1]}}
@@ -177,6 +211,17 @@ func TestTheRuleOfAnAccountNotesTheRewardAndTheFeeWithAnExpense(t *testing.T) {
 	}
 	if n := count("status = 'confirmed'"); n != 3 {
 		t.Errorf("%d transactions are confirmed, want the expense, its reward and its fee", n)
+	}
+	// The tools say what was confirmed with a draft: 200 above the first 2,000, at one
+	// hundredth.
+	solo := expense("solo-0000001", "200", nil)
+	var confirmed struct {
+		Transactions []toolTransaction
+		Also         []toolTransaction `json:"also_confirmed"`
+	}
+	b.ok("confirm_drafts", map[string]any{"ids": []string{solo.Draft.ID}}, &confirmed)
+	if len(confirmed.Transactions) != 1 || len(confirmed.Also) != 1 || confirmed.Also[0].Kind != "reward" || confirmed.Also[0].Status != "confirmed" {
+		t.Errorf("confirm_drafts answers %+v", confirmed)
 	}
 	// Recorded again once it is confirmed, the rule is not looked at again.
 	if again := expense("abroad-00001", "1000", map[string]any{"foreign": true}); len(again.Also) != 0 {
@@ -193,6 +238,15 @@ func TestTheRuleOfAnAccountNotesTheRewardAndTheFeeWithAnExpense(t *testing.T) {
 	// The one that was noted before there was a rule is left.
 	if n := count("status = 'draft'"); n != 1 {
 		t.Errorf("%d drafts are left, want the one of before the rule", n)
+	}
+	// A key that noted an expense on an account with no rule, asked again for the
+	// account that has one, notes nothing with it: what counts is what was noted.
+	made(b.ledger.CreateAccount.CreateAccount(ctx, usecase.CreateAccountInput{Name: "錢包", Kind: "cash"}))
+	if got := expense("cash-0000001", "500", map[string]any{"account": "錢包"}); len(got.Also) != 0 {
+		t.Errorf("with an expense in cash: %v", got.with())
+	}
+	if again := expense("cash-0000001", "500", nil); !again.Duplicate || len(again.Also) != 0 || again.NotAlso != "" || count("kind = 'reward' AND status = 'draft'") != 0 {
+		t.Errorf("the key of an expense in cash, asked for the card: %v %s", again.with(), again.NotAlso)
 	}
 
 	// A reward that the owner discards by itself is not noted again with the key.
@@ -226,7 +280,7 @@ func TestTheRuleOfAnAccountNotesTheRewardAndTheFeeWithAnExpense(t *testing.T) {
 	if rec := send(removal[1], url.Values{}); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/app/rules?done=removed" {
 		t.Fatalf("remove: %d to %q", rec.Code, rec.Header().Get("Location"))
 	}
-	if got := expense("after-000001", "100", map[string]any{"foreign": true}); len(got.Also) != 0 || count("status = 'confirmed'") != 3 {
+	if got := expense("after-000001", "100", map[string]any{"foreign": true}); len(got.Also) != 0 || count("status = 'confirmed'") != 5 {
 		t.Errorf("after the rule was removed: %v", got.with())
 	}
 	if rec := send(removal[1], url.Values{}); rec.Code != http.StatusSeeOther {

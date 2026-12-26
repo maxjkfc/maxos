@@ -254,7 +254,7 @@ func (h *handlers) expenseForm(r *http.Request) (webserver.Page, error) {
 	if err != nil {
 		return webserver.Page{}, fail(err)
 	}
-	drafts, err := h.p.ListNotedDrafts.ListNotedDrafts(ctx, usecase.ListNotedDraftsInput{Limit: notedDrafts})
+	rows, more, err := h.rowsOfDrafts(ctx, names, notedDrafts)
 	if err != nil {
 		return webserver.Page{}, fail(err)
 	}
@@ -307,7 +307,7 @@ func (h *handlers) expenseForm(r *http.Request) (webserver.Page, error) {
 		Foreign:    q.Get(fieldForeign) != "",
 		Currencies: currencyChoices(names, q.Get(fieldCurrency)),
 		Accounts:   accountChoices(names, entryAccountKinds[kind], q.Get(fieldAccount)),
-		MoreDrafts: drafts.HasMore,
+		MoreDrafts: more || len(rows) > notedDrafts,
 	}
 	switch kind {
 	case entryTransfer:
@@ -341,8 +341,21 @@ func (h *handlers) expenseForm(r *http.Request) (webserver.Page, error) {
 			}
 		}
 	}
-	v.Drafts = notedRows(names, drafts.Drafts)
+	v.Drafts = rows[:min(len(rows), notedDrafts)]
 	return webserver.Page{Name: "expense", Title: "記帳", Nav: navExpense, Data: v}, nil
+}
+
+// rowsOfDrafts are the newest noted drafts as a list tells them (notedRows): at least one
+// row more than most, when there are so many, and whether there are drafts beyond those
+// that were read. What a rule noted with a draft is no row of its own, and at most two
+// come with one: three times as many drafts are read as rows are wanted, so that the
+// rows are cut where a draft and what came with it are whole.
+func (h *handlers) rowsOfDrafts(ctx context.Context, r *refs, most int) ([]notedDraftRow, bool, error) {
+	page, err := h.p.ListNotedDrafts.ListNotedDrafts(ctx, usecase.ListNotedDraftsInput{Limit: 3 * (most + 1)})
+	if err != nil {
+		return nil, false, err
+	}
+	return notedRows(r, page.Drafts), page.HasMore, nil
 }
 
 // notedRows are the drafts as a list tells them. One that a rule noted with another that
@@ -404,17 +417,17 @@ func (h *handlers) noted(r *http.Request) (webserver.Page, error) {
 	if err != nil {
 		return webserver.Page{}, fail(err)
 	}
-	// One more than is listed: the last that is listed goes on to it.
-	drafts, err := h.p.ListNotedDrafts.ListNotedDrafts(ctx, usecase.ListNotedDraftsInput{Limit: notedListed + 1})
+	// One row more than is listed: the last that is listed goes on to it.
+	listed, more, err := h.rowsOfDrafts(ctx, names, notedListed)
 	if err != nil {
 		return webserver.Page{}, fail(err)
 	}
-	listed, beyond := drafts.Drafts, ""
+	beyond := ""
 	if len(listed) > notedListed {
-		listed, beyond = listed[:notedListed], listed[notedListed].ID.String()
+		listed, beyond = listed[:notedListed], listed[notedListed].ID
 	}
-	v := notedView{Done: doneMessages[q.Get("done")], MoreDrafts: beyond != ""}
-	for _, row := range notedRows(names, listed) {
+	v := notedView{Done: doneMessages[q.Get("done")], MoreDrafts: more || beyond != ""}
+	for _, row := range listed {
 		// Said on a draft, what was done is of the one before it and must say so.
 		if said := saidAtNext[q.Get("done")]; said != "" && row.ID == q.Get("at") {
 			row.Said, v.Done = said, ""
@@ -761,9 +774,12 @@ func (h *handlers) note(r *http.Request, kind string, known bool) (string, error
 	case entryTransfer:
 		noted, err = h.p.NoteTransfer.NoteTransfer(r.Context(), usecase.NoteTransferInput{NoteDetails: details, FromAccount: account, ToAccount: to, Instrument: currency, Amount: amount})
 	default:
-		noted, err = h.p.NoteExpense.NoteExpense(r.Context(), usecase.NoteExpenseInput{
-			NoteDetails: details, Account: account, Currency: currency, Lines: lines, Foreign: f.Get(fieldForeign) != "",
-		})
+		in := usecase.NoteExpenseInput{NoteDetails: details, Account: account, Currency: currency, Lines: lines, Foreign: f.Get(fieldForeign) != ""}
+		if old != nil {
+			// The draft it takes the place of is not what the account spent besides it.
+			in.Replaces = &old.ID
+		}
+		noted, err = h.p.NoteExpense.NoteExpense(r.Context(), in)
 	}
 	if err != nil {
 		return "", noteRefused(err)

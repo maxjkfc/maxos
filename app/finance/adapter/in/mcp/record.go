@@ -67,14 +67,22 @@ func addRecordTool[In any](s *sdk.Server, name, title, description string, note 
 			return nil, recordOutput{}, explainRecord(err)
 		}
 		res := recordOutput{Draft: toTransaction(out.Transaction), Duplicate: out.Duplicate, Rates: rateTexts(out.Rates)}
-		for _, with := range out.FollowOns {
-			res.Also = append(res.Also, alsoRecorded{What: with.What, Draft: toTransaction(with.Transaction)})
-		}
-		if out.FollowErr != nil {
-			res.NotAlso = out.FollowErr.Error()
-		}
+		res.Also, res.NotAlso = alsoOf(out)
 		return nil, res, nil
 	})
+}
+
+// alsoOf is what the rule of the account recorded with an expense, and why it did not
+// record what it gives.
+func alsoOf(out usecase.NoteOutput) ([]alsoRecorded, string) {
+	var also []alsoRecorded
+	for _, with := range out.FollowOns {
+		also = append(also, alsoRecorded{What: with.What, Draft: toTransaction(with.Transaction)})
+	}
+	if out.FollowErr != nil {
+		return also, out.FollowErr.Error()
+	}
+	return also, ""
 }
 
 // reader reads the dates and numbers of a request, and keeps what cannot be read.

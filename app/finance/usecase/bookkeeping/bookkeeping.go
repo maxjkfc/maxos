@@ -139,13 +139,14 @@ func (s *Service) ConfirmNotedDrafts(ctx context.Context, ids []uuid.UUID) (usec
 	if err != nil {
 		return usecase.ConfirmNotedDraftsOutput{}, err
 	}
+	var also []uuid.UUID
 	for _, id := range with {
 		t, err := s.d.GetTransaction.GetTransaction(ctx, id)
 		if err != nil {
 			return usecase.ConfirmNotedDraftsOutput{}, err
 		}
 		if t.Status == string(model.StatusDraft) {
-			drafts = append(drafts, id)
+			drafts, also = append(drafts, id), append(also, id)
 		}
 	}
 	if len(drafts) > 0 {
@@ -159,6 +160,9 @@ func (s *Service) ConfirmNotedDrafts(ctx context.Context, ids []uuid.UUID) (usec
 	}
 	for _, id := range order {
 		out.Transactions = append(out.Transactions, dir.named(byID[id]))
+	}
+	for _, id := range also {
+		out.With = append(out.With, dir.named(byID[id]))
 	}
 	return out, nil
 }

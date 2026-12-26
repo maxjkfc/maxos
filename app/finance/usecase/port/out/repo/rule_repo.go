@@ -20,12 +20,11 @@ type RuleRepo interface {
 	// Delete removes the rule of the account, or returns model.ErrNotFound.
 	Delete(ctx context.Context, accountID uuid.UUID) error
 	// Spent returns what the account paid of the instrument for expenses and for parties
-	// in the days from and to, both included, less what it was given back of them: the
-	// transaction but is not counted, nor is one that is void or that a rule noted.
-	Spent(ctx context.Context, accountID, instrumentID uuid.UUID, from, to time.Time, but uuid.UUID) (decimal.Decimal, error)
-	// Follow keeps that a transaction was noted because its origin was. Keeping it
-	// again changes nothing.
-	Follow(ctx context.Context, f model.FollowOn) error
-	// FollowOns returns those that any of the transactions is one of, or the origin of.
+	// in the days from and to, both included. The transactions but are not counted, nor
+	// is one that is void or that a rule noted. A refund, which is an income, takes
+	// nothing off it.
+	Spent(ctx context.Context, accountID, instrumentID uuid.UUID, from, to time.Time, but ...uuid.UUID) (decimal.Decimal, error)
+	// FollowOns returns what was noted by a rule (TransactionRepo.Follow keeps it) and
+	// is, or is the origin of, any of the transactions: for an origin the reward first.
 	FollowOns(ctx context.Context, ids []uuid.UUID) ([]model.FollowOn, error)
 }

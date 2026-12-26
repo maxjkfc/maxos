@@ -96,13 +96,32 @@ func (dir *directory) namedRule(r model.AccountRule) usecase.NamedAccountRule {
 	return out
 }
 
-// followOns notes what the rule of the account gives with the expense t, which in noted:
-// the reward of what the account paid, by what it had spent in the month of the expense
-// up to its day, and the fee of a purchase abroad. Each is a draft of its own, whose key
-// is made from the expense, so that noting the expense again notes none twice; one that
-// the owner discarded is not noted again. What could not be noted is returned beside
-// those that were: the expense stands either way.
+// followOns notes what the rule of the account gives with the expense t: the reward of
+// what the account paid, by what it had spent in the month of the expense up to its day,
+// and the fee of a purchase abroad. Each is a draft of its own, kept as one that came with
+// the expense in the database transaction that stores it, and whose key is made from the
+// expense: noting the expense again notes none twice, and one that the owner discarded
+// is not noted again. What could not be noted is returned beside those that were: the
+// expense stands either way.
+//
+// The account, the currency, the day and what else they carry are those of the expense as
+// it is stored, not of the request: a key that noted before answers with what it noted
+// then, whatever is asked now. Only that it was bought abroad is the request's, which the
+// ledger does not keep.
 func (s *Service) followOns(ctx context.Context, in usecase.NoteExpenseInput, t usecase.NamedTransaction) ([]usecase.FollowOn, error) {
+	var (
+		account, currency string
+		paid              decimal.Decimal
+	)
+	for _, p := range t.Postings {
+		if p.Book == string(model.BookAccount) {
+			account, currency, paid = p.Name, p.Currency, paid.Sub(p.Quantity)
+		}
+	}
+	// One that a party paid, or that is all instalments, charges no account now.
+	if account == "" || !paid.IsPositive() {
+		return nil, nil
+	}
 	rules, err := s.d.Rules.List(ctx)
 	if err != nil || len(rules) == 0 {
 		return nil, err
@@ -111,7 +130,7 @@ func (s *Service) followOns(ctx context.Context, in usecase.NoteExpenseInput, t 
 	if err != nil {
 		return nil, err
 	}
-	accountID, err := find("account", in.Account, dir.accounts)
+	accountID, err := find("account", account, anyOf(dir.accounts))
 	if err != nil {
 		return nil, err
 	}
@@ -120,18 +139,9 @@ func (s *Service) followOns(ctx context.Context, in usecase.NoteExpenseInput, t 
 		return nil, nil
 	}
 	rule := rules[i]
-	instrumentID, err := find("currency", in.Currency, dir.currencies)
+	instrumentID, err := find("instrument", currency, anyOf(dir.instruments))
 	if err != nil {
 		return nil, err
-	}
-	var paid decimal.Decimal
-	for _, p := range t.Postings {
-		if p.Book == string(model.BookAccount) {
-			paid = paid.Sub(p.Quantity)
-		}
-	}
-	if !paid.IsPositive() {
-		return nil, nil
 	}
 
 	// A card of the base currency bills and gives back whole units of it, whatever
@@ -145,39 +155,44 @@ func (s *Service) followOns(ctx context.Context, in usecase.NoteExpenseInput, t 
 		places = 0
 	}
 	follow := func(what model.FollowKind, description string, note func(d usecase.NoteDetails) (usecase.NoteOutput, error)) {
-		d := in.NoteDetails
-		d.IdempotencyKey, d.Description, d.Unreadable = t.ID.String()+":"+string(what), description, nil
+		d := usecase.NoteDetails{
+			Source: in.Source, Actor: in.Actor, Words: in.Words,
+			IdempotencyKey: t.ID.String() + ":" + string(what),
+			OccurredOn:     t.OccurredOn, Description: description, Merchant: t.Merchant,
+			Project: t.Project, NoProject: t.Project == "", Area: t.Area, Tags: t.Tags,
+			Follows: &usecase.Follow{OriginID: t.ID, What: string(what)},
+		}
 		out, err := note(d)
-		if errors.Is(err, model.ErrDiscarded) {
-			return
-		}
-		if err == nil {
-			err = s.d.Rules.Follow(ctx, model.FollowOn{TransactionID: out.Transaction.ID, OriginID: t.ID, What: what})
-		}
-		if err != nil {
+		switch {
+		case errors.Is(err, model.ErrDiscarded):
+		case err != nil:
 			problems = append(problems, fmt.Errorf("the %s of the rule: %w", what, err))
-			return
+		default:
+			noted = append(noted, usecase.FollowOn{What: string(what), Transaction: out.Transaction})
 		}
-		noted = append(noted, usecase.FollowOn{What: string(what), Transaction: out.Transaction})
 	}
 
 	if rule.RewardInstrumentID != nil && *rule.RewardInstrumentID == instrumentID {
-		day := model.DateOf(in.OccurredOn)
+		day := model.DateOf(t.OccurredOn)
 		first := time.Date(day.Year(), day.Month(), 1, 0, 0, 0, 0, day.Location())
-		spent, err := s.d.Rules.Spent(ctx, accountID, instrumentID, first, day, t.ID)
+		but := []uuid.UUID{t.ID}
+		if in.Replaces != nil {
+			but = append(but, *in.Replaces)
+		}
+		spent, err := s.d.Rules.Spent(ctx, accountID, instrumentID, first, day, but...)
 		switch reward := rule.Reward(spent, paid).Round(places); {
 		case err != nil:
 			problems = append(problems, fmt.Errorf("what the account spent in the month: %w", err))
 		case reward.IsPositive():
-			follow(model.FollowReward, in.Description, func(d usecase.NoteDetails) (usecase.NoteOutput, error) {
-				return s.NoteReward(ctx, usecase.NoteRewardInput{NoteDetails: d, Account: in.Account, Instrument: in.Currency, Amount: reward})
+			follow(model.FollowReward, t.Description, func(d usecase.NoteDetails) (usecase.NoteOutput, error) {
+				return s.NoteReward(ctx, usecase.NoteRewardInput{NoteDetails: d, Account: account, Instrument: currency, Amount: reward})
 			})
 		}
 	}
 	if fee := rule.Fee(paid).Round(places); in.Foreign && fee.IsPositive() {
-		follow(model.FollowFee, strings.TrimSpace(feeWords+" "+in.Description), func(d usecase.NoteDetails) (usecase.NoteOutput, error) {
+		follow(model.FollowFee, strings.TrimSpace(feeWords+" "+t.Description), func(d usecase.NoteDetails) (usecase.NoteOutput, error) {
 			return s.noteExpense(ctx, usecase.NoteExpenseInput{
-				NoteDetails: d, Account: in.Account, Currency: in.Currency,
+				NoteDetails: d, Account: account, Currency: currency,
 				Lines: []usecase.NoteLine{{Category: nameOf(*rule.FeeCategoryID, dir.expenseCategories), Amount: fee}},
 			})
 		})

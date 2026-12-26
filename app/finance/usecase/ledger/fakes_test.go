@@ -269,6 +269,9 @@ func (f *fakeTransactions) Delete(ctx context.Context, id uuid.UUID) error {
 
 // LockInboxItem and InboxItemDiscarded: no test here records from an inbox item.
 func (f *fakeTransactions) LockInboxItem(context.Context, uuid.UUID) error { return nil }
+
+// Follow: no test here records what a rule gives.
+func (f *fakeTransactions) Follow(context.Context, model.FollowOn) error { return nil }
 func (f *fakeTransactions) InboxItemDiscarded(context.Context, uuid.UUID) (bool, error) {
 	return false, nil
 }

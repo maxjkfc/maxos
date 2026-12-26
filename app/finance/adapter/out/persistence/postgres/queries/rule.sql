@@ -22,9 +22,9 @@ DELETE FROM fin_account_rule WHERE account_id = $1;
 
 -- name: SumAccountSpend :one
 -- What an account paid of an instrument for expenses and for parties in the days from and
--- to, both included: what it was given back of them is taken off, and what a party paid
--- it back is not counted. Voided transactions are left out, and so are the one that is
--- left out by name and those that were noted by a rule, as the fee of a purchase is.
+-- to, both included. What a party paid it back is not counted, and a refund, which is an
+-- income, takes nothing off it. Voided transactions are left out, and so are those that
+-- are left out by name and those that were noted by a rule, as the fee of a purchase is.
 SELECT COALESCE(sum(-p.quantity), 0)::numeric AS spent
 FROM fin_posting p
 JOIN fin_transaction t ON t.id = p.transaction_id
@@ -32,7 +32,7 @@ WHERE p.book = 'account' AND p.account_id = @account_id AND p.instrument_id = @i
   AND (t.kind = 'expense' OR (t.kind = 'dealing' AND p.quantity < 0))
   AND t.status <> 'void'
   AND t.occurred_on >= @from_day::date AND t.occurred_on <= @to_day::date
-  AND t.id <> @but
+  AND t.id <> ALL(@but::uuid[])
   AND NOT EXISTS (SELECT 1 FROM fin_follow_on f WHERE f.transaction_id = t.id);
 
 -- name: InsertFollowOn :exec

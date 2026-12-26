@@ -529,6 +529,10 @@ func (n *noting) note(ctx context.Context, f found, category string) error {
 		}
 		return n.store(ctx, inv, why)
 	}
+	if out.FollowErr != nil {
+		// The expense is noted; what the rule of its account gives with it is not.
+		s.logger.Error("invoices: what the rule of the account gives with an invoice was not noted", "invoice", inv.Number, "expense", out.Transaction.ID, "err", out.FollowErr)
+	}
 	inv.TransactionID = &out.Transaction.ID
 	n.ofInvoices[out.Transaction.ID] = true
 	return n.store(ctx, inv, "")

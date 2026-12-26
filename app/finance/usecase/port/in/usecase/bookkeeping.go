@@ -152,6 +152,9 @@ type NoteDetails struct {
 	NoProject bool
 	Area      string
 	Tags      []string
+	// Follows is set by the rule of an account for what it notes with an expense (see
+	// RecordDetails.Follows). Every other caller leaves it nil.
+	Follows *Follow
 }
 
 // NoteExpense notes an expense. When the account has a rule (SetAccountRule), what the
@@ -175,6 +178,10 @@ type NoteExpenseInput struct {
 	// Foreign says that it was bought abroad: the account's rule then notes the fee of
 	// that, when it has one.
 	Foreign bool
+	// Replaces is the draft that this one takes the place of, which is discarded once
+	// this is noted: it is not counted in what the account has spent in the month, so
+	// that the reward of the rule is what it would be without it.
+	Replaces *uuid.UUID
 }
 
 // NoteIncome notes an income.
@@ -340,6 +347,9 @@ type ConfirmNotedDrafts interface {
 // ConfirmNotedDraftsOutput has the transactions in the order of the ids, each once.
 type ConfirmNotedDraftsOutput struct {
 	Transactions []NamedTransaction
+	// With are the drafts that a rule noted with one of them and that were confirmed
+	// with it by this call.
+	With []NamedTransaction
 	// AlreadyConfirmed is how many of them were confirmed before the call.
 	AlreadyConfirmed int
 }

@@ -161,7 +161,7 @@ WHERE p.book = 'account' AND p.account_id = $1 AND p.instrument_id = $2
   AND (t.kind = 'expense' OR (t.kind = 'dealing' AND p.quantity < 0))
   AND t.status <> 'void'
   AND t.occurred_on >= $3::date AND t.occurred_on <= $4::date
-  AND t.id <> $5
+  AND t.id <> ALL($5::uuid[])
   AND NOT EXISTS (SELECT 1 FROM fin_follow_on f WHERE f.transaction_id = t.id)
 `
 
@@ -170,13 +170,13 @@ type SumAccountSpendParams struct {
 	InstrumentID uuid.UUID
 	FromDay      time.Time
 	ToDay        time.Time
-	But          uuid.UUID
+	But          []uuid.UUID
 }
 
 // What an account paid of an instrument for expenses and for parties in the days from and
-// to, both included: what it was given back of them is taken off, and what a party paid
-// it back is not counted. Voided transactions are left out, and so are the one that is
-// left out by name and those that were noted by a rule, as the fee of a purchase is.
+// to, both included. What a party paid it back is not counted, and a refund, which is an
+// income, takes nothing off it. Voided transactions are left out, and so are those that
+// are left out by name and those that were noted by a rule, as the fee of a purchase is.
 func (q *Queries) SumAccountSpend(ctx context.Context, arg SumAccountSpendParams) (decimal.Decimal, error) {
 	row := q.db.QueryRow(ctx, sumAccountSpend,
 		arg.AccountID,

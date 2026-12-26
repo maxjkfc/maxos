@@ -193,6 +193,11 @@ func (r *TransactionRepo) SetPostedOn(ctx context.Context, id uuid.UUID, postedO
 	return r.loadOne(ctx, row)
 }
 
+// Follow implements repo.TransactionRepo on the fin_follow_on table.
+func (r *TransactionRepo) Follow(ctx context.Context, f model.FollowOn) error {
+	return r.q.InsertFollowOn(ctx, dbgen.InsertFollowOnParams{TransactionID: f.TransactionID, OriginID: f.OriginID, What: string(f.What)})
+}
+
 // LockInboxItem takes an advisory lock on the item, whose row is another context's.
 func (r *TransactionRepo) LockInboxItem(ctx context.Context, itemID uuid.UUID) error {
 	return r.q.LockInboxItem(ctx, itemID)
