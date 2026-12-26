@@ -349,6 +349,54 @@ func TestAFormWithAFileHasMoreTimeToArrive(t *testing.T) {
 	}
 }
 
+// The time a body has to arrive in is not the time its receiver has: one that arrives
+// slowly, and is then worked on for longer than is left of that time, is not cut off.
+// net/http does not end a request whose body it has read when that time runs out; this
+// holds it to that, for a shortcut is kept waiting for most of a minute after its picture.
+func TestAReceiverIsNotCutOffByTheTimeItsBodyHadToArrive(t *testing.T) {
+	t.Cleanup(webserver.SetUploadTime(400 * time.Millisecond))
+	pages, err := webserver.NewRegistry((&logBuffer{}).logger(), []webserver.Registrar{func(site *webserver.Site) {
+		site.PostBody("/app/bodies", 1<<10, func(r *http.Request, _ []byte) (webserver.Reply, error) {
+			select {
+			case <-r.Context().Done():
+				return webserver.Reply{Status: http.StatusGatewayTimeout, Text: "cut off"}, nil
+			case <-time.After(800 * time.Millisecond):
+				return webserver.Reply{Status: http.StatusOK, Text: "done"}, nil
+			}
+		})
+	}}).PagesThatWrite(user, tokenGuard, formKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewUnstartedServer(pages)
+	server.Config.ReadTimeout = 100 * time.Millisecond
+	server.Start()
+	t.Cleanup(server.Close)
+
+	body, sent := io.Pipe()
+	go func() {
+		_, _ = sent.Write([]byte("the first half"))
+		time.Sleep(200 * time.Millisecond)
+		_, _ = sent.Write([]byte("and the second"))
+		_ = sent.Close()
+	}()
+	req, err := http.NewRequestWithContext(t.Context(), "POST", server.URL+"/app/bodies", body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Host = "maxos.example"
+	req.Header.Set("X-Token", "ok")
+	req.Header.Set(webserver.SenderHeader, "shortcut")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("the body did not get an answer: %v", err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	if res.StatusCode != http.StatusOK {
+		t.Errorf("a receiver at work past the time its body had: %d, want %d", res.StatusCode, http.StatusOK)
+	}
+}
+
 // program sends a body to the path as a program does, with the headers given.
 func program(pages http.Handler, path string, body []byte, headers map[string]string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest("POST", path, bytes.NewReader(body))
@@ -374,8 +422,11 @@ func TestABodyIsTakenFromAProgramAndFromNoPage(t *testing.T) {
 			return webserver.Page{Name: "form", Title: "表單"}, nil
 		})
 		site.PostBody("/app/bodies", 1<<10, func(r *http.Request, body []byte) (webserver.Reply, error) {
-			if string(body) == "broken" {
+			switch string(body) {
+			case "broken":
 				return webserver.Reply{}, io.ErrUnexpectedEOF
+			case "taken, then broken":
+				return webserver.Reply{Status: http.StatusAccepted, Text: "收到了"}, io.ErrUnexpectedEOF
 			}
 			got = append(got, body)
 			who, _ := webserver.UserFrom(r.Context())
@@ -404,9 +455,13 @@ func TestABodyIsTakenFromAProgramAndFromNoPage(t *testing.T) {
 		headers map[string]string
 		want    int
 	}{
-		"without the header":       {[]byte("x"), nil, http.StatusForbidden},
-		"of a page of this site":   {[]byte("x"), map[string]string{webserver.SenderHeader: "shortcut", "Sec-Fetch-Site": "same-origin"}, http.StatusForbidden},
-		"of a page of another":     {[]byte("x"), map[string]string{webserver.SenderHeader: "shortcut", "Sec-Fetch-Site": "cross-site"}, http.StatusForbidden},
+		"without the header":     {[]byte("x"), nil, http.StatusForbidden},
+		"of a page of this site": {[]byte("x"), map[string]string{webserver.SenderHeader: "shortcut", "Sec-Fetch-Site": "same-origin"}, http.StatusForbidden},
+		"of a page of another":   {[]byte("x"), map[string]string{webserver.SenderHeader: "shortcut", "Sec-Fetch-Site": "cross-site"}, http.StatusForbidden},
+		// A browser too old to say where it sends from still says these.
+		"with an origin":           {[]byte("x"), map[string]string{webserver.SenderHeader: "shortcut", "Origin": "https://maxos.example"}, http.StatusForbidden},
+		"with what it is for":      {[]byte("x"), map[string]string{webserver.SenderHeader: "shortcut", "Sec-Fetch-Dest": "empty"}, http.StatusForbidden},
+		"taken before it fails":    {[]byte("taken, then broken"), sender, http.StatusAccepted},
 		"larger than it may be":    {bytes.Repeat([]byte("p"), 2<<10), sender, http.StatusRequestEntityTooLarge},
 		"that the receiver fails":  {[]byte("broken"), sender, http.StatusInternalServerError},
 		"of one the guard refuses": {[]byte("x"), map[string]string{webserver.SenderHeader: "shortcut", "X-Token": "no"}, http.StatusUnauthorized},
@@ -421,6 +476,10 @@ func TestABodyIsTakenFromAProgramAndFromNoPage(t *testing.T) {
 	}
 	if len(got) != 1 {
 		t.Errorf("after the refusals the receiver got %d bodies, want the one", len(got))
+	}
+	// The header is what counts, and not what it says.
+	if rec := program(pages, "/app/bodies", []byte("picture"), map[string]string{webserver.SenderHeader: ""}); rec.Code != http.StatusAccepted {
+		t.Errorf("a body with the header and no value: %d, want %d", rec.Code, http.StatusAccepted)
 	}
 	if !strings.Contains(logs.String(), "unexpected EOF") {
 		t.Error("what the receiver failed with is not in the log")

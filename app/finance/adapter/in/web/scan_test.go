@@ -3,6 +3,7 @@ package web
 import (
 	"bytes"
 	"context"
+	"errors"
 	"image"
 	"image/color"
 	"image/png"
@@ -31,6 +32,10 @@ type pics struct {
 	next    uuid.UUID
 	// given is what RequestScan was given.
 	given []usecase.RequestScanInput
+	// stillFor is how many times more GetScan says that a scan is pending whatever it is,
+	// and lost what it fails with once those are over.
+	stillFor int
+	lost     error
 }
 
 func (p *pics) RequestScan(_ context.Context, in usecase.RequestScanInput) (usecase.RequestScanOutput, error) {
@@ -39,6 +44,13 @@ func (p *pics) RequestScan(_ context.Context, in usecase.RequestScanInput) (usec
 }
 
 func (p *pics) GetScan(_ context.Context, id uuid.UUID) (usecase.Scan, error) {
+	if p.stillFor > 0 {
+		p.stillFor--
+		return usecase.Scan{ID: id, Status: "pending"}, nil
+	}
+	if p.lost != nil {
+		return usecase.Scan{}, p.lost
+	}
 	if got, ok := p.byID[id]; ok {
 		return got, nil
 	}
@@ -380,8 +392,23 @@ func TestAShortcutOfThePhoneGivesAPictureAndIsToldWhatWasNoted(t *testing.T) {
 		}
 	}
 
+	// A picture is read after it was taken: the answer is what it has come to by then,
+	// and not what it was at the first look.
+	shortcutWait = time.Minute
+	p := &pics{next: id, stillFor: 3, byID: map[uuid.UUID]usecase.Scan{id: {ID: id, Status: "done", Entries: many[:1]}}}
+	if res := f.scanningSite(t, p).shortcut(screenshot(t, 20, 20)); res.Code != http.StatusOK || !strings.HasPrefix(res.Body, "記了 1 筆草稿") || p.stillFor != 0 {
+		t.Errorf("a scan that is done at the fourth look: %d %q", res.Code, res.Body)
+	}
+	// It is taken, and is being read, when looking for what came of it fails: the
+	// answer says where the result will be, and does not say to give it again.
+	p = &pics{next: id, stillFor: 1, lost: errors.New("the database is away")}
+	if res := f.scanningSite(t, p).shortcut(screenshot(t, 20, 20)); res.Code != http.StatusAccepted || !strings.Contains(res.Body, "/app/scans/"+id.String()) || strings.Contains(res.Body, "database") {
+		t.Errorf("a scan that cannot be looked for: %d %q", res.Code, res.Body)
+	}
+	shortcutWait = 200 * time.Millisecond
+
 	// What is refused is said in the words of the page, and nothing is given.
-	p := &pics{next: id, byID: map[uuid.UUID]usecase.Scan{}}
+	p = &pics{next: id, byID: map[uuid.UUID]usecase.Scan{}}
 	s := f.scanningSite(t, p)
 	for name, tt := range map[string]struct {
 		sent []byte
@@ -450,5 +477,13 @@ func TestAShortcutOfThePhoneGivesAPictureAndIsToldWhatWasNoted(t *testing.T) {
 	// The page that takes a picture says how the shortcut is made, with the address of
 	// the host it was asked at.
 	page := s.page(scanNewHref)
-	wantIn(t, page, "<summary>在 iPhone 上不用開這一頁：從分享選單直接送</summary>", "/app/scans/shortcut</code>", "<code>X-Maxos-Sender</code>", "圖上看不出帳戶的不記", "<code>?account=帳戶名稱</code>")
+	wantIn(t, page, `<details class="ask-note" id="shortcut">`, "<summary>在 iPhone 上不用開這一頁：從分享選單直接送</summary>", "/app/scans/shortcut</code>", "<code>X-Maxos-Sender</code>", "圖上看不出帳戶的不記",
+		`<form class="entry" method="get" action="/app/scans/new#shortcut" aria-label="捷徑的備用帳戶">`)
+	// With an account chosen, the address names it, written as an address takes it, and
+	// the steps are open; one that is none in use is not written into it.
+	page = s.page(scanNewHref + "?account=" + url.QueryEscape("信用卡"))
+	wantIn(t, page, `<details class="ask-note" id="shortcut" open>`, "/app/scans/shortcut?account=%E4%BF%A1%E7%94%A8%E5%8D%A1</code>", "上面的 URL 帶著「信用卡」")
+	page = s.page(scanNewHref + "?account=" + url.QueryEscape("舊存摺"))
+	wantIn(t, page, `<details class="ask-note" id="shortcut">`, "/app/scans/shortcut</code>")
+	wantNotIn(t, page, "shortcut?account=")
 }

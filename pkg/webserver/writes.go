@@ -87,7 +87,7 @@ func (s *Site) PostFiles(path string, most int64, a Action) {
 	s.Post(path, a)
 }
 
-// SenderHeader is the header that a program has to send, with any value, with what it
+// SenderHeader is the header that a program has to send, with any value or none, with what it
 // sends to a path of Site.PostBody. No form of a page can send a header of its own, and a
 // script of another site that does is asked first by its browser (a preflight), which
 // these pages answer with a 405: so what carries it was sent by no page of any site.
@@ -100,16 +100,19 @@ type Reply struct {
 	Text   string
 }
 
-// Receiver takes what a program sent as the body of its request. An error is answered
-// as a 500 that does not say what went wrong.
+// Receiver takes what a program sent as the body of its request. An error is logged, and
+// answered as a 500 that does not say what went wrong; or with the reply, when it comes
+// with one that has a status: what was sent was taken, and something after it failed.
 type Receiver func(r *http.Request, body []byte) (Reply, error)
 
 // PostBody has the receiver take the body, of at most most bytes, that a program which
 // is no browser sends to the path, which is written out, with no wildcard: a shortcut of
 // a phone that has no page open, and so no token of one. The user is who the guard says,
 // as on every page. In the place of the token, the request has to carry SenderHeader and
-// must not say where a browser sent it from (Sec-Fetch-Site), which every browser of
-// today does: see SenderHeader for what that keeps out. It is answered in plain text.
+// nothing that a browser says of a request it sends: where it sent it from, for what, and
+// how (Sec-Fetch-Site, Sec-Fetch-Dest, Sec-Fetch-Mode), which every browser of today
+// does, and the Origin, which every browser sends with a POST, an old one too. See
+// SenderHeader for what that keeps out. It is answered in plain text.
 func (s *Site) PostBody(path string, most int64, a Receiver) {
 	if !s.Writes() {
 		s.errs = append(s.errs, fmt.Errorf("webserver: route POST %s: these pages only read", path))
@@ -129,7 +132,9 @@ func (s *Site) PostBody(path string, most int64, a Receiver) {
 			if !errors.Is(err, context.Canceled) {
 				s.logger.Error("web: request failed", "method", r.Method, "path", r.URL.Path, "err", err)
 			}
-			reply = Reply{Status: http.StatusInternalServerError, Text: "伺服器發生錯誤，請稍後再試。"}
+			if reply.Status == 0 {
+				reply = Reply{Status: http.StatusInternalServerError, Text: "伺服器發生錯誤，請稍後再試。"}
+			}
 		}
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.WriteHeader(reply.Status)
@@ -139,7 +144,12 @@ func (s *Site) PostBody(path string, most int64, a Receiver) {
 
 // receive checks that a program sent the request, reads its body, and gives it to a.
 func (s *Site) receive(w http.ResponseWriter, r *http.Request, most int64, a Receiver) (Reply, error) {
-	if len(r.Header.Values("Sec-Fetch-Site")) != 0 || r.Header.Get(SenderHeader) == "" {
+	for _, said := range []string{"Sec-Fetch-Site", "Sec-Fetch-Dest", "Sec-Fetch-Mode", "Origin"} {
+		if len(r.Header.Values(said)) != 0 {
+			return Reply{Status: http.StatusForbidden, Text: "這個網址只收捷徑送來的東西，不收瀏覽器送的。"}, nil
+		}
+	}
+	if len(r.Header.Values(SenderHeader)) == 0 {
 		return Reply{Status: http.StatusForbidden, Text: "這個網址只收捷徑送來的東西，而且要帶 " + SenderHeader + " 標頭。"}, nil
 	}
 	// More time than a request has, as for a form with files: see Site.form.

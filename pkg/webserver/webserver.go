@@ -15,7 +15,10 @@
 //   - Only GET (and HEAD) is served; any other method is 405. The pages that
 //     PagesThatWrite builds take forms as well (Site.Post): a POST is let through
 //     in one place (Site.methods), and only when a page of this site sent it with
-//     the token that page was given.
+//     the token that page was given. The one exception is a path that takes the
+//     body a program sends (Site.PostBody), which no page has a token for: it is
+//     let through only when it carries a header no form can send and nothing a
+//     browser says of its requests (Site.receive).
 //   - A handler returns the page to show or an error; an *Error becomes its status
 //     with a page that says what is wrong, anything else a 500 page that says
 //     nothing of the cause (it is logged).
