@@ -35,7 +35,10 @@ func (a also) with() []string {
 	return out
 }
 
-var ruleRemoval = regexp.MustCompile(`action="(/app/rules/[0-9a-f-]{36}/remove)"`)
+var (
+	ruleRemoval = regexp.MustCompile(`action="(/app/rules/[0-9a-f-]{36}/remove)"`)
+	ruleSwitch  = regexp.MustCompile(`action="(/app/rules/[0-9a-f-]{36}/fee)"`)
+)
 
 func TestTheRuleOfAnAccountNotesTheRewardAndTheFeeWithAnExpense(t *testing.T) {
 	b := newBooksOfAllKinds(t)
@@ -289,6 +292,38 @@ func TestTheRuleOfAnAccountNotesTheRewardAndTheFeeWithAnExpense(t *testing.T) {
 		t.Errorf("a reward of an expense that is gone: %v, %d transactions more", err, count("true")-before)
 	}
 
+	// The fee switched off: the rule keeps it, the form of an expense no longer asks,
+	// and a purchase abroad comes with its reward alone.
+	feeSwitch := ruleSwitch.FindStringSubmatch(get("/app/rules"))
+	if feeSwitch == nil {
+		t.Fatal("the rule has no button to switch its fee")
+	}
+	if rec := send(feeSwitch[1], url.Values{"fee_off": {"1"}}); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/app/rules?done=fee_off" {
+		t.Fatalf("switch the fee off: %d to %q", rec.Code, rec.Header().Get("Location"))
+	}
+	if page := get("/app/rules"); !strings.Contains(page, "1.5 %，記到「手續費」（關著，不會加）") || !strings.Contains(page, ">開手續費<") || !strings.Contains(page, "當月累計超過 2000 TWD") {
+		t.Errorf("the page of the rules after the fee was switched off:\n%s", page)
+	}
+	if filled := get("/app/rules?account=" + url.QueryEscape("國泰Cube 信用卡")); !strings.Contains(filled, `name="fee_off" value="1" checked`) || !strings.Contains(filled, `name="fee" value="1.5"`) {
+		t.Error("the form of a rule whose fee is off is not filled with that")
+	}
+	if strings.Contains(get("/app/expenses/new"), `name="foreign"`) {
+		t.Error("the form of an expense asks whether it was bought abroad, with every fee off")
+	}
+	if got := expense("fee-off-0001", "100", map[string]any{"foreign": true}); len(got.Also) != 1 || got.Also[0].What != "reward" || got.NotAlso != "" {
+		t.Errorf("abroad, with the fee off: %v (%s)", got.with(), got.NotAlso)
+	}
+	// On again, it is charged as before.
+	if rec := send(feeSwitch[1], url.Values{}); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/app/rules?done=fee_on" {
+		t.Fatalf("switch the fee on: %d to %q", rec.Code, rec.Header().Get("Location"))
+	}
+	if page := get("/app/rules"); strings.Contains(page, "（關著，不會加）") || !strings.Contains(page, ">關手續費<") {
+		t.Errorf("the page of the rules after the fee was switched on:\n%s", page)
+	}
+	if got := expense("fee-on-00001", "100", map[string]any{"foreign": true}); len(got.Also) != 2 || got.Also[1].What != "fee" {
+		t.Errorf("abroad, with the fee on again: %v (%s)", got.with(), got.NotAlso)
+	}
+
 	// Removed, nothing comes with an expense any more; what was noted stays.
 	removal := ruleRemoval.FindStringSubmatch(get("/app/rules"))
 	if removal == nil {
@@ -302,5 +337,9 @@ func TestTheRuleOfAnAccountNotesTheRewardAndTheFeeWithAnExpense(t *testing.T) {
 	}
 	if rec := send(removal[1], url.Values{}); rec.Code != http.StatusSeeOther {
 		t.Errorf("removing it again: %d", rec.Code)
+	}
+	// There is nothing to switch in a rule that is gone.
+	if rec := send(feeSwitch[1], url.Values{"fee_off": {"1"}}); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/app/rules?refused=switch" {
+		t.Errorf("switching the fee of a rule that is gone: %d to %q", rec.Code, rec.Header().Get("Location"))
 	}
 }

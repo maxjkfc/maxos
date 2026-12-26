@@ -336,7 +336,7 @@ func (h *handlers) expenseForm(r *http.Request) (webserver.Page, error) {
 			return webserver.Page{}, fail(err)
 		}
 		for _, rule := range rules {
-			if rule.FeePct != nil {
+			if rule.FeePct != nil && !rule.FeeOff {
 				v.FeeAccounts = append(v.FeeAccounts, rule.Account)
 			}
 		}

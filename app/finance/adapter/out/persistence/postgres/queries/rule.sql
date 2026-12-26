@@ -1,9 +1,9 @@
 -- name: UpsertAccountRule :exec
-INSERT INTO fin_account_rule (account_id, reward_instrument_id, fee_pct, fee_category_id)
-VALUES (@account_id, @reward_instrument_id, @fee_pct, @fee_category_id)
+INSERT INTO fin_account_rule (account_id, reward_instrument_id, fee_pct, fee_category_id, fee_off)
+VALUES (@account_id, @reward_instrument_id, @fee_pct, @fee_category_id, @fee_off)
 ON CONFLICT (account_id) DO UPDATE SET
     reward_instrument_id = EXCLUDED.reward_instrument_id, fee_pct = EXCLUDED.fee_pct,
-    fee_category_id = EXCLUDED.fee_category_id, set_at = now();
+    fee_category_id = EXCLUDED.fee_category_id, fee_off = EXCLUDED.fee_off, set_at = now();
 
 -- name: DeleteRewardTiers :exec
 DELETE FROM fin_reward_tier WHERE account_id = $1;
@@ -12,7 +12,7 @@ DELETE FROM fin_reward_tier WHERE account_id = $1;
 INSERT INTO fin_reward_tier (account_id, above, rate_pct) VALUES ($1, $2, $3);
 
 -- name: ListAccountRules :many
-SELECT account_id, reward_instrument_id, fee_pct, fee_category_id FROM fin_account_rule ORDER BY account_id;
+SELECT account_id, reward_instrument_id, fee_pct, fee_category_id, fee_off FROM fin_account_rule ORDER BY account_id;
 
 -- name: ListRewardTiers :many
 SELECT account_id, above, rate_pct FROM fin_reward_tier ORDER BY account_id, above;

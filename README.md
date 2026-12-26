@@ -163,7 +163,7 @@ With the same key, the pages get 圖片記帳 (`/app/scans/new`): give it a phot
 
 #### Rewards and fees that come with an expense
 
-規則 (`/app/rules`, with `--record`) keeps a rule for an account: what it gives back of what it spends in a month, in up to three tiers (for example 3 % of the first 2,000 USD and 1 % of the rest), and the fee of a purchase abroad, in percent. `make record-migrate` once more for it (migration 0022), before `make record-up`.
+規則 (`/app/rules`, with `--record`) keeps a rule for an account: what it gives back of what it spends in a month, in up to three tiers (for example 3 % of the first 2,000 USD and 1 % of the rest), and the fee of a purchase abroad, in percent. The fee can be switched off and on there without losing what it was set to; while it is off none is recorded. `make record-migrate` once more for it (migrations 0022 and 0023), before `make record-up`.
 
 An expense that is noted on an account with a rule, from the form, by the AI, from a picture or from an invoice, has its reward noted with it as a draft of its own; one that you tick as 國外交易 (the AI and the reader of pictures say so themselves) has the fee noted too. They are confirmed and discarded with the expense, and noted anew when the expense is changed. The fee is a guess until the statement says what it was: discard it or change it then.
 

@@ -32,7 +32,7 @@ func (s *Service) SetAccountRule(ctx context.Context, in usecase.SetAccountRuleI
 		return usecase.NamedAccountRule{}, err
 	}
 	var look lookUp
-	rule := model.AccountRule{AccountID: look.id("account", in.Account, dir.accounts)}
+	rule := model.AccountRule{AccountID: look.id("account", in.Account, dir.accounts), FeeOff: in.FeeOff}
 	if strings.TrimSpace(in.RewardCurrency) != "" {
 		rule.RewardInstrumentID = new(look.id("currency", in.RewardCurrency, dir.currencies))
 	}
@@ -83,7 +83,7 @@ func (s *Service) RemoveAccountRule(ctx context.Context, accountID uuid.UUID) (b
 }
 
 func (dir *directory) namedRule(r model.AccountRule) usecase.NamedAccountRule {
-	out := usecase.NamedAccountRule{AccountID: r.AccountID, Account: nameOf(r.AccountID, dir.accounts), FeePct: r.FeePct}
+	out := usecase.NamedAccountRule{AccountID: r.AccountID, Account: nameOf(r.AccountID, dir.accounts), FeePct: r.FeePct, FeeOff: r.FeeOff}
 	if r.RewardInstrumentID != nil {
 		out.RewardCurrency = nameOf(*r.RewardInstrumentID, dir.instruments)
 	}

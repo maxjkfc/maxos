@@ -68,6 +68,20 @@ func TestTheFeeOfAPurchaseAbroad(t *testing.T) {
 	if got := (model.AccountRule{}).Fee(decimal.NewFromInt(99)); !got.IsZero() {
 		t.Errorf("a rule with no fee has one of %s", got)
 	}
+	// Switched off, the rule keeps its fee and charges none.
+	off, err := model.NewAccountRule(model.AccountRule{FeePct: &pct, FeeCategoryID: &fees, FeeOff: true})
+	if err != nil || !off.FeeOff || off.FeePct == nil {
+		t.Fatalf("a rule with its fee off: %+v, %v", off, err)
+	}
+	if got := off.Fee(decimal.NewFromInt(99)); !got.IsZero() {
+		t.Errorf("a fee that is off is %s", got)
+	}
+	// There is nothing to switch off in a rule with no fee.
+	base := uuid.New()
+	none, err := model.NewAccountRule(model.AccountRule{RewardInstrumentID: &base, Tiers: tiers("0", "3"), FeeOff: true})
+	if err != nil || none.FeeOff {
+		t.Errorf("a rule with no fee and its fee off: %+v, %v", none, err)
+	}
 }
 
 func TestARuleThatIsNoRule(t *testing.T) {

@@ -26,6 +26,8 @@ type SetAccountRuleInput struct {
 	// FeeCategory; nil, with no category, for a rule with no fee.
 	FeePct      *decimal.Decimal
 	FeeCategory string
+	// FeeOff keeps the fee and switches it off: none is noted while it is.
+	FeeOff bool
 }
 
 // RewardTier is a tier of a reward: what is spent in a month above Above, up to where
@@ -43,9 +45,11 @@ type NamedAccountRule struct {
 	// are in the order they begin in.
 	RewardCurrency string
 	Tiers          []RewardTier
-	// FeePct is nil, and FeeCategory empty, when the rule has no fee.
+	// FeePct is nil, and FeeCategory empty, when the rule has no fee. FeeOff says the
+	// fee is switched off, and none is noted.
 	FeePct      *decimal.Decimal
 	FeeCategory string
+	FeeOff      bool
 }
 
 // GetAccountRules returns the rules, by the name of the account.

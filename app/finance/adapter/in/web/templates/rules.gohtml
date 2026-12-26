@@ -1,5 +1,5 @@
 {{define "content"}}{{with .Data}}
-<p class="muted small">在一個帳戶記支出的當下，照這裡的規則多記一筆回饋的草稿；勾了「國外交易」的再多記一筆手續費的草稿。它們跟著那筆支出一起確認、一起丟掉。手續費是估的，帳單出來後不對就改掉或丟掉。</p>
+<p class="muted small">在一個帳戶記支出的當下，照這裡的規則多記一筆回饋的草稿；勾了「國外交易」的再多記一筆手續費的草稿。它們跟著那筆支出一起確認、一起丟掉。手續費是估的，帳單出來後不對就改掉或丟掉。手續費可以先關掉：設定留著，關著的時候不會加。</p>
 {{with .Refused}}<p class="notice notice-refused" role="alert">{{.}}</p>
 {{end}}{{with .Done}}<p class="notice" role="status">{{.}}</p>
 {{end}}<h2>現在的規則</h2>
@@ -10,7 +10,8 @@
 {{end}}{{with .Fee}}<div class="muted small">國外交易手續費：{{.}}</div>
 {{end}}<div class="noted-actions">
 <a class="button" href="{{.EditHref}}" aria-label="修改 {{.Account}} 的規則">修改</a>
-<form method="post" action="{{.Remove}}"><input type="hidden" name="token" value="{{$.Token}}"><button type="submit" aria-label="移除 {{.Account}} 的規則">移除</button></form>
+{{if .Fee}}<form method="post" action="{{.Switch}}"><input type="hidden" name="token" value="{{$.Token}}">{{if .FeeOff}}<button type="submit" aria-label="打開 {{.Account}} 的手續費">開手續費</button>{{else}}<input type="hidden" name="fee_off" value="1"><button type="submit" aria-label="關掉 {{.Account}} 的手續費">關手續費</button>{{end}}</form>
+{{end}}<form method="post" action="{{.Remove}}"><input type="hidden" name="token" value="{{$.Token}}"><button type="submit" aria-label="移除 {{.Account}} 的規則">移除</button></form>
 </div>
 </li>
 {{end}}</ul>
@@ -41,6 +42,7 @@
 <label>手續費記到哪個類別<select name="fee_category">
 <option value="">請選擇</option>
 {{template "choices" .Categories}}</select></label>
+<label class="entry-check"><input type="checkbox" name="fee_off" value="1"{{if .FeeOff}} checked{{end}}><span>先關掉手續費：設定留著，不會加</span></label>
 </fieldset>
 <button class="button-primary" type="submit">存起來</button>
 </form>

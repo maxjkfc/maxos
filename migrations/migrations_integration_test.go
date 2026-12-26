@@ -143,7 +143,7 @@ func wantSameSchema(t *testing.T, name string, got, want []string) {
 // latestVersion is the version of the newest migration, which the test database is
 // at. The tests of an older migration begin at its version, by rolling the newer
 // ones back, which an empty database lets them do.
-const latestVersion = 22
+const latestVersion = 23
 
 // atVersion returns a database that has the migrations up to the version applied:
 // the template has them all, so the newer ones are rolled back.
@@ -1134,6 +1134,47 @@ func TestMigration0015GoesDownUnlessAGoalIsSet(t *testing.T) {
 		t.Fatalf("up to 0015 again: %v", err)
 	}
 	wantSameSchema(t, "the schema after up again", schema(t, pool), atFifteen)
+}
+
+func TestMigration0023GoesDownUnlessAFeeWasSwitchedOff(t *testing.T) {
+	ctx := context.Background()
+	pool, provider := atVersion(t, 23)
+	atTwentyThree := schema(t, pool)
+	account := "018f0000-0000-7000-8000-000000000023"
+	if _, err := pool.Exec(ctx, `INSERT INTO fin_account (id, name, kind) VALUES ($1, 'card', 'card')`, account); err != nil {
+		t.Fatalf("an account: %v", err)
+	}
+	// A rule that was set before the switch was there has its fee on.
+	if _, err := pool.Exec(ctx, `INSERT INTO fin_account_rule (account_id, reward_instrument_id) VALUES ($1, (SELECT id FROM fin_instrument LIMIT 1))`, account); err != nil {
+		t.Fatalf("set a rule: %v", err)
+	}
+	var off bool
+	if err := pool.QueryRow(ctx, `SELECT fee_off FROM fin_account_rule`).Scan(&off); err != nil || off {
+		t.Errorf("a rule that says nothing of the switch has its fee off (%v), %v", off, err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE fin_account_rule SET fee_off = true`); err != nil {
+		t.Fatalf("switch it off: %v", err)
+	}
+	if _, err := provider.Down(ctx); err == nil {
+		t.Fatal("Down succeeded and forgot that the owner switched a fee off")
+	}
+	if _, err := pool.Exec(ctx, `UPDATE fin_account_rule SET fee_off = false`); err != nil {
+		t.Fatalf("switch it on, which the refusal has to have left: %v", err)
+	}
+	if _, err := provider.Down(ctx); err != nil {
+		t.Fatalf("Down with none off: %v", err)
+	}
+	var kept int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM fin_account_rule`).Scan(&kept); err != nil || kept != 1 {
+		t.Errorf("%d rules are left after Down, want the one that was set, %v", kept, err)
+	}
+	if _, err := pool.Exec(ctx, `DELETE FROM fin_account_rule; DELETE FROM fin_account WHERE id = '`+account+`'`); err != nil {
+		t.Fatalf("clear it: %v", err)
+	}
+	if _, err := provider.UpTo(ctx, 23); err != nil {
+		t.Fatalf("up to 0023 again: %v", err)
+	}
+	wantSameSchema(t, "the schema after down and up again", schema(t, pool), atTwentyThree)
 }
 
 func TestMigration0022GoesDownUnlessARuleWasSet(t *testing.T) {

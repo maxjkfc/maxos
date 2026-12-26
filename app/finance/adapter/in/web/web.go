@@ -161,6 +161,7 @@ func NewRegistrar(p Ports) webserver.Registrar {
 			site.Get(rulesHref, h.rules)
 			site.Post(rulesHref, h.setRule)
 			site.Post(rulesHref+"/{account}/remove", h.removeRule)
+			site.Post(rulesHref+"/{account}/fee", h.switchFee)
 		}
 		if site.Writes() && p.RequestAnalysis != nil && p.GetAnalysis != nil && p.ListAnalyses != nil {
 			site.Nav(webserver.NavItem{Order: 75, Key: navAnalyses, Label: "分析", Href: analysesHref})
