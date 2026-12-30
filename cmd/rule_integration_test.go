@@ -281,9 +281,10 @@ func TestTheRuleOfAnAccountNotesTheRewardAndTheFeeWithAnExpense(t *testing.T) {
 		t.Errorf("with an expense in dollars: %q", got)
 	}
 
-	// In the base currency both are whole: 3 hundredths of 99 is 2.97, and 1.5 of it 1.485.
+	// In the base currency both are whole: 3 hundredths of 99 is 2.97, which is cut off
+	// to 2, and 1.5 of it 1.485, which is rounded to 1.
 	if got := expense("whole-000001", "99", map[string]any{"foreign": true}).with(); !slices.Equal(got, []string{
-		"reward: account(國泰Cube 信用卡) 3 TWD, reward() -3 TWD =-3", "fee: account(國泰Cube 信用卡) -1 TWD, expense(手續費) 1 TWD =1",
+		"reward: account(國泰Cube 信用卡) 2 TWD, reward() -2 TWD =-2", "fee: account(國泰Cube 信用卡) -1 TWD, expense(手續費) 1 TWD =1",
 	}) {
 		t.Errorf("with an expense of 99: %q", got)
 	}
