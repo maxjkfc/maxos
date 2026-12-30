@@ -84,7 +84,7 @@ func TestThePageOfTheInvoicesIsOnlyWhereTheyCanBeFetched(t *testing.T) {
 			t.Errorf("%s: the navigation leads to the invoices", name)
 		}
 	}
-	if page := f.fetchingSite(t, &bills{}).page("/app/budgets"); !strings.Contains(page, `<a href="/app/invoices">發票</a>`) {
+	if page := f.fetchingSite(t, &bills{}).page("/app/budgets"); !strings.Contains(page, `<a href="/app/invoices"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#i-receipt"/></svg>發票</a>`) {
 		t.Error("the navigation of a site with the invoices does not lead to them")
 	}
 }
@@ -106,7 +106,7 @@ func TestThePageOfTheInvoicesSaysWhatIsSentAndWhatCameOfEach(t *testing.T) {
 	s := f.fetchingSite(t, b)
 	page := s.page(invoicesHref)
 	wantIn(t, page,
-		`<a href="/app/invoices" aria-current="page">發票</a>`,
+		`<a href="/app/invoices" aria-current="page"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#i-receipt"/></svg>發票</a>`,
 		`<form class="entry" method="post" action="/app/invoices/fetch" aria-labelledby="fetch-title">`,
 		"上一次是 2026-11-21 09:59 抓的，找到 3 張新發票。另有 2 張發票存摺給的資料讀不出來，沒有處理", "只抓 2026-11-01 以後的發票", "記成「聯邦 &lt;卡&gt;」的支出草稿", "發票上看不出是用哪個帳戶付的",
 		// What is sent is said.

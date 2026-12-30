@@ -193,7 +193,7 @@ func TestTheOverviewWhenThereIsNothing(t *testing.T) {
 	wantIn(t, cardOf(t, page, "trend-title"), "還沒有已確認的支出")
 	wantIn(t, cardOf(t, page, "top-title"), "這個月還沒有已確認的支出")
 	// No chart of twelve columns that are all nothing, and no bars of nothing.
-	wantNotIn(t, page, "<svg")
+	wantNotIn(t, page, `class="chart `)
 	for _, absent := range []string{"dealings-title", "payments-title"} {
 		if hasCard(page, absent) {
 			t.Errorf("the page has the card %q, which is of nothing there is", absent)

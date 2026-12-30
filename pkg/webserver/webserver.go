@@ -103,6 +103,9 @@ type NavItem struct {
 	Label string
 	// Href is a path under Prefix.
 	Href string
+	// Icon is the name of a drawing of the layout (a symbol "i-" and the name) that
+	// stands with the Label where the navigation is a bar of tabs; empty for none.
+	Icon string
 }
 
 // Route is a route of the pages: a method and the pattern of its path.

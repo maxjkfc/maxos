@@ -455,7 +455,7 @@ func (h *handlers) noted(r *http.Request) (webserver.Page, error) {
 			v.Drafts[i].Next = v.Drafts[i-1].ID
 		}
 	}
-	return webserver.Page{Name: "noted", Title: "確認草稿", Nav: navExpense, Data: v}, nil
+	return webserver.Page{Name: "noted", Title: "確認草稿", Nav: navNoted, Data: v}, nil
 }
 
 // afterDraft is the page that a draft confirmed or discarded goes back to: that of the

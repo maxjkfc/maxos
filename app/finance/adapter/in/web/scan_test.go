@@ -126,7 +126,7 @@ func TestThePagesOfTheScansAreOnlyWhereAModelCanBeAsked(t *testing.T) {
 	}
 	page := f.scanningSite(t, &pics{}).page(scanNewHref)
 	wantIn(t, page,
-		`<a href="/app/scans/new" aria-current="page">圖片記帳</a>`,
+		`<a href="/app/scans/new" aria-current="page"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#i-camera"/></svg>圖片記帳</a>`,
 		`<form class="entry" method="post" action="/app/scans" enctype="multipart/form-data" aria-labelledby="scan-title">`,
 		`<input type="file" name="picture" accept="image/jpeg,image/png" required>`,
 		`<option value="">不指定：看不出來的就不記</option>`, `<option value="信用卡">信用卡</option>`,

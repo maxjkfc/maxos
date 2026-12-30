@@ -1101,7 +1101,7 @@ func TestWhatTheNetWorthIsMadeOf(t *testing.T) {
 	institutions := between(page, "淨資產依機構的價值與比例", "</table>")
 	wantIn(t, institutions, "好銀行", "80.1%", "往來", "沒有機構", amount("−0.50", "TWD"), ">—<")
 	// Each way has a picture of its table, in which what is owed is written and has no bar.
-	if n := strings.Count(page, `<svg`) - strings.Count(between(page, "<h2>每個月的變化</h2>", "</main>"), `<svg`); n != 3 {
+	if n := strings.Count(page, `class="chart `) - strings.Count(between(page, "<h2>每個月的變化</h2>", "</main>"), `class="chart `); n != 3 {
 		t.Errorf("%d charts of what the net worth is made of, want one for each of the three ways", n)
 	}
 	wantIn(t, between(page, `<h3>依帳戶的種類</h3>`, "<table"), "淨資產依帳戶的種類", "信用卡", "−700.00 TWD")
