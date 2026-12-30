@@ -134,7 +134,7 @@ func TestTheSpendingOfAMonthIsAskedOfAModelFromThePages(t *testing.T) {
 	})); rec.Code != http.StatusSeeOther || strings.Contains(rec.Header().Get("Location"), "refused") {
 		t.Fatalf("note the expense: %d to %q", rec.Code, rec.Header().Get("Location"))
 	}
-	id := draftForm.FindStringSubmatch(served(pages, servedRequest("GET", "/app/expenses/new")).Body.String())
+	id := draftForm.FindStringSubmatch(served(pages, servedRequest("GET", "/app/expenses/drafts")).Body.String())
 	if id == nil {
 		t.Fatal("the draft is not listed")
 	}

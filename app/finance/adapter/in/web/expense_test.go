@@ -148,10 +148,12 @@ func TestThePageThatNotesAnExpense(t *testing.T) {
 	n := &notes{drafts: []usecase.NamedTransaction{draft}}
 	s := f.writingSite(t, n)
 
-	// The page, in the words of the glossary: the form, and a draft with its category and
-	// what a party owes of it.
+	// The page, in the words of the glossary: the form, and how many drafts wait on their
+	// own page, where a draft is with its category and what a party owes of it.
 	page := s.page(expenseHref)
-	wantIn(t, page, `action="/app/expenses"`, `name="amount"`, "晚餐", "類別：飲食", "往來：Joyce", "富邦卡・未到期分期", "&#43;300.00", "−900.00",
+	wantIn(t, page, `action="/app/expenses"`, `name="amount"`, `<a class="button" href="/app/expenses/drafts">有 1 筆草稿等著確認</a>`)
+	wantNotIn(t, page, "晚餐", `/confirm"`, `/discard"`)
+	wantIn(t, s.page(notedHref), "晚餐", "類別：飲食", "往來：Joyce", "富邦卡・未到期分期", "&#43;300.00", "−900.00",
 		`action="/app/expenses/`+seqID(5).String()+`/confirm"`, `action="/app/expenses/`+seqID(5).String()+`/discard"`)
 	for _, done := range []string{"noted", "already", "counted", "confirmed", "discarded"} {
 		if said := s.page(expenseHref + "?done=" + done); !strings.Contains(said, `role="status"`) {
@@ -333,15 +335,8 @@ func TestThePageThatNotesAnExpense(t *testing.T) {
 	// The drafts.
 	for _, action := range []string{"confirm", "discard"} {
 		path := "/app/expenses/" + seqID(5).String() + "/" + action
-		if res := s.send(path, url.Values{}); res.Code != http.StatusSeeOther || !strings.HasPrefix(res.Header.Get("Location"), expenseHref+"?done=") {
+		if res := s.send(path, url.Values{}); res.Code != http.StatusSeeOther || !strings.HasPrefix(res.Header.Get("Location"), notedHref+"?done=") {
 			t.Errorf("%s: %d to %q", action, res.Code, res.Header.Get("Location"))
-		}
-		// The page goes back to the form of the kind it was of.
-		if res := s.send(path, url.Values{fieldKind: {"transfer"}}); !strings.Contains(res.Header.Get("Location"), "kind=transfer") {
-			t.Errorf("%s from the form of a transfer goes to %q", action, res.Header.Get("Location"))
-		}
-		if res := s.send(path, url.Values{fieldKind: {"x"}}); strings.Contains(res.Header.Get("Location"), "kind=") {
-			t.Errorf("%s with a kind that is none goes to %q", action, res.Header.Get("Location"))
 		}
 		for _, tt := range []struct {
 			err  error
@@ -375,7 +370,7 @@ func TestTheDraftsAreGoneThroughOnTheirOwnPage(t *testing.T) {
 	s := populated().writingSite(t, n)
 
 	page := s.page(notedHref)
-	wantIn(t, page, `id="d-`+first+`"`, "早餐", "類別：飲食", "−120.00", `name="from" value="drafts"`)
+	wantIn(t, page, `id="d-`+first+`"`, "早餐", "類別：飲食", "−120.00")
 	wantNotIn(t, page, `name="amount"`, `role="status"`)
 	// Each draft names the one to stop at when it goes: the one after it, and for the
 	// last the one before.
@@ -387,13 +382,13 @@ func TestTheDraftsAreGoneThroughOnTheirOwnPage(t *testing.T) {
 	}
 	for _, action := range []string{"confirm", "discard"} {
 		path := "/app/expenses/" + first + "/" + action
-		res := s.send(path, url.Values{fieldFrom: {fromNoted}, fieldNext: {second}})
+		res := s.send(path, url.Values{fieldNext: {second}})
 		to, err := url.Parse(res.Header.Get("Location"))
 		if res.Code != http.StatusSeeOther || err != nil || to.Path != notedHref || to.Query().Get("at") != second || to.Query().Get("done") == "" || to.Fragment != "d-"+second {
 			t.Errorf("%s goes to %q", action, res.Header.Get("Location"))
 		}
 		// A next that is no draft is no place to stop at.
-		res = s.send(path, url.Values{fieldFrom: {fromNoted}, fieldNext: {`x"#y`}})
+		res = s.send(path, url.Values{fieldNext: {`x"#y`}})
 		if got := res.Header.Get("Location"); got != notedHref+"?done="+action+"ed" {
 			t.Errorf("%s with a next that is none goes to %q", action, got)
 		}
@@ -412,7 +407,7 @@ func TestTheDraftsAreGoneThroughOnTheirOwnPage(t *testing.T) {
 	// The only draft has none to go on to: the page comes back with no place to stop at.
 	n.drafts = n.drafts[:1]
 	wantIn(t, s.page(notedHref), `name="next" value=""`)
-	if got := s.send("/app/expenses/"+first+"/confirm", url.Values{fieldFrom: {fromNoted}, fieldNext: {""}}).Header.Get("Location"); got != notedHref+"?done=confirmed" {
+	if got := s.send("/app/expenses/"+first+"/confirm", url.Values{fieldNext: {""}}).Header.Get("Location"); got != notedHref+"?done=confirmed" {
 		t.Errorf("the only draft goes to %q", got)
 	}
 	// More than the page lists: the last one listed goes on to the first that is not.
@@ -427,6 +422,14 @@ func TestTheDraftsAreGoneThroughOnTheirOwnPage(t *testing.T) {
 	}
 	n.drafts = nil
 	wantIn(t, s.page(notedHref), "沒有等著確認的草稿。")
+	wantNotIn(t, s.page(expenseHref), "等著確認")
+	// More than the form counts: it says so, and not a number that is too small.
+	for i := range notedCounted {
+		n.drafts = append(n.drafts, draft(i+1, "便當"))
+	}
+	wantIn(t, s.page(expenseHref), "有 20 筆草稿等著確認")
+	n.drafts = append(n.drafts, draft(notedCounted+1, "便當"))
+	wantIn(t, s.page(expenseHref), "有 20 筆以上的草稿等著確認")
 }
 
 // What a rule noted with an expense is told under the expense, and is no row of its own;
@@ -455,7 +458,9 @@ func TestWhatARuleNotedIsToldWithItsExpense(t *testing.T) {
 		draft(1, model.KindExpense, "訂房", -1000),
 	}}
 	s := populated().writingSite(t, n)
-	for _, path := range []string{notedHref, expenseHref} {
+	// What came with an expense is not counted with the drafts that wait.
+	wantIn(t, s.page(expenseHref), "有 2 筆草稿等著確認")
+	for _, path := range []string{notedHref} {
 		page := s.page(path)
 		rows := strings.Split(page, `<li class="card"`)[1:]
 		if len(rows) != 2 {
@@ -523,7 +528,7 @@ func TestADraftIsChangedByNotingItAgain(t *testing.T) {
 	n := &notes{drafts: []usecase.NamedTransaction{lunch, pay, moved, shared, twoLines, tagged, withMemo, coins, twoRows, long, placed}}
 	s := f.writingSite(t, n)
 
-	page := s.page(expenseHref)
+	page := s.page(notedHref)
 	for i, can := range []bool{true, true, true, false, false, false, false, false, false, false, true} {
 		if has := strings.Contains(page, `href="/app/expenses/new?replaces=`+seqID(i+1).String()+`"`); has != can {
 			t.Errorf("draft %d can be changed here: %t, want %t", i+1, has, can)

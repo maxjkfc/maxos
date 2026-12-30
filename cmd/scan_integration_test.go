@@ -123,7 +123,7 @@ func TestAPictureGivenOnThePagesBecomesDrafts(t *testing.T) {
 	if got := b.balances(); len(got) != 0 {
 		t.Errorf("the accounts hold %v before anything is confirmed", got)
 	}
-	drafts := served(pages, servedRequest("GET", "/app/expenses/new")).Body.String()
+	drafts := served(pages, servedRequest("GET", "/app/expenses/drafts")).Body.String()
 	id := draftForm.FindStringSubmatch(drafts)
 	if id == nil || !strings.Contains(drafts, "池上便當 便當") {
 		t.Fatalf("the draft is not where drafts are confirmed:\n%s", drafts)
