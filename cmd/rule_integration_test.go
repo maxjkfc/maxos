@@ -365,4 +365,25 @@ func TestTheRuleOfAnAccountNotesTheRewardAndTheFeeWithAnExpense(t *testing.T) {
 	if rec := send(feeSwitch[1], url.Values{"fee_off": {"1"}}); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/app/rules?refused=switch" {
 		t.Errorf("switching the fee of a rule that is gone: %d to %q", rec.Code, rec.Header().Get("Location"))
 	}
+
+	// A reward is cut off at the places of its currency, as a card pays it, and a fee is
+	// rounded to them. In dollars: three hundredths of 21.95 is 0.6585.
+	if rec := send("/app/rules", url.Values{
+		"account": {"錢包"}, "reward": {"USD"}, "above1": {"0"}, "rate1": {"3"}, "above2": {"30"}, "rate2": {"1.5"},
+		"fee": {"1.5"}, "fee_category": {"手續費"},
+	}); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/app/rules?done=set" {
+		t.Fatalf("the rule in dollars: %d to %q", rec.Code, rec.Header().Get("Location"))
+	}
+	inDollars := map[string]any{"account": "錢包", "currency": "USD"}
+	if got := expense("cut-off-0001", "21.95", inDollars).with(); len(got) != 1 || !strings.HasPrefix(got[0], "reward: account(錢包) 0.65 USD,") {
+		t.Errorf("the reward of 21.95 dollars: %q", got)
+	}
+	// Across two tiers the parts are added and cut off once: 8.05 at three hundredths is
+	// 0.2415 and 2.60 at 1.5 is 0.039, which is 0.28 together and 0.27 when each is cut
+	// off. The fee of 10.65 is 0.15975, which is rounded up.
+	inDollars["foreign"] = true
+	if got := expense("cut-off-0002", "10.65", inDollars).with(); len(got) != 2 ||
+		!strings.HasPrefix(got[0], "reward: account(錢包) 0.28 USD,") || !strings.HasPrefix(got[1], "fee: account(錢包) -0.16 USD,") {
+		t.Errorf("the reward and the fee of 10.65 dollars across two tiers: %q", got)
+	}
 }
