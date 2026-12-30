@@ -168,13 +168,12 @@ type expenseView struct {
 	// Waiting is how many noted drafts wait to be confirmed, as the link to their page
 	// says it; empty when none does.
 	Waiting string
-	// FeeAccounts are the accounts whose rule has a fee for a purchase abroad, and has it
-	// on: the form of an expense asks whether it is one when there are any, and Foreign
-	// is its answer.
+	// AsksForeign says that the rule of some account has a fee for a purchase abroad, and
+	// has it on: the form of an expense asks whether it is one then, and Foreign is its
+	// answer.
 	// Also is what a rule noted with what was just noted.
-	FeeAccounts []string
-	Foreign     bool
-	Also        string
+	AsksForeign, Foreign bool
+	Also                 string
 }
 
 // What the page says a rule noted with what was just noted, by the parameter also.
@@ -344,9 +343,7 @@ func (h *handlers) expenseForm(r *http.Request) (webserver.Page, error) {
 			return webserver.Page{}, fail(err)
 		}
 		for _, rule := range rules {
-			if rule.FeePct != nil && !rule.FeeOff {
-				v.FeeAccounts = append(v.FeeAccounts, rule.Account)
-			}
+			v.AsksForeign = v.AsksForeign || (rule.FeePct != nil && !rule.FeeOff)
 		}
 	}
 	return webserver.Page{Name: "expense", Title: "記帳", Nav: navExpense, Data: v}, nil

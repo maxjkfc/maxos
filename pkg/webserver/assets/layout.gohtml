@@ -26,6 +26,11 @@
 <nav class="site-nav" aria-label="主選單">
 <ul>
 {{range .Nav}}<li><a href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>{{.Label}}</a></li>
+{{end}}{{if .More}}<li class="nav-more"><button type="button"{{if .MoreCurrent}} aria-current="true"{{end}} popovertarget="nav-more" aria-controls="nav-more">更多</button>
+<ul class="nav-more-list" id="nav-more" popover>
+{{range .More}}<li><a href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>{{.Label}}</a></li>
+{{end}}</ul>
+</li>
 {{end}}</ul>
 </nav>
 </header>
