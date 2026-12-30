@@ -157,7 +157,9 @@ func (s *Service) followOns(ctx context.Context, in usecase.NoteExpenseInput, t 
 	}
 
 	// A card of the base currency bills and gives back whole units of it, whatever
-	// places the ledger keeps: 1.5 hundredths of 99 is a fee of 1.
+	// places the ledger keeps: 1.5 hundredths of 99 is a fee of 1. A reward is cut off
+	// at its places and a fee is rounded to them: a card gives back no part of a unit
+	// that was not earned whole, so 3 hundredths of 21.95 is 0.65, and of 99 it is 2.
 	var (
 		noted    []usecase.FollowOn
 		problems []error
@@ -192,7 +194,7 @@ func (s *Service) followOns(ctx context.Context, in usecase.NoteExpenseInput, t 
 			but = append(but, *in.Replaces)
 		}
 		spent, err := s.d.Rules.Spent(ctx, accountID, instrumentID, first, day, but...)
-		switch reward := rule.Reward(spent, paid).Round(places); {
+		switch reward := rule.Reward(spent, paid).Truncate(places); {
 		case err != nil:
 			problems = append(problems, fmt.Errorf("what the account spent in the month: %w", err))
 		case reward.IsPositive():
