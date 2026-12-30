@@ -33,7 +33,7 @@
 {{end}}{{template "choices" .Accounts}}</select></label>
 {{end}}<label>日期<input type="date" name="date" value="{{.Day}}" required></label>
 <label>說明<input type="text" name="description" value="{{.Description}}" maxlength="200" autocomplete="off"></label>
-{{if .AsksForeign}}<label class="entry-check"><input type="checkbox" name="foreign" value="1"{{if .Foreign}} checked{{end}}><span>國外交易（帳戶有設規則的話，多記一筆手續費）</span></label>
+{{if .AsksForeign}}<label class="entry-check"><input type="checkbox" name="foreign" value="1"{{if .Foreign}} checked{{end}}><span>國外交易（帳戶的規則有開手續費時，多記一筆手續費）</span></label>
 {{end}}
 <button class="button-primary" type="submit">{{if .Replaces}}改好了，記成草稿{{else}}記成草稿{{end}}</button>
 </form>

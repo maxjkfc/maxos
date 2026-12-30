@@ -27,6 +27,18 @@ func ruleHas(css, selector, property, value string) bool {
 	return false
 }
 
+// The entries of the menu past the first few are a list that a browser hides until it is
+// opened, and the button that opens it is hidden where the screen is wide: it is the
+// stylesheet alone that sets them in the row there. Without this rule they are gone.
+func TestTheMenuPastTheFirstEntriesIsSetInTheRowOnAWideScreen(t *testing.T) {
+	css := newFake().site(t).get("/app/static/app.css").Body
+	for _, selector := range []string{".site-nav .nav-more", ".site-nav .nav-more-list"} {
+		if !ruleHas(css, selector, "display", "contents") {
+			t.Errorf("%s is a box of its own: the entries in it are not in the row, or not there", selector)
+		}
+	}
+}
+
 // A name that is free text, with no place in it where a line may break, is as wide as it is written: in a table that makes
 // the column of the name as wide, and pushes the amounts out of the card. So the names that stand beside amounts may be broken
 // anywhere when there is no other place, which is what overflow-wrap: anywhere says of the width a name needs at least (as

@@ -142,7 +142,7 @@ func TestTheNavigationPastTheFirstEntriesIsOpenedFromAButton(t *testing.T) {
 		t.Errorf("the entries are not five and then two behind the button:\n%s%s", first[0], first[1])
 	}
 	last := body(do(pages, http.MethodGet, "/app/more4", true))
-	for _, want := range []string{`<button type="button" class="current" popovertarget="nav-more"`, `<a href="/app/more4" aria-current="page">more4</a>`} {
+	for _, want := range []string{`<button type="button" aria-current="true" popovertarget="nav-more"`, `<a href="/app/more4" aria-current="page">more4</a>`} {
 		if !strings.Contains(last, want) {
 			t.Errorf("a page behind the button lacks %s:\n%s", want, last)
 		}
