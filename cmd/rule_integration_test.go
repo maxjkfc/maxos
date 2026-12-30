@@ -204,7 +204,7 @@ func TestTheRuleOfAnAccountNotesTheRewardAndTheFeeWithAnExpense(t *testing.T) {
 	// not what the account spent besides it. The one of the page, 1,500 after 1,100,
 	// was given 33; with only its description changed it is given 33 again, and not
 	// what 1,500 after 2,600 would be given.
-	changed := draftForm.FindStringSubmatch(get("/app/expenses/new"))
+	changed := draftForm.FindStringSubmatch(get("/app/expenses/drafts"))
 	edit := get("/app/expenses/new?replaces=" + changed[1])
 	rec = served(pages, sentForm("/app/expenses", url.Values{
 		"token": {formToken.FindStringSubmatch(edit)[1]}, "key": {formKey.FindStringSubmatch(edit)[1]}, "replaces": {changed[1]}, "amount": {"1500"}, "currency": {"TWD"},
@@ -244,7 +244,7 @@ func TestTheRuleOfAnAccountNotesTheRewardAndTheFeeWithAnExpense(t *testing.T) {
 		t.Errorf("recorded again after it was confirmed: %v", again.with())
 	}
 	// Discarded, what came with it goes too: the expense of the page and its reward.
-	second := draftForm.FindStringSubmatch(get("/app/expenses/new"))
+	second := draftForm.FindStringSubmatch(get("/app/expenses/drafts"))
 	if second == nil {
 		t.Fatal("the expense of the page is not listed")
 	}

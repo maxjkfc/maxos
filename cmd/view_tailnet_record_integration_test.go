@@ -165,12 +165,22 @@ func TestAnExpenseIsNotedFromThePhoneAndConfirmedThere(t *testing.T) {
 		t.Fatalf("%d transactions after the form was sent four times, want one", n)
 	}
 
-	// The page lists it, with what was chosen kept, and confirms it.
-	listed := served(pages, servedRequest("GET", "/app/expenses/new?account="+url.QueryEscape("國泰Cube 信用卡")+"&category="+url.QueryEscape("飲食/午餐")+"&done=noted")).Body.String()
+	// The form comes back with what was chosen kept and says that a draft waits; the page
+	// of the drafts lists it, and confirms it.
+	form := served(pages, servedRequest("GET", "/app/expenses/new?account="+url.QueryEscape("國泰Cube 信用卡")+"&category="+url.QueryEscape("飲食/午餐")+"&done=noted")).Body.String()
+	for _, want := range []string{"已記成草稿", "有 1 筆草稿等著確認", `<option value="飲食/午餐" selected`, `<option value="國泰Cube 信用卡" selected`} {
+		if !strings.Contains(form, want) {
+			t.Errorf("the form after the expense lacks %s", want)
+		}
+	}
+	if strings.Contains(form, "1,250.50") {
+		t.Error("the form lists the draft")
+	}
+	listed := served(pages, servedRequest("GET", "/app/expenses/drafts")).Body.String()
 	id := draftForm.FindStringSubmatch(listed)
-	for _, want := range []string{"已記成草稿", "便當 &lt;b&gt;", "1,250.50", `<option value="飲食/午餐" selected`, `<option value="國泰Cube 信用卡" selected`} {
+	for _, want := range []string{"便當 &lt;b&gt;", "1,250.50"} {
 		if !strings.Contains(listed, want) {
-			t.Errorf("the page after the expense lacks %s", want)
+			t.Errorf("the page of the drafts lacks %s", want)
 		}
 	}
 	if id == nil {
@@ -193,7 +203,7 @@ func TestAnExpenseIsNotedFromThePhoneAndConfirmedThere(t *testing.T) {
 		t.Errorf("discarding what is confirmed: %d, want 400", rec.Code)
 	}
 	b.ok("record_expense", expense(map[string]any{"lines": []map[string]any{{"category": "午餐", "amount": "70"}}}), &recorded{})
-	listed = served(pages, servedRequest("GET", "/app/expenses/new")).Body.String()
+	listed = served(pages, servedRequest("GET", "/app/expenses/drafts")).Body.String()
 	id = draftForm.FindStringSubmatch(listed)
 	if id == nil {
 		t.Fatalf("the page does not list the draft that a tool noted:\n%s", listed)
@@ -262,7 +272,7 @@ func TestAnIncomeAndATransferAreNotedFromThePhone(t *testing.T) {
 		t.Errorf("drafts are counted before they are confirmed: %v", got)
 	}
 
-	listed := served(pages, servedRequest("GET", "/app/expenses/new")).Body.String()
+	listed := served(pages, servedRequest("GET", "/app/expenses/drafts")).Body.String()
 	ids := draftForm.FindAllStringSubmatch(listed, -1)
 	if len(ids) != 2 {
 		t.Fatalf("the page lists %d drafts, want the income and the transfer:\n%s", len(ids), listed)
@@ -294,7 +304,7 @@ func TestADraftIsChangedFromThePhone(t *testing.T) {
 	if rec := served(pages, sentForm("/app/expenses", first)); !strings.Contains(rec.Header().Get("Location"), "done=noted") {
 		t.Fatalf("the expense: %d to %q", rec.Code, rec.Header().Get("Location"))
 	}
-	listed := served(pages, servedRequest("GET", "/app/expenses/new")).Body.String()
+	listed := served(pages, servedRequest("GET", "/app/expenses/drafts")).Body.String()
 	edit := regexp.MustCompile(`href="(/app/expenses/new\?replaces=([0-9a-f-]{36}))"`).FindStringSubmatch(listed)
 	if edit == nil {
 		t.Fatalf("the page does not offer to change the draft:\n%s", listed)
@@ -325,8 +335,23 @@ func TestADraftIsChangedFromThePhone(t *testing.T) {
 	// Sent, there is one draft, and it is what the form says; sent again, the draft it
 	// was a change of is gone, so nothing more is noted, and the form says so.
 	for _, want := range []string{"done=replaced", "refused=changed"} {
-		if rec := served(pages, sentForm("/app/expenses", changed)); !strings.Contains(rec.Header().Get("Location"), want) {
-			t.Fatalf("the change: %d to %q, want %s", rec.Code, rec.Header().Get("Location"), want)
+		rec := served(pages, sentForm("/app/expenses", changed))
+		to := rec.Header().Get("Location")
+		if !strings.Contains(to, want) {
+			t.Fatalf("the change: %d to %q, want %s", rec.Code, to, want)
+		}
+		if want != "done=replaced" {
+			continue
+		}
+		// A change goes back to the page of the drafts, at the draft it noted, which
+		// says what was done.
+		at := regexp.MustCompile(`^/app/expenses/drafts\?.*#d-([0-9a-f-]{36})$`).FindStringSubmatch(to)
+		if at == nil {
+			t.Fatalf("the change goes to %q, want the page of the drafts at the new draft", to)
+		}
+		back := served(pages, servedRequest("GET", strings.SplitN(to, "#", 2)[0])).Body.String()
+		if row := strings.SplitN(back, `id="d-`+at[1]+`"`, 2); len(row) != 2 || !strings.Contains(strings.SplitN(row[1], "</li>", 2)[0], "已改好") {
+			t.Errorf("the draft that the change noted does not say that it was changed:\n%s", back)
 		}
 	}
 	var description, day, quantity string
@@ -338,7 +363,7 @@ func TestADraftIsChangedFromThePhone(t *testing.T) {
 		t.Errorf("the draft is %q of %s, %s, among %d transactions", description, day, quantity, b.count(`SELECT count(*) FROM fin_transaction`))
 	}
 	// A draft that was confirmed is no longer changed: the form notes nothing.
-	id := draftForm.FindStringSubmatch(served(pages, servedRequest("GET", "/app/expenses/new")).Body.String())
+	id := draftForm.FindStringSubmatch(served(pages, servedRequest("GET", "/app/expenses/drafts")).Body.String())
 	if rec := served(pages, sentForm("/app/expenses/"+id[1]+"/confirm", url.Values{"token": changed["token"]})); rec.Code != http.StatusSeeOther {
 		t.Fatalf("confirm: %d", rec.Code)
 	}

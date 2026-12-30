@@ -148,10 +148,12 @@ func TestThePageThatNotesAnExpense(t *testing.T) {
 	n := &notes{drafts: []usecase.NamedTransaction{draft}}
 	s := f.writingSite(t, n)
 
-	// The page, in the words of the glossary: the form, and a draft with its category and
-	// what a party owes of it.
+	// The page, in the words of the glossary: the form, and how many drafts wait on their
+	// own page, where a draft is with its category and what a party owes of it.
 	page := s.page(expenseHref)
-	wantIn(t, page, `action="/app/expenses"`, `name="amount"`, "晚餐", "類別：飲食", "往來：Joyce", "富邦卡・未到期分期", "&#43;300.00", "−900.00",
+	wantIn(t, page, `action="/app/expenses"`, `name="amount"`, `<a class="button" href="/app/expenses/drafts">有 1 筆草稿等著確認</a>`)
+	wantNotIn(t, page, "晚餐", `/confirm"`, `/discard"`)
+	wantIn(t, s.page(notedHref), "晚餐", "類別：飲食", "往來：Joyce", "富邦卡・未到期分期", "&#43;300.00", "−900.00",
 		`action="/app/expenses/`+seqID(5).String()+`/confirm"`, `action="/app/expenses/`+seqID(5).String()+`/discard"`)
 	for _, done := range []string{"noted", "already", "counted", "confirmed", "discarded"} {
 		if said := s.page(expenseHref + "?done=" + done); !strings.Contains(said, `role="status"`) {
@@ -333,15 +335,8 @@ func TestThePageThatNotesAnExpense(t *testing.T) {
 	// The drafts.
 	for _, action := range []string{"confirm", "discard"} {
 		path := "/app/expenses/" + seqID(5).String() + "/" + action
-		if res := s.send(path, url.Values{}); res.Code != http.StatusSeeOther || !strings.HasPrefix(res.Header.Get("Location"), expenseHref+"?done=") {
+		if res := s.send(path, url.Values{}); res.Code != http.StatusSeeOther || !strings.HasPrefix(res.Header.Get("Location"), notedHref+"?done=") {
 			t.Errorf("%s: %d to %q", action, res.Code, res.Header.Get("Location"))
-		}
-		// The page goes back to the form of the kind it was of.
-		if res := s.send(path, url.Values{fieldKind: {"transfer"}}); !strings.Contains(res.Header.Get("Location"), "kind=transfer") {
-			t.Errorf("%s from the form of a transfer goes to %q", action, res.Header.Get("Location"))
-		}
-		if res := s.send(path, url.Values{fieldKind: {"x"}}); strings.Contains(res.Header.Get("Location"), "kind=") {
-			t.Errorf("%s with a kind that is none goes to %q", action, res.Header.Get("Location"))
 		}
 		for _, tt := range []struct {
 			err  error
@@ -358,7 +353,7 @@ func TestThePageThatNotesAnExpense(t *testing.T) {
 	}
 }
 
-// The page of the drafts alone: a draft confirmed or discarded there comes back to it, at
+// The page of the drafts: a draft confirmed or discarded there comes back to it, at
 // the draft after the one that went, which says what was done.
 func TestTheDraftsAreGoneThroughOnTheirOwnPage(t *testing.T) {
 	draft := func(n int, words string) usecase.NamedTransaction {
@@ -375,7 +370,7 @@ func TestTheDraftsAreGoneThroughOnTheirOwnPage(t *testing.T) {
 	s := populated().writingSite(t, n)
 
 	page := s.page(notedHref)
-	wantIn(t, page, `id="d-`+first+`"`, "早餐", "類別：飲食", "−120.00", `name="from" value="drafts"`)
+	wantIn(t, page, `id="d-`+first+`"`, "早餐", "類別：飲食", "−120.00")
 	wantNotIn(t, page, `name="amount"`, `role="status"`)
 	// Each draft names the one to stop at when it goes: the one after it, and for the
 	// last the one before.
@@ -387,13 +382,13 @@ func TestTheDraftsAreGoneThroughOnTheirOwnPage(t *testing.T) {
 	}
 	for _, action := range []string{"confirm", "discard"} {
 		path := "/app/expenses/" + first + "/" + action
-		res := s.send(path, url.Values{fieldFrom: {fromNoted}, fieldNext: {second}})
+		res := s.send(path, url.Values{fieldNext: {second}})
 		to, err := url.Parse(res.Header.Get("Location"))
 		if res.Code != http.StatusSeeOther || err != nil || to.Path != notedHref || to.Query().Get("at") != second || to.Query().Get("done") == "" || to.Fragment != "d-"+second {
 			t.Errorf("%s goes to %q", action, res.Header.Get("Location"))
 		}
 		// A next that is no draft is no place to stop at.
-		res = s.send(path, url.Values{fieldFrom: {fromNoted}, fieldNext: {`x"#y`}})
+		res = s.send(path, url.Values{fieldNext: {`x"#y`}})
 		if got := res.Header.Get("Location"); got != notedHref+"?done="+action+"ed" {
 			t.Errorf("%s with a next that is none goes to %q", action, got)
 		}
@@ -412,7 +407,7 @@ func TestTheDraftsAreGoneThroughOnTheirOwnPage(t *testing.T) {
 	// The only draft has none to go on to: the page comes back with no place to stop at.
 	n.drafts = n.drafts[:1]
 	wantIn(t, s.page(notedHref), `name="next" value=""`)
-	if got := s.send("/app/expenses/"+first+"/confirm", url.Values{fieldFrom: {fromNoted}, fieldNext: {""}}).Header.Get("Location"); got != notedHref+"?done=confirmed" {
+	if got := s.send("/app/expenses/"+first+"/confirm", url.Values{fieldNext: {""}}).Header.Get("Location"); got != notedHref+"?done=confirmed" {
 		t.Errorf("the only draft goes to %q", got)
 	}
 	// More than the page lists: the last one listed goes on to the first that is not.
@@ -427,6 +422,14 @@ func TestTheDraftsAreGoneThroughOnTheirOwnPage(t *testing.T) {
 	}
 	n.drafts = nil
 	wantIn(t, s.page(notedHref), "沒有等著確認的草稿。")
+	wantNotIn(t, s.page(expenseHref), "等著確認")
+	// More than the form counts: it says so, and not a number that is too small.
+	for i := range notedCounted {
+		n.drafts = append(n.drafts, draft(i+1, "便當"))
+	}
+	wantIn(t, s.page(expenseHref), "有 20 筆草稿等著確認")
+	n.drafts = append(n.drafts, draft(notedCounted+1, "便當"))
+	wantIn(t, s.page(expenseHref), "有 20 筆以上的草稿等著確認")
 }
 
 // What a rule noted with an expense is told under the expense, and is no row of its own;
@@ -455,27 +458,36 @@ func TestWhatARuleNotedIsToldWithItsExpense(t *testing.T) {
 		draft(1, model.KindExpense, "訂房", -1000),
 	}}
 	s := populated().writingSite(t, n)
-	for _, path := range []string{notedHref, expenseHref} {
-		page := s.page(path)
-		rows := strings.Split(page, `<li class="card"`)[1:]
-		if len(rows) != 2 {
-			t.Fatalf("%s lists %d drafts, want the expense and the reward that is alone:\n%s", path, len(rows), page)
-		}
-		wantIn(t, rows[0], "舊的", "回饋・照規則的回饋", "&#43;9.00")
-		wantNotIn(t, rows[0], "replaces=")
-		wantIn(t, rows[1], "訂房", "−1,000.00", "照規則的回饋・錢包", "&#43;30.00", "照規則的手續費・錢包", "−15.00", "replaces="+seqID(1).String())
-		if strings.Index(rows[1], "照規則的回饋・錢包") > strings.Index(rows[1], "照規則的手續費・錢包") {
-			t.Errorf("%s tells the fee before the reward", path)
-		}
+	// What came with an expense is not counted with the drafts that wait.
+	wantIn(t, s.page(expenseHref), "有 2 筆草稿等著確認")
+	page := s.page(notedHref)
+	rows := strings.Split(page, `<li class="card"`)[1:]
+	if len(rows) != 2 {
+		t.Fatalf("%d drafts listed, want the expense and the reward that is alone:\n%s", len(rows), page)
 	}
+	wantIn(t, rows[0], "舊的", "回饋・照規則的回饋", "&#43;9.00")
+	wantNotIn(t, rows[0], "replaces=")
+	wantIn(t, rows[1], "訂房", "−1,000.00", "照規則的回饋・錢包", "&#43;30.00", "照規則的手續費・錢包", "−15.00", "replaces="+seqID(1).String())
+	if strings.Index(rows[1], "照規則的回饋・錢包") > strings.Index(rows[1], "照規則的手續費・錢包") {
+		t.Error("the fee is told before the reward")
+	}
+	// A change comes back at the draft it noted, which says what was done and what the
+	// rule noted with it; when that draft is not listed, the page says them above.
+	top, changed := "", ""
+	if at := strings.SplitN(s.page(notedHref+"?done=replaced&also=failed&at="+seqID(1).String()), `<li class="card"`, 3); len(at) == 3 {
+		top, changed = at[0]+at[1], at[2]
+	}
+	wantIn(t, changed, doneMessages["replaced"], alsoMessages["failed"])
+	wantNotIn(t, top, `role="status"`)
+	wantIn(t, strings.SplitN(s.page(notedHref+"?done=settled&also=failed&at="+seqID(99).String()), `<li class="card"`, 2)[0], doneMessages["settled"], alsoMessages["failed"])
 	// More than the page lists, each with what came with it: the rows are whole, and the
 	// last one listed goes on to the next expense, not to what came with one.
 	n.drafts = nil
 	for i := notedListed + 1; i >= 1; i-- {
 		n.drafts = append(n.drafts, follows(draft(1000+i, model.KindReward, "便當", 3), i, model.FollowReward), draft(i, model.KindExpense, "便當", -100))
 	}
-	page := s.page(notedHref)
-	rows := strings.Split(page, `<li class="card"`)[1:]
+	page = s.page(notedHref)
+	rows = strings.Split(page, `<li class="card"`)[1:]
 	if len(rows) != notedListed || strings.Count(page, "照規則的回饋・錢包") != notedListed || !strings.Contains(rows[notedListed-1], `name="next" value="`+seqID(1).String()+`"`) || !strings.Contains(page, "還有更多") {
 		t.Errorf("%d rows of %d expenses with a reward each, or the last goes on to what is no expense", len(rows), notedListed+1)
 	}
@@ -523,7 +535,7 @@ func TestADraftIsChangedByNotingItAgain(t *testing.T) {
 	n := &notes{drafts: []usecase.NamedTransaction{lunch, pay, moved, shared, twoLines, tagged, withMemo, coins, twoRows, long, placed}}
 	s := f.writingSite(t, n)
 
-	page := s.page(expenseHref)
+	page := s.page(notedHref)
 	for i, can := range []bool{true, true, true, false, false, false, false, false, false, false, true} {
 		if has := strings.Contains(page, `href="/app/expenses/new?replaces=`+seqID(i+1).String()+`"`); has != can {
 			t.Errorf("draft %d can be changed here: %t, want %t", i+1, has, can)

@@ -5,7 +5,7 @@
 {{with .Refused}}<p class="notice notice-refused" role="alert">{{.}}</p>
 {{end}}{{with .Done}}<p class="notice" role="status">{{.}}</p>
 {{end}}{{with .Also}}<p class="notice" role="status">{{.}}</p>
-{{end}}{{if .Replaces}}<p class="notice">正在修改「{{.Editing}}」。送出後會記成新的草稿，並丟掉原本那筆；換算成 TWD 的金額會照當天匯率重算。{{if .EditingArea}}領域「{{.EditingArea}}」{{else}}沒有領域{{end}}、{{if .EditingProject}}專案「{{.EditingProject}}」{{else}}沒有專案{{end}}照原本的，改了日期也不會跟著換。<a href="/app/expenses/new">不改了</a></p>
+{{end}}{{if .Replaces}}<p class="notice">正在修改「{{.Editing}}」。送出後會記成新的草稿，並丟掉原本那筆；換算成 TWD 的金額會照當天匯率重算。{{if .EditingArea}}領域「{{.EditingArea}}」{{else}}沒有領域{{end}}、{{if .EditingProject}}專案「{{.EditingProject}}」{{else}}沒有專案{{end}}照原本的，改了日期也不會跟著換。<a href="/app/expenses/drafts">不改了</a></p>
 {{end}}<form class="entry" method="post" action="/app/expenses">
 <input type="hidden" name="token" value="{{$.Token}}">
 <input type="hidden" name="key" value="{{.Key}}">
@@ -38,20 +38,6 @@
 <button class="button-primary" type="submit">{{if .Replaces}}改好了，記成草稿{{else}}記成草稿{{end}}</button>
 </form>
 
-<h2>等著確認的草稿</h2>
-<p class="muted small">在這裡記的，與 AI 記的。確認之後才算進餘額與支出；匯入的草稿不在這裡。</p>
-{{if .Drafts}}<p class="ask-note"><a class="button" href="/app/expenses/drafts">只看草稿，一筆接一筆確認</a></p>
-<ul class="noted">
-{{range .Drafts}}<li class="card">
-{{template "noted-draft" .}}<div class="noted-actions">
-<form method="post" action="/app/expenses/{{.ID}}/confirm"><input type="hidden" name="token" value="{{$.Token}}"><input type="hidden" name="kind" value="{{$.Data.Kind}}"><button class="button-primary" type="submit" aria-label="確認 {{.Title}}">確認</button></form>
-<form method="post" action="/app/expenses/{{.ID}}/discard"><input type="hidden" name="token" value="{{$.Token}}"><input type="hidden" name="kind" value="{{$.Data.Kind}}"><button type="submit" aria-label="丟掉 {{.Title}}">丟掉</button></form>
-{{if .EditHref}}<a class="button" href="{{.EditHref}}" aria-label="修改 {{.Title}}">修改</a>
-{{end}}
-</div>
-</li>
-{{end}}</ul>
-{{if .MoreDrafts}}<p class="muted small">還有更多，確認或丟掉上面的之後會列出來。</p>
-{{end}}{{else}}<p class="empty">沒有。</p>
+{{if .Waiting}}<p class="ask-note"><a class="button" href="/app/expenses/drafts">有 {{.Waiting}}草稿等著確認</a></p>
 {{end}}
 {{end}}{{end}}

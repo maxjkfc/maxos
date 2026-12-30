@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -20,9 +21,10 @@ import (
 	"github.com/maxjkfc/maxos/pkg/webserver"
 )
 
-// The one page that writes: an expense, an income or a transfer is noted as a draft, as
-// the tools of the AI note one, and the drafts that were noted are confirmed or
-// discarded. It is there only on pages that take forms (webserver.Site.Writes).
+// The pages that write: on one an expense, an income or a transfer is noted as a draft,
+// as the tools of the AI note one, and on another the drafts that were noted are
+// confirmed or discarded. They are there only on pages that take forms
+// (webserver.Site.Writes).
 
 const (
 	expenseHref = "/app/expenses/new"
@@ -30,22 +32,19 @@ const (
 	webSource = "web"
 	// formWords is what the inbox keeps as the words of an expense that a form noted.
 	formWords = "（網頁表單）"
-	// notedDrafts is how many of the noted drafts the page lists.
-	notedDrafts = 20
-	// notedHref is the page of the noted drafts alone, which a draft confirmed or discarded
-	// there comes back to: the next draft is where the last one was, with no form above it
-	// to scroll past. notedListed is how many it lists.
+	// notedCounted is how many of the noted drafts the form counts before it says only
+	// that there are more: it lists none, and says how many wait on their own page.
+	notedCounted = 20
+	// notedHref is the page of the noted drafts, which a draft confirmed or discarded
+	// comes back to: the next draft is where the last one was, with no form above it to
+	// scroll past. notedListed is how many it lists.
 	notedHref   = "/app/expenses/drafts"
 	notedListed = 50
 )
 
-// The fields of the buttons of a draft on the page of the drafts alone: that the page to
-// come back to is that one, and the draft to stop at, which is the one after it.
-const (
-	fieldFrom = "from"
-	fieldNext = "next"
-	fromNoted = "drafts"
-)
+// fieldNext is the field of the buttons of a draft that says the draft to stop at, which
+// is the one after it.
+const fieldNext = "next"
 
 // The fields of the form.
 const (
@@ -114,25 +113,25 @@ var refusedMessages = map[refusal]string{
 	"rate":      "查不到這一天的匯率，這筆外幣的沒有記下來。請稍後再試，或請 AI 記並給它台幣金額。",
 	"decimals":  "金額的小數位數比這個幣別能有的多。",
 	"small":     "金額太小，記不下來。",
-	"sent":      "這張表單已經送過了。確認下面有沒有那一筆，沒有的話再送一次。",
+	"sent":      "這張表單已經送過了。到「確認草稿」頁看有沒有那一筆，沒有的話再送一次。",
 	"archived":  "選的帳戶或類別已經封存了。請再選一次。",
-	"changed":   "要修改的那筆草稿已經不在了：可能剛才已經改好（看下面的草稿），或已經確認、丟掉，或這裡改不了。這次沒有再記一筆。要記成新的一筆的話，再送一次。",
+	"changed":   "要修改的那筆草稿已經不在了：可能剛才已經改好（看「確認草稿」頁），或已經確認、丟掉，或這裡改不了。這次沒有再記一筆。要記成新的一筆的話，再送一次。",
 	"place":     "原本那筆的領域或專案已經不能用了，這裡改不了它。這筆請 AI 改。",
 }
 
 // What the page says was just done, by the parameter done.
 var doneMessages = map[string]string{
 	"noted":     "已記成草稿。確認之後才算進餘額。",
-	"already":   "這張表單先前已經送過，這次沒有再記一筆，也沒有改掉先前記下的那筆。要改的話，按下面那筆草稿的「修改」。",
+	"already":   "這張表單先前已經送過，這次沒有再記一筆，也沒有改掉先前記下的那筆。要改的話，在「確認草稿」頁按那筆草稿的「修改」。",
 	"counted":   "這張表單先前已經送過，記下的那筆也已經處理過了（已確認或已作廢），這次沒有再記一筆。要改的話請 AI 處理。",
 	"replaced":  "已改好：記成新的草稿，原本那筆丟掉了。確認之後才算進餘額。",
 	"kept":      "已記成新的草稿，但原本那筆已經不是草稿了（可能已經確認），沒有動它。兩筆都在，請看要留哪一筆。",
-	"doubled":   "已記成新的草稿。原本那筆剛剛已經不在了：要是在別處也改過，下面會有兩筆，請丟掉一筆。",
-	"leftover":  "已記成新的草稿，但丟掉原本那筆時出了錯，兩筆都在。請在下面丟掉舊的那一筆。",
-	"finished":  "這張表單先前已經送過：沒有再記一筆，也沒有照這次填的改。原本那筆現在丟掉了，留下的是先前送出的內容，請看下面對不對。",
-	"settled":   "這張表單先前已經送過，記下的那筆也已經確認或作廢了，這次沒有再記一筆。原本那筆草稿沒有動：還在下面的話，不需要就丟掉。",
+	"doubled":   "已記成新的草稿。原本那筆剛剛已經不在了：要是在別處也改過，草稿會有兩筆，請丟掉一筆。",
+	"leftover":  "已記成新的草稿，但丟掉原本那筆時出了錯，兩筆都在。請丟掉舊的那一筆。",
+	"finished":  "這張表單先前已經送過：沒有再記一筆，也沒有照這次填的改。原本那筆現在丟掉了，留下的是先前送出的內容，請看對不對。",
+	"settled":   "這張表單先前已經送過，記下的那筆也已經確認或作廢了，這次沒有再記一筆。原本那筆草稿沒有動：不需要就丟掉。",
 	"stale":     "這張表單先前已經送過，這次沒有再記一筆，留下的是先前送出的內容。原本那筆已經不是草稿了（可能已經確認），沒有動它：兩筆都在，請看要留哪一筆。",
-	"pending":   "這張表單先前已經送過，這次沒有再記一筆，留下的是先前送出的內容。丟掉原本那筆時又出了錯，兩筆都在：請在下面丟掉舊的那一筆。",
+	"pending":   "這張表單先前已經送過，這次沒有再記一筆，留下的是先前送出的內容。丟掉原本那筆時又出了錯，兩筆都在：請丟掉舊的那一筆。",
 	"confirmed": "已確認。",
 	"discarded": "已丟掉那筆草稿。",
 }
@@ -166,8 +165,9 @@ type expenseView struct {
 	// not offered any more: nothing is chosen then, so that the browser does not choose
 	// the first that is offered in its place.
 	CurrencyGone, CategoryGone, AccountGone bool
-	Drafts                                  []notedDraftRow
-	MoreDrafts                              bool
+	// Waiting is how many noted drafts wait to be confirmed, as the link to their page
+	// says it; empty when none does.
+	Waiting string
 	// FeeAccounts are the accounts whose rule has a fee for a purchase abroad, and has it
 	// on: the form of an expense asks whether it is one when there are any, and Foreign
 	// is its answer.
@@ -182,7 +182,7 @@ var alsoMessages = map[string]string{
 	"reward": "照這個帳戶的規則，也記了一筆回饋的草稿，會跟著這筆一起確認或丟掉。",
 	"fee":    "照這個帳戶的規則，也記了一筆國外交易手續費的草稿，會跟著這筆一起確認或丟掉。",
 	"both":   "照這個帳戶的規則，也記了回饋和國外交易手續費各一筆草稿，會跟著這筆一起確認或丟掉。",
-	"failed": "照這個帳戶的規則該多記的回饋或手續費沒有記成。請看下面的草稿，缺的請自己補記。",
+	"failed": "照這個帳戶的規則該多記的回饋或手續費沒有記成。請在「確認草稿」頁看那筆草稿，缺的請自己補記。",
 }
 
 // The words that a draft which a rule noted is told with.
@@ -202,7 +202,7 @@ type notedDraftRow struct {
 	// EditHref is the form filled with it, and empty for a draft that the form cannot say
 	// all of.
 	EditHref string
-	// Next is the draft the page of the drafts alone stops at once this one is gone: the
+	// Next is the draft the page of the drafts stops at once this one is gone: the
 	// one after it, or the one before the last. Said is what was just done, on the draft
 	// the page stopped at.
 	Next, Said string
@@ -255,9 +255,16 @@ func (h *handlers) expenseForm(r *http.Request) (webserver.Page, error) {
 	if err != nil {
 		return webserver.Page{}, fail(err)
 	}
-	rows, more, err := h.rowsOfDrafts(ctx, names, notedDrafts)
+	rows, more, err := h.rowsOfDrafts(ctx, names, notedCounted)
 	if err != nil {
 		return webserver.Page{}, fail(err)
+	}
+	waiting := ""
+	switch {
+	case more || len(rows) > notedCounted:
+		waiting = fmt.Sprintf("%d 筆以上的", notedCounted)
+	case len(rows) > 0:
+		waiting = fmt.Sprintf("%d 筆", len(rows))
 	}
 	// The form is a change of a draft: it is filled with the draft, unless it comes back
 	// with what was filled since. A draft that is gone, or that the form cannot say all
@@ -308,7 +315,7 @@ func (h *handlers) expenseForm(r *http.Request) (webserver.Page, error) {
 		Foreign:    q.Get(fieldForeign) != "",
 		Currencies: currencyChoices(names, q.Get(fieldCurrency)),
 		Accounts:   accountChoices(names, entryAccountKinds[kind], q.Get(fieldAccount)),
-		MoreDrafts: more || len(rows) > notedDrafts,
+		Waiting:    waiting,
 	}
 	switch kind {
 	case entryTransfer:
@@ -342,7 +349,6 @@ func (h *handlers) expenseForm(r *http.Request) (webserver.Page, error) {
 			}
 		}
 	}
-	v.Drafts = rows[:min(len(rows), notedDrafts)]
 	return webserver.Page{Name: "expense", Title: "記帳", Nav: navExpense, Data: v}, nil
 }
 
@@ -395,22 +401,24 @@ func notedRows(r *refs, drafts []usecase.NamedTransaction) []notedDraftRow {
 }
 
 // saidAtNext is what the draft that the page stops at says was done to the one that went.
+// Whatever else was done is of the draft the page stops at, and is said as it is.
 var saidAtNext = map[string]string{
 	"confirmed": "剛才那筆已確認。",
 	"discarded": "剛才那筆已丟掉。",
 }
 
-// notedView is the page of the noted drafts alone.
+// notedView is the page of the noted drafts.
 type notedView struct {
-	// Done is what was just done, when the page stopped at no draft that could say it.
-	Done       string
+	// Done is what was just done, and Also what a rule noted with it, when the page
+	// stopped at no draft that could say them.
+	Done, Also string
 	Drafts     []notedDraftRow
 	MoreDrafts bool
 }
 
 func (h *handlers) noted(r *http.Request) (webserver.Page, error) {
 	ctx := r.Context()
-	q, err := queryOf(r, "done", "at")
+	q, err := queryOf(r, "done", "also", "at")
 	if err != nil {
 		return webserver.Page{}, err
 	}
@@ -427,11 +435,16 @@ func (h *handlers) noted(r *http.Request) (webserver.Page, error) {
 	if len(listed) > notedListed {
 		listed, beyond = listed[:notedListed], listed[notedListed].ID
 	}
-	v := notedView{Done: doneMessages[q.Get("done")], MoreDrafts: more || beyond != ""}
+	v := notedView{Done: doneMessages[q.Get("done")], Also: alsoMessages[q.Get("also")], MoreDrafts: more || beyond != ""}
 	for _, row := range listed {
-		// Said on a draft, what was done is of the one before it and must say so.
-		if said := saidAtNext[q.Get("done")]; said != "" && row.ID == q.Get("at") {
-			row.Said, v.Done = said, ""
+		// Said on a draft, a draft confirmed or discarded is the one before it and must
+		// say so; a change is that draft.
+		if row.ID == q.Get("at") && v.Done != "" {
+			row.Said = saidAtNext[q.Get("done")]
+			if row.Said == "" {
+				row.Said = v.Done + v.Also
+			}
+			v.Done, v.Also = "", ""
 		}
 		v.Drafts = append(v.Drafts, row)
 	}
@@ -448,12 +461,9 @@ func (h *handlers) noted(r *http.Request) (webserver.Page, error) {
 	return webserver.Page{Name: "noted", Title: "確認草稿", Nav: navExpense, Data: v}, nil
 }
 
-// afterDraft is the page that a draft confirmed or discarded goes back to: the form it was
-// under, of the kind it was of, or the page of the drafts alone, at the draft after it.
+// afterDraft is the page that a draft confirmed or discarded goes back to: that of the
+// drafts, at the draft after it.
 func afterDraft(r *http.Request, done string) string {
-	if r.PostForm.Get(fieldFrom) != fromNoted {
-		return link(expenseHref, url.Values{fieldKind: {kindOfForm(r)}, "done": {done}})
-	}
 	next, err := uuid.Parse(r.PostForm.Get(fieldNext))
 	if err != nil {
 		return link(notedHref, url.Values{"done": {done}})
@@ -850,6 +860,11 @@ func (h *handlers) note(r *http.Request, kind string, known bool) (string, error
 			}
 		}
 	}
+	// A change came from the page of the drafts and goes back to it, at what it noted.
+	if old != nil {
+		at := noted.Transaction.ID.String()
+		return link(notedHref, url.Values{"done": {done}, "also": {also}, "at": {at}}) + "#d-" + at, nil
+	}
 	return link(expenseHref, url.Values{
 		fieldKind: {kind}, fieldAccount: {account}, fieldTo: {to}, fieldCategory: {category}, fieldCurrency: {currency}, "done": {done}, "also": {also},
 	}), nil
@@ -927,15 +942,6 @@ func (h *handlers) discardNoted(r *http.Request) (string, error) {
 		return "", draftRefused(err)
 	}
 	return afterDraft(r, "discarded"), nil
-}
-
-// kindOfForm is the kind of the form that the page of a draft's button showed, which the
-// page goes back to; nothing when it is none.
-func kindOfForm(r *http.Request) string {
-	if kind, ok := entryKind(r.PostForm.Get(fieldKind)); ok {
-		return kind
-	}
-	return ""
 }
 
 func draftRefused(err error) error {
