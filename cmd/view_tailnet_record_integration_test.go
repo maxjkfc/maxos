@@ -335,8 +335,23 @@ func TestADraftIsChangedFromThePhone(t *testing.T) {
 	// Sent, there is one draft, and it is what the form says; sent again, the draft it
 	// was a change of is gone, so nothing more is noted, and the form says so.
 	for _, want := range []string{"done=replaced", "refused=changed"} {
-		if rec := served(pages, sentForm("/app/expenses", changed)); !strings.Contains(rec.Header().Get("Location"), want) {
-			t.Fatalf("the change: %d to %q, want %s", rec.Code, rec.Header().Get("Location"), want)
+		rec := served(pages, sentForm("/app/expenses", changed))
+		to := rec.Header().Get("Location")
+		if !strings.Contains(to, want) {
+			t.Fatalf("the change: %d to %q, want %s", rec.Code, to, want)
+		}
+		if want != "done=replaced" {
+			continue
+		}
+		// A change goes back to the page of the drafts, at the draft it noted, which
+		// says what was done.
+		at := regexp.MustCompile(`^/app/expenses/drafts\?.*#d-([0-9a-f-]{36})$`).FindStringSubmatch(to)
+		if at == nil {
+			t.Fatalf("the change goes to %q, want the page of the drafts at the new draft", to)
+		}
+		back := served(pages, servedRequest("GET", strings.SplitN(to, "#", 2)[0])).Body.String()
+		if row := strings.SplitN(back, `id="d-`+at[1]+`"`, 2); len(row) != 2 || !strings.Contains(strings.SplitN(row[1], "</li>", 2)[0], "已改好") {
+			t.Errorf("the draft that the change noted does not say that it was changed:\n%s", back)
 		}
 	}
 	var description, day, quantity string

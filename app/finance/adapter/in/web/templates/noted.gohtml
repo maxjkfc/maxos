@@ -1,6 +1,7 @@
 {{define "content"}}{{with .Data}}
 <p class="muted small">在記帳頁記的，與 AI、圖片、發票記的草稿；匯入的草稿不在這裡。按「確認」或「丟掉」之後留在這一頁，停在下一筆。確認之後才算進餘額與支出。<a href="/app/expenses/new">回記帳頁</a></p>
 {{with .Done}}<p class="notice" role="status">{{.}}</p>
+{{end}}{{with .Also}}<p class="notice" role="status">{{.}}</p>
 {{end}}{{if .Drafts}}<ul class="noted">
 {{range .Drafts}}<li class="card" id="d-{{.ID}}">
 {{with .Said}}<p class="notice" role="status">{{.}}</p>

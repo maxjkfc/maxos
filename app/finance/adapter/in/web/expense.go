@@ -202,7 +202,7 @@ type notedDraftRow struct {
 	// EditHref is the form filled with it, and empty for a draft that the form cannot say
 	// all of.
 	EditHref string
-	// Next is the draft the page of the drafts alone stops at once this one is gone: the
+	// Next is the draft the page of the drafts stops at once this one is gone: the
 	// one after it, or the one before the last. Said is what was just done, on the draft
 	// the page stopped at.
 	Next, Said string
@@ -401,6 +401,7 @@ func notedRows(r *refs, drafts []usecase.NamedTransaction) []notedDraftRow {
 }
 
 // saidAtNext is what the draft that the page stops at says was done to the one that went.
+// Whatever else was done is of the draft the page stops at, and is said as it is.
 var saidAtNext = map[string]string{
 	"confirmed": "剛才那筆已確認。",
 	"discarded": "剛才那筆已丟掉。",
@@ -408,15 +409,16 @@ var saidAtNext = map[string]string{
 
 // notedView is the page of the noted drafts.
 type notedView struct {
-	// Done is what was just done, when the page stopped at no draft that could say it.
-	Done       string
+	// Done is what was just done, and Also what a rule noted with it, when the page
+	// stopped at no draft that could say them.
+	Done, Also string
 	Drafts     []notedDraftRow
 	MoreDrafts bool
 }
 
 func (h *handlers) noted(r *http.Request) (webserver.Page, error) {
 	ctx := r.Context()
-	q, err := queryOf(r, "done", "at")
+	q, err := queryOf(r, "done", "also", "at")
 	if err != nil {
 		return webserver.Page{}, err
 	}
@@ -433,11 +435,16 @@ func (h *handlers) noted(r *http.Request) (webserver.Page, error) {
 	if len(listed) > notedListed {
 		listed, beyond = listed[:notedListed], listed[notedListed].ID
 	}
-	v := notedView{Done: doneMessages[q.Get("done")], MoreDrafts: more || beyond != ""}
+	v := notedView{Done: doneMessages[q.Get("done")], Also: alsoMessages[q.Get("also")], MoreDrafts: more || beyond != ""}
 	for _, row := range listed {
-		// Said on a draft, what was done is of the one before it and must say so.
-		if said := saidAtNext[q.Get("done")]; said != "" && row.ID == q.Get("at") {
-			row.Said, v.Done = said, ""
+		// Said on a draft, a draft confirmed or discarded is the one before it and must
+		// say so; a change is that draft.
+		if row.ID == q.Get("at") && v.Done != "" {
+			row.Said = saidAtNext[q.Get("done")]
+			if row.Said == "" {
+				row.Said = v.Done + v.Also
+			}
+			v.Done, v.Also = "", ""
 		}
 		v.Drafts = append(v.Drafts, row)
 	}
@@ -852,6 +859,11 @@ func (h *handlers) note(r *http.Request, kind string, known bool) (string, error
 				done = "pending"
 			}
 		}
+	}
+	// A change came from the page of the drafts and goes back to it, at what it noted.
+	if old != nil {
+		at := noted.Transaction.ID.String()
+		return link(notedHref, url.Values{"done": {done}, "also": {also}, "at": {at}}) + "#d-" + at, nil
 	}
 	return link(expenseHref, url.Values{
 		fieldKind: {kind}, fieldAccount: {account}, fieldTo: {to}, fieldCategory: {category}, fieldCurrency: {currency}, "done": {done}, "also": {also},

@@ -353,7 +353,7 @@ func TestThePageThatNotesAnExpense(t *testing.T) {
 	}
 }
 
-// The page of the drafts alone: a draft confirmed or discarded there comes back to it, at
+// The page of the drafts: a draft confirmed or discarded there comes back to it, at
 // the draft after the one that went, which says what was done.
 func TestTheDraftsAreGoneThroughOnTheirOwnPage(t *testing.T) {
 	draft := func(n int, words string) usecase.NamedTransaction {
@@ -460,7 +460,8 @@ func TestWhatARuleNotedIsToldWithItsExpense(t *testing.T) {
 	s := populated().writingSite(t, n)
 	// What came with an expense is not counted with the drafts that wait.
 	wantIn(t, s.page(expenseHref), "有 2 筆草稿等著確認")
-	for _, path := range []string{notedHref} {
+	{
+		path := notedHref
 		page := s.page(path)
 		rows := strings.Split(page, `<li class="card"`)[1:]
 		if len(rows) != 2 {
