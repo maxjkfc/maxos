@@ -106,14 +106,18 @@ html {
 
 body {
   margin: 0;
+  /* The page takes the whole screen (viewport-fit=cover), and keeps clear of what the
+     device cuts out of it at the sides and the bottom. */
+  padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   background: var(--bg);
   color: var(--text);
   font: 16px/1.55 system-ui, -apple-system, "Segoe UI", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
   -webkit-font-smoothing: antialiased;
 }
 
-/* Behind the top of every page: a faint grid, as of a chart, with the light of the accent
-   over it, that fades out before the page is far down. It is drawn, not content. */
+/* Behind every page, at the top of the screen and staying there when the page is scrolled:
+   a faint grid, as of a chart, with the light of the accent over it, that fades out a
+   little way down the screen. It is drawn, not content. */
 body::before {
   content: "";
   position: fixed;
@@ -331,7 +335,8 @@ summary:focus-visible {
   grid-template-columns: repeat(3, 1fr);
   position: fixed;
   inset: auto;
-  inset-inline: 0.5rem;
+  left: max(0.5rem, env(safe-area-inset-left));
+  right: max(0.5rem, env(safe-area-inset-right));
   inset-block-start: 5.75rem;
   width: auto;
   max-block-size: calc(100dvh - 7rem);
@@ -378,13 +383,18 @@ summary:focus-visible {
       padding-bottom: calc(4rem + env(safe-area-inset-bottom));
     }
 
+    /* What the keyboard goes to is scrolled clear of the bar, not left behind it. */
+    html {
+      scroll-padding-bottom: calc(4.5rem + env(safe-area-inset-bottom));
+    }
+
     .site-nav {
       position: fixed;
       inset-inline: 0;
       inset-block-end: 0;
       z-index: 20;
       max-width: none;
-      padding: 0 0.25rem env(safe-area-inset-bottom);
+      padding: 0 max(0.25rem, env(safe-area-inset-right)) env(safe-area-inset-bottom) max(0.25rem, env(safe-area-inset-left));
       background: var(--header);
       border-top: 1px solid var(--border);
       -webkit-backdrop-filter: blur(14px) saturate(1.5);
@@ -428,6 +438,12 @@ summary:focus-visible {
 
     .site-nav .nav-more > button {
       anchor-name: --nav-more;
+    }
+
+    /* The ring is drawn inside a tab: outside it, it would be off the screen. */
+    .site-nav > ul > li > a:focus-visible,
+    .site-nav .nav-more > button:focus-visible {
+      outline-offset: -3px;
     }
 
     .site-nav .nav-icon {
@@ -2734,12 +2750,10 @@ table.wide {
   caret-color: var(--accent);
 }
 
-/* Being filled in, the line under the amount is thicker and of the accent, with its light
-   under it: that is what shows where the keyboard is, in place of the ring, which would
-   make a box of it again. */
+/* Being filled in, the line under the amount is of the accent, with its light under it;
+   the ring that every field has is there too, and is what shows where the keyboard is. */
 .entry-main .entry-amount input:focus {
-  outline: none;
-  border-bottom: 3px solid var(--accent);
+  border-bottom-color: var(--accent);
   box-shadow: 0 0.7rem 1rem -0.9rem var(--accent-glow);
 }
 

@@ -93,7 +93,8 @@ type Page struct {
 // with its status; any other error is a 500.
 type Handler func(r *http.Request) (Page, error)
 
-// NavItem is an entry of the navigation at the top of every page.
+// NavItem is an entry of the navigation of every page: a row at the top of a wide screen,
+// and on a narrow one a bar of tabs at the bottom with the rest behind a button.
 type NavItem struct {
 	// Order sorts the entries, lowest first, then by Key; contexts agree on it
 	// among themselves.
@@ -366,9 +367,9 @@ type layoutData struct {
 	Title  string
 	Prefix string
 	Style  string
-	// Nav are the first entries of the navigation, which a narrow screen has room for in
-	// one row, and More the rest, which it opens from a button. MoreCurrent says that the
-	// current page is one of those.
+	// Nav are the first entries of the navigation, which are the tabs of a narrow screen,
+	// and More the rest, which it opens from a button. MoreCurrent says that the current
+	// page is one of those.
 	Nav         []navView
 	More        []navView
 	MoreCurrent bool
@@ -390,7 +391,7 @@ type navView struct {
 	Current bool
 }
 
-// navMain is how many entries of the navigation a narrow screen shows in its one row.
+// navMain is how many entries of the navigation a narrow screen shows as tabs.
 const navMain = 5
 
 // render writes the page with the status. It is rendered whole before anything is
