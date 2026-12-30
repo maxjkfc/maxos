@@ -460,28 +460,34 @@ func TestWhatARuleNotedIsToldWithItsExpense(t *testing.T) {
 	s := populated().writingSite(t, n)
 	// What came with an expense is not counted with the drafts that wait.
 	wantIn(t, s.page(expenseHref), "有 2 筆草稿等著確認")
-	{
-		path := notedHref
-		page := s.page(path)
-		rows := strings.Split(page, `<li class="card"`)[1:]
-		if len(rows) != 2 {
-			t.Fatalf("%s lists %d drafts, want the expense and the reward that is alone:\n%s", path, len(rows), page)
-		}
-		wantIn(t, rows[0], "舊的", "回饋・照規則的回饋", "&#43;9.00")
-		wantNotIn(t, rows[0], "replaces=")
-		wantIn(t, rows[1], "訂房", "−1,000.00", "照規則的回饋・錢包", "&#43;30.00", "照規則的手續費・錢包", "−15.00", "replaces="+seqID(1).String())
-		if strings.Index(rows[1], "照規則的回饋・錢包") > strings.Index(rows[1], "照規則的手續費・錢包") {
-			t.Errorf("%s tells the fee before the reward", path)
-		}
+	page := s.page(notedHref)
+	rows := strings.Split(page, `<li class="card"`)[1:]
+	if len(rows) != 2 {
+		t.Fatalf("%d drafts listed, want the expense and the reward that is alone:\n%s", len(rows), page)
 	}
+	wantIn(t, rows[0], "舊的", "回饋・照規則的回饋", "&#43;9.00")
+	wantNotIn(t, rows[0], "replaces=")
+	wantIn(t, rows[1], "訂房", "−1,000.00", "照規則的回饋・錢包", "&#43;30.00", "照規則的手續費・錢包", "−15.00", "replaces="+seqID(1).String())
+	if strings.Index(rows[1], "照規則的回饋・錢包") > strings.Index(rows[1], "照規則的手續費・錢包") {
+		t.Error("the fee is told before the reward")
+	}
+	// A change comes back at the draft it noted, which says what was done and what the
+	// rule noted with it; when that draft is not listed, the page says them above.
+	top, changed := "", ""
+	if at := strings.SplitN(s.page(notedHref+"?done=replaced&also=failed&at="+seqID(1).String()), `<li class="card"`, 3); len(at) == 3 {
+		top, changed = at[0]+at[1], at[2]
+	}
+	wantIn(t, changed, doneMessages["replaced"], alsoMessages["failed"])
+	wantNotIn(t, top, `role="status"`)
+	wantIn(t, strings.SplitN(s.page(notedHref+"?done=settled&also=failed&at="+seqID(99).String()), `<li class="card"`, 2)[0], doneMessages["settled"], alsoMessages["failed"])
 	// More than the page lists, each with what came with it: the rows are whole, and the
 	// last one listed goes on to the next expense, not to what came with one.
 	n.drafts = nil
 	for i := notedListed + 1; i >= 1; i-- {
 		n.drafts = append(n.drafts, follows(draft(1000+i, model.KindReward, "便當", 3), i, model.FollowReward), draft(i, model.KindExpense, "便當", -100))
 	}
-	page := s.page(notedHref)
-	rows := strings.Split(page, `<li class="card"`)[1:]
+	page = s.page(notedHref)
+	rows = strings.Split(page, `<li class="card"`)[1:]
 	if len(rows) != notedListed || strings.Count(page, "照規則的回饋・錢包") != notedListed || !strings.Contains(rows[notedListed-1], `name="next" value="`+seqID(1).String()+`"`) || !strings.Contains(page, "還有更多") {
 		t.Errorf("%d rows of %d expenses with a reward each, or the last goes on to what is no expense", len(rows), notedListed+1)
 	}
