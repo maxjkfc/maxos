@@ -196,13 +196,17 @@ summary:focus-visible {
 }
 
 .skip-link:focus {
-  left: 0.5rem;
+  left: max(0.5rem, env(safe-area-inset-left));
   top: 0.5rem;
 }
 
 /* Header and navigation */
 
+/* Its ground goes to the edges of the screen; what is in it keeps clear of what the device
+   cuts out at the sides, as the page does. */
 .site-header {
+  margin-inline: calc(-1 * env(safe-area-inset-left)) calc(-1 * env(safe-area-inset-right));
+  padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
   background: var(--surface);
   border-bottom: 1px solid var(--border);
 }
