@@ -363,8 +363,13 @@ type layoutData struct {
 	Title  string
 	Prefix string
 	Style  string
-	Nav    []navView
-	User   User
+	// Nav are the first entries of the navigation, which a narrow screen has room for in
+	// one row, and More the rest, which it opens from a button. MoreCurrent says that the
+	// current page is one of those.
+	Nav         []navView
+	More        []navView
+	MoreCurrent bool
+	User        User
 	// Token is what a form of the page carries in the field TokenField; empty on
 	// pages that only read.
 	Token string
@@ -381,6 +386,9 @@ type navView struct {
 	NavItem
 	Current bool
 }
+
+// navMain is how many entries of the navigation a narrow screen shows in its one row.
+const navMain = 5
 
 // render writes the page with the status. It is rendered whole before anything is
 // written, so that a template that fails half way gives a 500 and not half a page.
@@ -400,8 +408,14 @@ func (s *Site) render(w http.ResponseWriter, r *http.Request, status int, page P
 			view.Refresh += "; url=" + page.RefreshTo
 		}
 	}
-	for _, item := range s.nav {
-		view.Nav = append(view.Nav, navView{NavItem: item, Current: item.Key == page.Nav})
+	for i, item := range s.nav {
+		entry := navView{NavItem: item, Current: item.Key == page.Nav}
+		if i < navMain {
+			view.Nav = append(view.Nav, entry)
+			continue
+		}
+		view.More = append(view.More, entry)
+		view.MoreCurrent = view.MoreCurrent || entry.Current
 	}
 	var buf bytes.Buffer
 	if err := tmpl.ExecuteTemplate(&buf, "layout", view); err != nil {

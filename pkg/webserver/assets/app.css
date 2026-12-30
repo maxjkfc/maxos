@@ -263,10 +263,23 @@ summary:focus-visible {
   background: var(--hover);
 }
 
-.site-nav a[aria-current="page"] {
+.site-nav a[aria-current="page"],
+.site-nav .nav-more > button.current {
   color: var(--text);
   border-bottom-color: var(--accent);
   font-weight: 600;
+}
+
+/* The entries past the first few are one list more, which a wide screen sets in the same
+   row as the others: neither that list nor the entry that holds it is a box, and the
+   button that opens it on a phone is not there. */
+.site-nav .nav-more,
+.site-nav .nav-more-list {
+  display: contents;
+}
+
+.site-nav .nav-more > button {
+  display: none;
 }
 
 /* On a phone the names of the menu share the width of each row, so that the rows end where
@@ -282,11 +295,63 @@ summary:focus-visible {
     flex: 100 0 0;
   }
 
-  .site-nav a {
+  .site-nav a,
+  .site-nav .nav-more > button {
     padding: 0.65rem 0.6rem;
     font-size: 0.875rem;
     text-align: center;
     white-space: nowrap;
+  }
+
+  /* One row: the first few entries and a button, and the rest in a list that the button
+     opens over the page. A browser that cannot open one keeps the rows above. */
+  @supports selector(:popover-open) {
+    .site-nav ul {
+      flex-wrap: nowrap;
+    }
+
+    .site-nav ul::after {
+      content: none;
+    }
+
+    .site-nav .nav-more {
+      display: block;
+    }
+
+    .site-nav .nav-more > button {
+      display: block;
+      width: 100%;
+      border: 0;
+      border-bottom: 2px solid transparent;
+      border-radius: 0;
+      background: none;
+      color: var(--muted);
+      anchor-name: --nav-more;
+    }
+
+    .site-nav .nav-more-list {
+      display: none;
+    }
+
+    .site-nav .nav-more-list:popover-open {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      position: fixed;
+      inset: auto;
+      inset-inline: 0.5rem;
+      /* Under the header, for a browser that cannot say under the button. */
+      inset-block-start: 5.75rem;
+      inset-block-start: anchor(--nav-more bottom);
+      width: auto;
+      max-block-size: calc(100dvh - 7rem);
+      margin: 0.25rem 0 0;
+      padding: 0.4rem;
+      overflow: auto;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      background: var(--surface);
+      color: var(--text);
+    }
   }
 }
 

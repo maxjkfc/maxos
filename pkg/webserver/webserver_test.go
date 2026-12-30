@@ -117,6 +117,42 @@ func wantSecure(t *testing.T, what string, rec *httptest.ResponseRecorder) {
 	}
 }
 
+// The entries past the first few are a list of their own, which a button opens on a narrow
+// screen: all of them are links of the page still, in their order, and the button says
+// when the current page is one of those it opens.
+func TestTheNavigationPastTheFirstEntriesIsOpenedFromAButton(t *testing.T) {
+	many := func(site *webserver.Site) {
+		standard(site)
+		for i := range 5 {
+			key := "more" + string(rune('0'+i))
+			site.Nav(webserver.NavItem{Order: 30 + i, Key: key, Label: key, Href: "/app/" + key})
+		}
+		site.Get("/app/more4", func(*http.Request) (webserver.Page, error) {
+			return webserver.Page{Name: "hello", Title: "後面的", Nav: "more4", Data: ""}, nil
+		})
+	}
+	pages := build(t, &logBuffer{}, many)
+	first := strings.SplitN(body(do(pages, http.MethodGet, "/app/", true)), `<ul class="nav-more-list" id="nav-more" popover>`, 2)
+	if len(first) != 2 {
+		t.Fatalf("seven entries have no list that a button opens:\n%s", first[0])
+	}
+	// Five in the row, the button after them, and the two that are left in its list.
+	if strings.Count(first[0], "<li><a ") != 5 || !strings.Contains(first[0], `<button type="button" popovertarget="nav-more" aria-controls="nav-more">更多</button>`) ||
+		strings.Count(first[1], "<li><a ") != 2 || strings.Index(first[1], "more3") > strings.Index(first[1], "more4") {
+		t.Errorf("the entries are not five and then two behind the button:\n%s%s", first[0], first[1])
+	}
+	last := body(do(pages, http.MethodGet, "/app/more4", true))
+	for _, want := range []string{`<button type="button" class="current" popovertarget="nav-more"`, `<a href="/app/more4" aria-current="page">more4</a>`} {
+		if !strings.Contains(last, want) {
+			t.Errorf("a page behind the button lacks %s:\n%s", want, last)
+		}
+	}
+	// Few entries have no button.
+	if html := body(do(build(t, &logBuffer{}, standard), http.MethodGet, "/app/", true)); strings.Contains(html, "nav-more") {
+		t.Errorf("two entries have a button for more:\n%s", html)
+	}
+}
+
 func TestPageIsRenderedInTheLayout(t *testing.T) {
 	pages := build(t, &logBuffer{}, standard)
 	rec := do(pages, http.MethodGet, "/app/", true)
