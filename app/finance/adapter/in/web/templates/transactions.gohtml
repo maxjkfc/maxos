@@ -23,7 +23,7 @@
 <div class="filter-actions"><button type="submit" class="button-primary">套用篩選</button>
 {{if .Filtered}}<a href="{{.Filters.Reset}}">清除篩選</a>{{end}}</div>
 </form>
-{{if .Filters.WithoutPeriods}}<p class="muted small">這份清單只列分期計畫的起點，各期不另外列，筆數和草稿頁一樣。<a href="{{.Filters.WithPeriods}}">連各期一起列</a></p>
+{{if .Filters.WithoutPeriods}}<p class="muted small">這份清單只列分期計畫的起點，各期不另外列。<a href="{{.Filters.WithPeriods}}">連各期一起列</a></p>
 {{end}}
 
 {{if .Rows}}{{template "tx-table" .}}

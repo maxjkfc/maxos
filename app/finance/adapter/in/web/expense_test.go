@@ -119,6 +119,45 @@ func (f *fake) writingSite(t *testing.T, n *notes) *site {
 	return &site{t: t, pages: pages, access: access}
 }
 
+// A site that confirms sends whoever asks for the drafts to the page that confirms them,
+// and a draft in the list of the transactions has a link to itself there: only a draft,
+// and only one that was noted, which is all that page confirms.
+func TestADraftIsALinkAwayFromWhereItIsConfirmed(t *testing.T) {
+	f := newFake()
+	item := seqID(900)
+	noted := lunchTransaction(1, date(2026, 11, 14), cash, "120")
+	noted.Status, noted.InboxItemID = string(model.StatusDraft), &item
+	imported := lunchTransaction(2, date(2026, 11, 13), cash, "80")
+	imported.Status = string(model.StatusDraft)
+	confirmed := lunchTransaction(3, date(2026, 11, 12), cash, "60")
+	confirmed.InboxItemID = &item
+	f.listed = []usecase.Transaction{noted, imported, confirmed}
+	f.drafts = usecase.GetDraftSummaryOutput{Count: 2}
+
+	writing := f.writingSite(t, &notes{})
+	list := writing.page("/app/transactions?month=2026-11")
+	wantIn(t, rowOf(list, noted), `href="/app/expenses/drafts#d-`+noted.ID.String()+`">去確認`)
+	wantNotIn(t, rowOf(list, imported), "去確認")
+	wantNotIn(t, rowOf(list, confirmed), "去確認")
+	wantIn(t, writing.page("/app/"), `href="/app/expenses/drafts">查看草稿</a>`)
+
+	// The page that confirms lists only what was noted, and says where the rest is: the
+	// list of every draft, which is of no month, and leaves the periods of plans out.
+	wantIn(t, writing.page(notedHref), `在<a href="/app/transactions?from=2000-01-01&amp;periods=none&amp;status=draft&amp;to=2099-12-31&amp;view=range">所有草稿的清單</a>裡`)
+	every := writing.page(draftsListHref)
+	// The days before those of the list begin before the years a page takes: no link
+	// leads to a page that would refuse them, and the one after has its link.
+	wantNotIn(t, every, `rel="prev"`)
+	wantIn(t, every, `rel="next"`)
+	if in := f.listedIn; in.Status != string(model.StatusDraft) || !in.ExcludePlanPeriods || in.From == nil || in.To == nil ||
+		!in.From.Equal(date(2000, time.January, 1)) || !in.To.Equal(date(2099, time.December, 31)) {
+		t.Errorf("the list of every draft asked %+v", in)
+	}
+
+	// A site that confirms nothing has no such page to send anyone to.
+	wantNotIn(t, f.site(t).page("/app/transactions?month=2026-11"), "去確認", "/app/expenses/drafts")
+}
+
 var tokenOfForm = regexp.MustCompile(`name="token" value="([^"]+)"`)
 
 // send sends a form of the page that notes an expense, with the token of that page.
@@ -697,6 +736,8 @@ func TestWhatARuleNotedIsToldWithItsExpense(t *testing.T) {
 	if strings.Index(rows[1], "照規則的回饋・錢包") > strings.Index(rows[1], "照規則的手續費・錢包") {
 		t.Error("the fee is told before the reward")
 	}
+	// A link to a draft that is told under another finds it there.
+	wantIn(t, rows[1], `<div id="d-`+seqID(2).String()+`">`, `<div id="d-`+seqID(3).String()+`">`)
 	// A change comes back at the draft it noted, which says what was done and what the
 	// rule noted with it; when that draft is not listed, the page says them above.
 	top, changed := "", ""

@@ -103,7 +103,7 @@ func buildReview(r *refs, in usecase.MonthlyReview) reviewView {
 		Saved: r.signed(model.BaseCurrencyID, in.Saved), Income: r.base(in.Income), Rewards: r.base(in.Rewards), Expense: r.base(in.Expense),
 		Before: r.base(in.Spent.LastMonth), Since: r.changed(model.BaseCurrencyID, in.Spent.SinceLastMonth),
 		Top: categories("花最多的類別", in.Top), Rose: categories("比上個月增加最多的類別", in.Rose),
-		Drafts: in.Drafts, EarlierDrafts: in.EarlierDrafts, DraftsHref: draftsHref,
+		Drafts: in.Drafts, EarlierDrafts: in.EarlierDrafts, DraftsHref: r.draftsHref(),
 	}
 	if in.SavingRate != nil {
 		v.SavingRate = percentText(in.SavingRate)

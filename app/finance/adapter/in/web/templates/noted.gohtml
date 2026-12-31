@@ -1,5 +1,5 @@
 {{define "content"}}{{with .Data}}
-<p class="muted small">在記帳頁記的，與 AI、圖片、發票記的草稿；匯入的草稿不在這裡。按「確認」或「丟掉」之後留在這一頁，停在下一筆。確認之後才算進餘額與支出。<a href="/app/expenses/new">回記帳頁</a></p>
+<p class="muted small">在記帳頁記的，與 AI、圖片、發票記的草稿；匯入的草稿不在這裡，在<a href="{{.All}}">所有草稿的清單</a>裡。按「確認」或「丟掉」之後留在這一頁，停在下一筆。確認之後才算進餘額與支出。<a href="/app/expenses/new">回記帳頁</a></p>
 {{with .Done}}<p class="notice" role="status">{{.}}</p>
 {{end}}{{with .Also}}<p class="notice" role="status">{{.}}</p>
 {{end}}{{if .Drafts}}<ul class="noted">
@@ -14,6 +14,6 @@
 </li>
 {{end}}</ul>
 {{if .MoreDrafts}}<p class="muted small">還有更多，確認或丟掉上面的之後會列出來。</p>
-{{end}}{{else}}<p class="empty">沒有等著確認的草稿。</p>
+{{end}}{{else}}<p class="empty">這裡沒有等著確認的草稿。</p>
 {{end}}
 {{end}}{{end}}

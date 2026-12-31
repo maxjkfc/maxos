@@ -211,6 +211,8 @@ var followLabels = map[string]string{
 
 // notedFollower is a draft that a rule noted with another, told under that one.
 type notedFollower struct {
+	// ID is the draft, which a link to it finds under the one it follows.
+	ID    string
 	Label string
 	Lines []notedDraftLine
 }
@@ -437,7 +439,7 @@ func notedRows(r *refs, drafts []usecase.NamedTransaction) []notedDraftRow {
 			continue
 		}
 		if i, ok := at[*t.Follows]; ok {
-			rows[i].With = append(rows[i].With, notedFollower{Label: followLabels[t.FollowKind], Lines: notedDraft(r, t).Lines})
+			rows[i].With = append(rows[i].With, notedFollower{ID: t.ID.String(), Label: followLabels[t.FollowKind], Lines: notedDraft(r, t).Lines})
 		}
 	}
 	return rows
@@ -457,6 +459,8 @@ type notedView struct {
 	Done, Also string
 	Drafts     []notedDraftRow
 	MoreDrafts bool
+	// All is the list of every draft, the ones that are not confirmed here among them.
+	All string
 }
 
 func (h *handlers) noted(r *http.Request) (webserver.Page, error) {
@@ -478,7 +482,7 @@ func (h *handlers) noted(r *http.Request) (webserver.Page, error) {
 	if len(listed) > notedListed {
 		listed, beyond = listed[:notedListed], listed[notedListed].ID
 	}
-	v := notedView{Done: doneMessages[q.Get("done")], Also: alsoMessages[q.Get("also")], MoreDrafts: more || beyond != ""}
+	v := notedView{Done: doneMessages[q.Get("done")], Also: alsoMessages[q.Get("also")], MoreDrafts: more || beyond != "", All: draftsListHref}
 	for _, row := range listed {
 		// Said on a draft, a draft confirmed or discarded is the one before it and must
 		// say so; a change is that draft.

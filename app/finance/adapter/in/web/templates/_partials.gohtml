@@ -32,9 +32,10 @@
 </form>
 </div>
 <nav class="month-nav period-nav" aria-label="切換期間">
-<a class="button" href="{{.Prev}}" rel="prev">← {{.PrevLabel}}</a>
-<strong>{{.Title}}</strong>
-<a class="button" href="{{.Next}}" rel="next">{{.NextLabel}} →</a>
+{{if .Prev}}<a class="button" href="{{.Prev}}" rel="prev">← {{.PrevLabel}}</a>
+{{end}}<strong>{{.Title}}</strong>
+{{if .Next}}<a class="button" href="{{.Next}}" rel="next">{{.NextLabel}} →</a>
+{{end}}
 {{if .Current}}<a href="{{.Current}}">{{.CurrentLabel}}</a>{{end}}
 </nav>{{end}}
 
@@ -58,7 +59,7 @@
 <td role="cell" class="tx-sub">{{range $i, $d := .Details}}{{if $i}} · {{end}}<span>{{$d}}</span>{{end}}{{if .Area}} <span class="chip"><span class="sr-only">領域：</span>{{.Area}}</span>{{end}}{{if .Project}} <span class="chip">專案：<wbr>{{.Project}}</span>{{end}}</td>
 <td role="cell" class="tx-cat">{{range $i, $n := .Categories}}{{if $i}}、<wbr>{{end}}{{$n}}{{end}}</td>
 <td role="cell" class="tx-acct">{{range $i, $n := .Accounts}}{{if $i}}、<wbr>{{end}}{{$n}}{{end}}</td>
-<td role="cell" class="tx-status"><span class="pill pill-{{.StatusKey}}">{{.Status}}</span></td>
+<td role="cell" class="tx-status"><span class="pill pill-{{.StatusKey}}">{{.Status}}</span>{{if .ConfirmHref}} <a class="nowrap small" href="{{.ConfirmHref}}">去確認<span class="sr-only">{{.Title}}</span></a>{{end}}</td>
 <td role="cell" class="tx-amount">{{range .Movements}}<span class="tx-move">{{if or $many .Indirect}}<span class="where">{{.Where}}</span>{{end}}{{template "amount" .Amount}}</span>{{end}}</td>
 </tr>
 {{end}}</tbody>
@@ -70,8 +71,8 @@
 {{with .Categories}}<div class="muted small">類別：{{range $i, $c := .}}{{if $i}}、{{end}}{{$c}}{{end}}</div>
 {{end}}
 {{range .Lines}}<div class="noted-head"><span class="muted small">{{.Account}}</span>{{template "amount" .Amount}}</div>
-{{end}}{{range .With}}{{$with := .}}{{range .Lines}}<div class="noted-head"><span class="muted small">{{$with.Label}}・{{.Account}}</span>{{template "amount" .Amount}}</div>
-{{end}}{{end}}{{end}}
+{{end}}{{range .With}}{{$with := .}}<div id="d-{{.ID}}">{{range .Lines}}<div class="noted-head"><span class="muted small">{{$with.Label}}・{{.Account}}</span>{{template "amount" .Amount}}</div>
+{{end}}</div>{{end}}{{end}}
 
 {{/* The groups of options of a select. */}}
 {{define "choices"}}{{range .}}<optgroup label="{{.Label}}">

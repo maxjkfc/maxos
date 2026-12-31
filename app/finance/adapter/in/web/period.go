@@ -172,8 +172,15 @@ func (p period) nav(path string, others url.Values, today time.Time) periodNav {
 	v := periodNav{
 		Title: p.title(), Action: path,
 		From: webserver.FormatDate(p.Days.From), To: webserver.FormatDate(p.Days.To),
-		Prev: period{p.Span, p.Days.Previous(p.Span)}.link(path, others), PrevLabel: "前一段",
-		Next: period{p.Span, p.Days.Next(p.Span)}.link(path, others), NextLabel: "後一段",
+		PrevLabel: "前一段", NextLabel: "後一段",
+	}
+	// A period that reaches past the years a page takes is one it would refuse: no link
+	// leads to it.
+	if prev := p.Days.Previous(p.Span); prev.From.Year() >= firstYear {
+		v.Prev = period{p.Span, prev}.link(path, others)
+	}
+	if next := p.Days.Next(p.Span); next.To.Year() <= lastYear {
+		v.Next = period{p.Span, next}.link(path, others)
 	}
 	day := p.Days.From
 	if p.Days.Contains(today) {

@@ -265,7 +265,7 @@ func buildStatement(r *refs, card uuid.UUID, s usecase.CardStatement) statementV
 		Prev:       statementLink(card, s.From.AddDate(0, 0, -1)),
 		Next:       statementLink(card, s.ClosingOn.AddDate(0, 0, 1)),
 		Drafts:     s.Drafts,
-		DraftsHref: "/app/drafts",
+		DraftsHref: r.draftsHref(),
 	}
 	if s.DueOn != nil {
 		v.Due = webserver.FormatDate(*s.DueOn)

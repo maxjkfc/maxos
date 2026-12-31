@@ -117,9 +117,10 @@ func wantSecure(t *testing.T, what string, rec *httptest.ResponseRecorder) {
 	}
 }
 
-// The entries past the first few are a list of their own, which a button opens on a narrow
-// screen: all of them are links of the page still, in their order, and the button says
-// when the current page is one of those it opens.
+// The entries past the first few are in a box of their own, which a button opens on a
+// narrow screen: all of them are links of the page still, in their order, those of one
+// group together under its heading, and the button says when the current page is one of
+// those it opens.
 func TestTheNavigationPastTheFirstEntriesIsOpenedFromAButton(t *testing.T) {
 	many := func(site *webserver.Site) {
 		standard(site)
@@ -127,19 +128,50 @@ func TestTheNavigationPastTheFirstEntriesIsOpenedFromAButton(t *testing.T) {
 			key := "more" + string(rune('0'+i))
 			site.Nav(webserver.NavItem{Order: 30 + i, Key: key, Label: key, Href: "/app/" + key})
 		}
+		// Two of a group, with one of another between them by the order, and a tab that
+		// names a group, which a tab is not under.
+		site.Nav(webserver.NavItem{Order: 29, Key: "tab", Label: "tab", Href: "/app/tab", Group: "報表"})
+		site.Nav(webserver.NavItem{Order: 40, Key: "a1", Label: "a1", Href: "/app/a1", Group: "報表"})
+		site.Nav(webserver.NavItem{Order: 41, Key: "b1", Label: "b1", Href: "/app/b1", Group: "規則"})
+		site.Nav(webserver.NavItem{Order: 42, Key: "a2", Label: "a2", Href: "/app/a2", Group: "報表"})
 		site.Get("/app/more4", func(*http.Request) (webserver.Page, error) {
 			return webserver.Page{Name: "hello", Title: "後面的", Nav: "more4", Data: ""}, nil
 		})
 	}
 	pages := build(t, &logBuffer{}, many)
-	first := strings.SplitN(body(do(pages, http.MethodGet, "/app/", true)), `<ul class="nav-more-list" id="nav-more" popover>`, 2)
+	first := strings.SplitN(body(do(pages, http.MethodGet, "/app/", true)), `<div class="nav-more-list" id="nav-more" popover>`, 2)
 	if len(first) != 2 {
-		t.Fatalf("seven entries have no list that a button opens:\n%s", first[0])
+		t.Fatalf("eleven entries have no box that a button opens:\n%s", first[0])
 	}
-	// Five in the row, the button after them, and the two that are left in its list.
-	if strings.Count(first[0], "<li><a ") != 5 || !strings.Contains(first[0], `<button type="button" popovertarget="nav-more" aria-controls="nav-more"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#i-grid"/></svg>更多</button>`) ||
-		strings.Count(first[1], "<li><a ") != 2 || strings.Index(first[1], "more3") > strings.Index(first[1], "more4") {
-		t.Errorf("the entries are not five and then two behind the button:\n%s%s", first[0], first[1])
+	// Five in the row (the two, tab, more0 and more1), the button after them, and the six
+	// that are left in its box.
+	if strings.Count(first[0], "<li><a ") != 5 || !strings.Contains(first[0], `>tab</a>`) || !strings.Contains(first[0], `<button type="button" popovertarget="nav-more" aria-controls="nav-more"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#i-grid"/></svg>更多</button>`) ||
+		strings.Count(first[1], "<li><a ") != 6 || strings.Index(first[1], "more3") > strings.Index(first[1], "more4") {
+		t.Errorf("the entries are not five and then six behind the button:\n%s%s", first[0], first[1])
+	}
+	// Those that name no group are first and have no heading; then each group once, where
+	// its first entry is, with all of its entries.
+	groups := strings.Split(first[1], `<div class="nav-group"`)[1:]
+	if len(groups) != 3 {
+		t.Fatalf("%d groups behind the button, want those of no group, 報表 and 規則:\n%s", len(groups), first[1])
+	}
+	for i, want := range []struct {
+		heading string
+		entries []string
+	}{
+		{"", []string{"more2", "more3", "more4"}},
+		{`<div class="nav-group" role="group" aria-labelledby="nav-group-1">` + "\n" + `<p class="nav-group-name" id="nav-group-1">報表</p>`, []string{"a1", "a2"}},
+		{`<div class="nav-group" role="group" aria-labelledby="nav-group-2">` + "\n" + `<p class="nav-group-name" id="nav-group-2">規則</p>`, []string{"b1"}},
+	} {
+		group := `<div class="nav-group"` + groups[i]
+		if want.heading == "" && strings.Contains(group, "nav-group-name") || !strings.Contains(group, want.heading) || strings.Count(group, "<li><a ") != len(want.entries) {
+			t.Errorf("group %d is not %q with %q:\n%s", i, want.heading, want.entries, group)
+		}
+		for _, entry := range want.entries {
+			if !strings.Contains(group, ">"+entry+"</a>") {
+				t.Errorf("group %d lacks %s:\n%s", i, entry, group)
+			}
+		}
 	}
 	last := body(do(pages, http.MethodGet, "/app/more4", true))
 	for _, want := range []string{`<button type="button" aria-current="true" popovertarget="nav-more"`, `<a href="/app/more4" aria-current="page">more4</a>`} {
