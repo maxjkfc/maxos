@@ -3,7 +3,6 @@ package svgchart
 import (
 	"html"
 	"html/template"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -51,8 +50,6 @@ const (
 	// ClassScale is on the <text> that says what the largest column is, and the lowest in
 	// SignedColumns.
 	ClassScale = "chart-scale"
-	// ClassSub is on the <text> under the label of a column, such as its year.
-	ClassSub = "chart-sub"
 )
 
 // DefaultWidth is the width of the canvas of a chart, in viewBox units, when its Width is
@@ -80,8 +77,6 @@ const (
 	columnsBaseline  = 140 // bottom of every column
 	columnsMaxHeight = 104 // height of the tallest column
 	columnsLabelY    = 160
-	columnsSubY      = 173 // baseline of the second line under a label
-	columnsSubExtra  = 14  // what that line adds to the height
 	columnsMaxWidth  = 48
 	columnsValueGap  = 4 // between a highlighted column's text baseline and the tallest bar under the text
 
@@ -149,9 +144,6 @@ type Bar struct {
 	Href string
 	// Highlight marks the selected bar.
 	Highlight bool
-	// Sub (Columns) is a second, smaller line under the Label, such as the year the month
-	// is of; plain text, escaped; empty for none.
-	Sub string
 }
 
 // HBars draws one horizontal bar per entry, in the caller's order: the label on
@@ -200,8 +192,7 @@ func hbarsTrackOf(width int, bars []Bar) int {
 }
 
 // Columns draws the bars as columns side by side, in the caller's order, with a
-// label under every column (and under it the Sub of the column, when it has
-// one) and a line along zero. Only the highlighted columns show their Text above
+// label under every column and a line along zero. Only the highlighted columns show their Text above
 // them, on the baseline of the tallest column the text spans so that it never
 // runs over a taller neighbour; the other numbers belong in the table next to
 // the chart. The text is centred on its column, or anchored to the nearer side
@@ -213,10 +204,6 @@ func Columns(c Chart, bars []Bar) template.HTML {
 		return ""
 	}
 	width := c.width()
-	height := columnsHeight
-	if slices.ContainsFunc(bars, func(b Bar) bool { return b.Sub != "" }) {
-		height += columnsSubExtra
-	}
 	maxValue := maxOf(bars)
 	full := decimal.NewFromInt(columnsMaxHeight)
 	slot := decimal.NewFromInt(int64(width-2*columnsPad)).DivRound(decimal.NewFromInt(int64(len(bars))), divScale)
@@ -239,7 +226,7 @@ func Columns(c Chart, bars []Bar) template.HTML {
 	}
 
 	var s svg
-	s.begin(c, kindOf(ClassColumns, width), width, height, describe(bars))
+	s.begin(c, kindOf(ClassColumns, width), width, columnsHeight, describe(bars))
 	if c.MarkMax && maxValue.Sign() > 0 {
 		s.markMax(bars, maxValue, width)
 	}
@@ -249,9 +236,6 @@ func Columns(c Chart, bars []Bar) template.HTML {
 			s.rect(barClass(b), num(lefts[i]), num(tops[i]), num(barWidth), num(h))
 		}
 		s.text(ClassLabel, num(centres[i]), itoa(columnsLabelY), "middle", b.Label)
-		if b.Sub != "" {
-			s.text(ClassSub, num(centres[i]), itoa(columnsSubY), "middle", b.Sub)
-		}
 		if b.Highlight && b.Text != "" && !c.NumbersApart {
 			anchor, ax, from, to := valueSpan(b.Text, centres[i], lefts[i], barWidth, decimal.NewFromInt(int64(width)))
 			top := tops[i]
@@ -284,10 +268,6 @@ func SignedColumns(c Chart, bars []Bar) template.HTML {
 		return ""
 	}
 	width := c.width()
-	height := columnsHeight
-	if slices.ContainsFunc(bars, func(b Bar) bool { return b.Sub != "" }) {
-		height += columnsSubExtra
-	}
 	highest, lowest := decimal.Zero, decimal.Zero
 	for _, b := range bars {
 		highest, lowest = decimal.Max(highest, b.Value), decimal.Min(lowest, b.Value)
@@ -321,7 +301,7 @@ func SignedColumns(c Chart, bars []Bar) template.HTML {
 	half := decimal.NewFromInt(2)
 
 	var s svg
-	s.begin(c, kindOf(ClassColumns, width), width, height, describe(bars))
+	s.begin(c, kindOf(ClassColumns, width), width, columnsHeight, describe(bars))
 	if highest.Sign() > 0 {
 		s.line(ClassGrid, itoa(columnsPad), itoa(top), itoa(width-columnsPad), itoa(top))
 		s.scaleText(bars, highest, top-columnsValueGap)
@@ -343,9 +323,6 @@ func SignedColumns(c Chart, bars []Bar) template.HTML {
 			s.rect(barClass(b)+" "+ClassBarBelow, num(left), num(zero), num(barWidth), num(h))
 		}
 		s.text(ClassLabel, num(centre), itoa(columnsLabelY), "middle", b.Label)
-		if b.Sub != "" {
-			s.text(ClassSub, num(centre), itoa(columnsSubY), "middle", b.Sub)
-		}
 		s.closeLink(b.Href)
 	}
 	s.line(ClassAxis, itoa(columnsPad), num(zero), itoa(width-columnsPad), num(zero))
@@ -548,20 +525,15 @@ func barClass(b Bar) string {
 }
 
 // describe lists every bar as "label: text" joined by "; ", so assistive
-// technology gets the same numbers as the table beside the chart. The Sub of a
-// bar is part of its label.
+// technology gets the same numbers as the table beside the chart.
 func describe(bars []Bar) string {
 	parts := make([]string, len(bars))
 	for i, b := range bars {
-		label := b.Label
-		if b.Sub != "" {
-			label += " " + b.Sub
-		}
 		if b.Text == "" {
-			parts[i] = label
+			parts[i] = b.Label
 			continue
 		}
-		parts[i] = label + ": " + b.Text
+		parts[i] = b.Label + ": " + b.Text
 	}
 	return strings.Join(parts, "; ")
 }

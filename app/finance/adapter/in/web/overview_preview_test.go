@@ -126,10 +126,10 @@ func TestTheOverviewOfLedgerWithDraftsShowsWhatTheBalancesWouldBeAndWhatIsConfir
 	t.Run("the table of the balances keeps its roles for the phone, where it is not a table", func(t *testing.T) {
 		wantIn(t, balances, `<table class="balances" role="table">`, `<tr role="row">`, `<th scope="row" role="rowheader">`, `<td role="cell" class="num">`)
 	})
-	// A line of a note breaks anywhere in Chinese, and a link to the drafts that is cut into 查看 and 草稿,
-	// or a term that is cut in the middle, is read as two things: they are kept whole (§8 of the design).
-	t.Run("the link to the drafts and the term of what is not yet due are kept whole where a line breaks", func(t *testing.T) {
-		wantIn(t, hero, `<a class="nowrap" href="/app/transactions?from=2000-01-01&amp;periods=none&amp;status=draft&amp;to=2099-12-31&amp;view=range">查看草稿</a>`)
+	// A line of a note breaks anywhere in Chinese, and a term that is cut in the middle, is read as two things: they are kept whole (§8 of the design).
+	t.Run("the link to the drafts is beside the pill, and the term of what is not yet due is kept whole", func(t *testing.T) {
+		wantIn(t, hero, `<a class="card-link" href="/app/transactions?from=2000-01-01&amp;periods=none&amp;status=draft&amp;to=2099-12-31&amp;view=range">查看草稿</a>`)
+		wantIn(t, hero, "日期在今天之後的草稿", `<span class="nowrap">「未到期分期」</span>`)
 	})
 }
 

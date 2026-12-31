@@ -814,7 +814,7 @@ func TestTheSpending(t *testing.T) {
 		}
 	})
 	t.Run("the definition of spent is said", func(t *testing.T) {
-		wantIn(t, page, "統計已確認的支出，以本位幣金額計，算到今天為止")
+		wantIn(t, page, "統計已確認的支出，以本位幣金額計，和預算")
 	})
 }
 

@@ -417,7 +417,7 @@ func TestThePagesShowTheLedgerThroughTheRealWiring(t *testing.T) {
 			`class="chart chart-hbars"`, `class="chart chart-columns"`,
 			// The months of the chart, and October's 800.
 			`<th scope="row"><a href="/app/spending?month=2026-10">2026-10</a></th><td class="num"><span class="amt">800.00`,
-			`<tr class="current" aria-current="true"><th scope="row"><a href="/app/spending?month=2026-11">2026-11</a></th><td class="num"><span class="amt">23,940.00`,
+			`<tr class="current" aria-current="true"><th scope="row"><a href="/app/spending?month=2026-11">2026-11</a> <span class="muted small">未滿</span></th><td class="num"><span class="amt">23,940.00`,
 		)
 		wantIn("October", page("/app/spending?month=2026-10"), money("800.00", "TWD"))
 		wantIn("a month with nothing", page("/app/spending?month=2026-09"), "2026-09 沒有支出。")

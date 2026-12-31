@@ -27,8 +27,10 @@ const (
 // months of the trend. Every chart has a table with the same numbers: the table is
 // what is read, the chart a picture of it.
 type spendingView struct {
-	Nav   periodNav
-	Total amountView
+	Nav periodNav
+	// Begun is false for a period to come, and UnderWay true for the one that today is in.
+	Begun, UnderWay bool
+	Total           amountView
 	// Top are the top-level categories, the largest first, each with the
 	// subcategories it is made of.
 	Top             []topCategoryView
@@ -85,6 +87,8 @@ type trendRow struct {
 	Href     string
 	Total    amountView
 	Selected bool
+	// Partial is true for the month that is not over.
+	Partial bool
 }
 
 // ownLabel is the part of a category that was spent on the category itself and on
@@ -113,6 +117,12 @@ func (h *handlers) spending(r *http.Request) (webserver.Page, error) {
 		last = today
 	}
 	from, to := trendWindow(model.MonthOf(last), current)
+	// A period that is gone by or to come and begins before those months ends the chart, so
+	// that the chart has as much of it as twelve months hold.
+	if !p.Days.Contains(today) && model.MonthOf(p.Days.From).Before(from) {
+		to = model.MonthOf(p.Days.To)
+		from = to.AddDate(0, -(trendMonths - 1), 0)
+	}
 	var selected time.Time
 	in := usecase.GetSpendingInput{Days: &usecase.DayRange{From: p.Days.From, To: p.Days.To}}
 	if p.Span == model.SpanMonth {
@@ -145,7 +155,8 @@ func (h *handlers) spending(r *http.Request) (webserver.Page, error) {
 	if !to.Equal(current) {
 		trendTitle = fmt.Sprintf("%s 到 %s 每月的支出", webserver.FormatMonth(from), webserver.FormatMonth(to))
 	}
-	v := buildSpending(names, p.title(), selected, spent, trend.Months, trendTitle)
+	v := buildSpending(names, p.title(), selected, current, spent, trend.Months, trendTitle)
+	v.Begun, v.UnderWay = !today.Before(p.Days.From), p.Days.Contains(today)
 	v.Nav = p.nav("/app/spending", nil, today)
 	if compared != nil {
 		v.Compared = buildCompared(names, *compared)
@@ -170,8 +181,8 @@ func trendWindow(selected, current time.Time) (from, to time.Time) {
 // each top-level category with its total, what was spent on it itself and its
 // subcategories, so the page adds nothing up: the shares are shares of the total of
 // the period, which title names. selected is the month marked in the trend, zero for
-// none.
-func buildSpending(r *refs, title string, selected time.Time, spent usecase.GetSpendingOutput, months []usecase.MonthSpending, trendTitle string) spendingView {
+// none, and current the month that is not over.
+func buildSpending(r *refs, title string, selected, current time.Time, spent usecase.GetSpendingOutput, months []usecase.MonthSpending, trendTitle string) spendingView {
 	v := spendingView{Total: r.base(spent.Total), TrendTitle: trendTitle}
 
 	bars := make([]svgchart.Bar, 0, len(spent.TopLevel))
@@ -202,7 +213,7 @@ func buildSpending(r *refs, title string, selected time.Time, spent usecase.GetS
 	}
 	v.ByCategoryChart = svgchart.HBars(svgchart.Chart{ID: "by-category", Title: title + " 的支出（依類別）"}, bars)
 
-	rows, columns := trendBars(r, months, selected)
+	rows, columns := trendBars(r, months, selected, current)
 	v.Trend = rows
 	v.TrendChart = svgchart.Columns(svgchart.Chart{ID: "trend", Title: trendTitle}, columns)
 	return v
@@ -239,14 +250,14 @@ func buildCompared(r *refs, in usecase.GetSpendingComparisonOutput) *comparedVie
 // trendBars is the months of a trend as the rows of the table that has their numbers
 // and the columns that draw them, the selected month marked in both: each month links
 // to the spending of that month. The number of a month is the use case's.
-func trendBars(r *refs, months []usecase.MonthSpending, selected time.Time) ([]trendRow, []svgchart.Bar) {
+func trendBars(r *refs, months []usecase.MonthSpending, selected, current time.Time) ([]trendRow, []svgchart.Bar) {
 	rows := make([]trendRow, 0, len(months))
 	columns := make([]svgchart.Bar, 0, len(months))
 	for _, m := range months {
 		chosen := m.Month.Equal(selected)
 		total := r.base(m.Total)
 		href := monthLink("/app/spending", m.Month)
-		rows = append(rows, trendRow{Month: webserver.FormatMonth(m.Month), Href: href, Total: total, Selected: chosen})
+		rows = append(rows, trendRow{Month: webserver.FormatMonth(m.Month), Href: href, Total: total, Selected: chosen, Partial: m.Month.Equal(current)})
 		columns = append(columns, svgchart.Bar{
 			Label:     strconv.Itoa(int(m.Month.Month())) + "月",
 			Value:     m.Total,

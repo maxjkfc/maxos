@@ -2,10 +2,11 @@
 
 {{define "content"}}{{with .Data}}
 {{template "periodnav" .Nav}}
-{{if .Top}}<section class="card hero" aria-labelledby="hero-title">
+{{if not .Begun}}<p class="empty">{{.Nav.Title}} 還沒開始。</p>
+{{else if .Top}}<section class="card hero" aria-labelledby="hero-title">
 <h2 class="card-title" id="hero-title">{{.Nav.Title}} 的支出</h2>
 <p class="hero-figure">{{template "amount" .Total}}</p>
-<p class="hero-note muted small">統計已確認的支出，以本位幣金額計，算到今天為止，和預算的「已花」是同一個算法。</p>
+<p class="hero-note muted small">統計已確認的支出，以本位幣金額計{{if .UnderWay}}，算到今天為止{{end}}，和預算的「已花」是同一個算法。</p>
 </section>
 
 <h2>依類別</h2>

@@ -164,6 +164,32 @@ func TestSpendingOfDaysIsAskedForUpToTodayAndAddsUpTheMonthsItCrosses(t *testing
 	e.wantAsked()
 }
 
+func TestAWholeMonthOfDaysIsTheSameAsTheMonthAndDaysWinOverAMonth(t *testing.T) {
+	e := newEnv(t)
+	food := e.category("飲食", nil)
+	e.spend(day(2026, 11, 3), nil, nil, food, "300")
+	e.clock.setDay(2026, time.December, 2)
+	read := func(in usecase.GetSpendingInput) (usecase.GetSpendingOutput, error) {
+		return e.svc.GetSpending(context.Background(), in)
+	}
+	days := &usecase.DayRange{From: day(2026, 11, 1), To: day(2026, 11, 30)}
+
+	byDays, err := read(usecase.GetSpendingInput{Days: days, Month: day(2026, 10, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	byMonth := e.spending(day(2026, 11, 1))
+	wantMoney(t, "total", byDays.Total, byMonth.Total.String())
+	wantLines(t, "top-level categories", e.topLevelLines(byDays), e.topLevelLines(byMonth)...)
+	e.wantAsked("2026-11-01..2026-11-30", "2026-11-01..2026-11-30")
+
+	for _, missing := range []usecase.DayRange{{From: days.From}, {To: days.To}} {
+		if _, err := read(usecase.GetSpendingInput{Days: &missing}); !errors.Is(err, model.ErrDateRangeRequired) {
+			t.Errorf("days %+v: err = %v, want ErrDateRangeRequired", missing, err)
+		}
+	}
+}
+
 func TestAMonthThatHasNotBegunHasNothingAndTheRepoIsNotAsked(t *testing.T) {
 	e := newEnv(t)
 	food := e.category("飲食", nil)

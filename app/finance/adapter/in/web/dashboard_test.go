@@ -29,9 +29,16 @@ func TestThePeriodOfAPageIsWhatItsParametersSay(t *testing.T) {
 		t.Run(tt.query, func(t *testing.T) {
 			f := newFake()
 			s := f.site(t)
-			for _, path := range []string{"/app/dashboard", "/app/transactions"} {
+			for _, path := range []string{"/app/dashboard", "/app/transactions", "/app/spending"} {
 				page := s.page(path + tt.query)
 				wantIn(t, page, "<strong>"+tt.title+"</strong>", `href="`+path+"?"+tt.prev+`" rel="prev"`)
+				// The spending asks for a month by its name, and for other periods by their days.
+				if in := f.spentIn; path == "/app/spending" {
+					if tt.span == "month" && (in.Days != nil || !in.Month.Equal(tt.from)) ||
+						tt.span != "month" && (in.Days == nil || !in.Days.From.Equal(tt.from) || !in.Days.To.Equal(tt.to)) {
+						t.Errorf("%s asks for %+v", path, in)
+					}
+				}
 				if in := f.listedIn; path == "/app/transactions" && (!in.From.Equal(tt.from) || !in.To.Equal(tt.to)) {
 					t.Errorf("%s lists from %v to %v", path, in.From, in.To)
 				}
@@ -117,6 +124,25 @@ func TestTheSpendingOfAPeriod(t *testing.T) {
 	if n := f.calls["GetSpendingComparison"]; n != 0 {
 		t.Errorf("a week was compared %d times", n)
 	}
+
+	// The year before, seen from November: the chart is of its months, not of its last one alone.
+	s.page("/app/spending?view=year&on=2025-01-01")
+	if !f.trendIn.From.Equal(date(2025, 1, 1)) || !f.trendIn.To.Equal(date(2025, 12, 1)) {
+		t.Errorf("the trend was asked from %v to %v, want the months of 2025", f.trendIn.From, f.trendIn.To)
+	}
+
+	// A week that has spending has its figures, and does not count up to today.
+	f.spent = usecase.GetSpendingOutput{Total: dec("70"), TopLevel: []usecase.TopLevelSpending{{CategoryID: food, Total: dec("70"), Own: dec("70")}}}
+	past := s.page("/app/spending?view=week&on=2026-11-02")
+	wantIn(t, between(past, `id="hero-title"`, "</section>"), "2026-11-02 到 2026-11-08 的支出", amount("70.00", "TWD"))
+	wantIn(t, between(past, "<caption>各類別的支出和子類別</caption>", "</table>"), `<th scope="row">飲食</th>`)
+	wantNotIn(t, past, "算到今天為止")
+	wantIn(t, s.page("/app/spending"), "算到今天為止", `2026-11</a> <span class="muted small">未滿</span>`)
+
+	// A period to come says so, as the dashboard does.
+	coming := s.page("/app/spending?view=day&on=2026-12-01")
+	wantIn(t, coming, "2026-12-01（二） 還沒開始。")
+	wantNotIn(t, coming, "沒有支出", `id="hero-title"`)
 
 	// A year that today is in: the chart ends with this month.
 	s.page("/app/spending?view=year")

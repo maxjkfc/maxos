@@ -1074,38 +1074,6 @@ func TestMarkMaxWritesTheLargestColumnOverALineAtItsHeight(t *testing.T) {
 	}
 }
 
-// A Sub is a smaller line under its column's label, on the same centre; it makes the canvas taller
-// by what it needs and says itself in the description, and a chart without one is as it was.
-func TestColumnsSubIsASmallerLineUnderItsLabel(t *testing.T) {
-	bars := vals("1", "2", "3")
-	bars[0].Sub, bars[2].Sub = "2025", "2026"
-	root := parse(t, svgchart.Columns(chart, bars))
-	subs, labels := root.byClass(svgchart.ClassSub), root.byClass(svgchart.ClassLabel)
-	if got := texts(subs); !equal(got, []string{"2025", "2026"}) {
-		t.Fatalf("the lines under the labels are %v, want 2025 and 2026", got)
-	}
-	if subs[0].attrs["x"] != labels[0].attrs["x"] || subs[1].attrs["x"] != labels[2].attrs["x"] {
-		t.Errorf("the lines are at %s and %s, want the centres of the first and the last label, %s and %s",
-			subs[0].attrs["x"], subs[1].attrs["x"], labels[0].attrs["x"], labels[2].attrs["x"])
-	}
-	for _, sub := range subs {
-		if sub.attrs["y"] != "173" || sub.attrs["text-anchor"] != "middle" {
-			t.Errorf("a line under a label is at y=%s anchored %s, want 173 and middle", sub.attrs["y"], sub.attrs["text-anchor"])
-		}
-	}
-	if vb := strings.Fields(root.attrs["viewBox"]); vb[3] != "184" {
-		t.Errorf("height = %s, want the 170 of the columns and the 14 of the line", vb[3])
-	}
-	if desc := root.byName("desc")[0].text; !strings.Contains(desc, "b0 2025: 1") || !strings.Contains(desc, "b1: 2") {
-		t.Errorf("description %q does not say the year of the first column", desc)
-	}
-
-	plain := parse(t, svgchart.Columns(chart, vals("1", "2", "3")))
-	if vb := strings.Fields(plain.attrs["viewBox"]); vb[3] != "170" || len(plain.byClass(svgchart.ClassSub)) != 0 {
-		t.Errorf("columns without a line under the labels: height %s and %d lines", vb[3], len(plain.byClass(svgchart.ClassSub)))
-	}
-}
-
 // With NumbersApart the highlighted column does not show its value: the caller writes it beside
 // the chart. The description has it all the same, and the column is as highlighted as ever.
 func TestNumbersApartLeavesOutTheTextOfTheHighlightedColumn(t *testing.T) {

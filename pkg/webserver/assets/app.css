@@ -2178,8 +2178,8 @@ table.wide {
   }
 }
 
-/* The page of the accounts is a screen of cards: a headline of what the accounts hold, a card for
-   each thing worth a look, two charts, then the accounts by kind. A card is the surface one
+/* The page of the accounts is a screen of cards: a headline of what the accounts hold, what
+   is owed between me and the parties, the cards to be paid, then the accounts by kind. A card is the surface one
    level above the page, of glass, with a hairline, round corners and a line of light inside
    its top edge; no shadow outside. What a card is about is a small muted title, the figure under it is large and
    in tabular figures, and what is only a note is small and muted. */
@@ -2493,8 +2493,7 @@ table.wide {
   stroke-dasharray: 3 3;
 }
 
-.chart text.chart-scale,
-.chart text.chart-sub {
+.chart text.chart-scale {
   fill: var(--muted);
   font-size: 11px;
 }
@@ -2733,7 +2732,7 @@ table.wide {
 }
 
 /* A chart is a drawing of one size: on a wide page the four are in one row. */
-@container main (min-width: 92rem) {
+@container main (min-width: 100rem) {
   .charts {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }

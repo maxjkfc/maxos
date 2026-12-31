@@ -3,7 +3,7 @@
 
 {{$preview := .Preview.Count}}
 <section class="card hero{{with .Hero.Size}} {{.}}{{end}}" aria-labelledby="hero-title">
-<h2 class="card-title" id="hero-title">帳戶餘額{{if $preview}} <span class="pill pill-draft">預覽（含 {{.Preview.Text}} 筆草稿）</span>{{end}}</h2>
+<div class="card-head"><h2 class="card-title" id="hero-title">帳戶餘額{{if $preview}} <span class="pill pill-draft">預覽（含 {{.Preview.Text}} 筆草稿）</span>{{end}}</h2>{{if $preview}}<a class="card-link" href="{{.Preview.Href}}">查看草稿</a>{{end}}</div>
 {{if .Hero.Main}}<p class="hero-figure">{{template "amount" .Hero.Main.Amount}}</p>
 {{if .Hero.Main.Confirmed}}<p class="hero-sub muted">已確認 {{template "amount" .Hero.Main.Confirmed}}</p>
 {{else if .Hero.Main.Unconfirmed}}<p class="hero-sub muted">尚未確認</p>
@@ -12,7 +12,7 @@
 {{range .Hero.Others}}<li class="tile">{{template "balance-lines" .Lines}}</li>
 {{end}}</ul>
 {{end}}<details class="why"><summary>這些數字怎麼算</summary>
-<p class="hero-note muted small">各帳戶的餘額，每個標的分開加起來，不換算幣別。{{if $preview}}{{if .Preview.AllDrafts}}還沒有已確認的餘額，這些數字全是草稿。{{else}}已確認的餘額，加上這些草稿今天全部確認後會有的變動。{{end}}草稿確認之後，這裡會換成實際的餘額。<a class="nowrap" href="{{.Preview.Href}}">查看草稿</a>{{end}}</p>
+<p class="hero-note muted small">各帳戶的餘額，每個標的分開加起來，不換算幣別。{{if $preview}}{{if .Preview.AllDrafts}}還沒有已確認的餘額，這些數字全是草稿。{{else}}已確認的餘額，加上這些草稿今天全部確認後會有的變動。{{end}}草稿確認之後，這裡會換成實際的餘額。還沒到期的分期各期、日期在今天之後的草稿與分期計畫的本金不在其中；預覽把本金另列成<span class="nowrap">「未到期分期」</span>。{{end}}</p>
 </details>
 {{else}}<p class="muted">還沒有已確認的餘額。草稿確認之後，餘額會出現在這裡。</p>
 {{end}}</section>
