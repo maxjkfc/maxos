@@ -1238,6 +1238,49 @@ func (q *Queries) ListTransactionTags(ctx context.Context, transactionIds []uuid
 	return items, nil
 }
 
+const listUse = `-- name: ListUse :many
+SELECT p.account_id, p.category_id, count(DISTINCT p.transaction_id)::int AS times
+FROM fin_posting p
+JOIN fin_transaction t ON t.id = p.transaction_id
+WHERE t.status <> 'void' AND t.occurred_on >= $1 AND t.occurred_on <= $2
+  AND (p.account_id IS NOT NULL OR p.category_id IS NOT NULL)
+GROUP BY p.account_id, p.category_id
+`
+
+type ListUseParams struct {
+	Since time.Time
+	Day   time.Time
+}
+
+type ListUseRow struct {
+	AccountID  uuid.NullUUID
+	CategoryID uuid.NullUUID
+	Times      int32
+}
+
+// How many transactions of the days from since to day, the voided ones left out, move each
+// account and are of each category. A posting names an account or a category and never
+// both, so a row is of one of the two.
+func (q *Queries) ListUse(ctx context.Context, arg ListUseParams) ([]ListUseRow, error) {
+	rows, err := q.db.Query(ctx, listUse, arg.Since, arg.Day)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListUseRow
+	for rows.Next() {
+		var i ListUseRow
+		if err := rows.Scan(&i.AccountID, &i.CategoryID, &i.Times); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockInboxItem = `-- name: LockInboxItem :exec
 SELECT pg_advisory_xact_lock(hashtextextended('fin_inbox_item:' || $1::uuid, 0))
 `

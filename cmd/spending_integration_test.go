@@ -32,6 +32,7 @@ type spendingApp struct {
 	GetSpendingTrend      usecase.GetSpendingTrend
 	GetSpendingComparison usecase.GetSpendingComparison
 	GetRewards            usecase.GetRewards
+	GetUse                usecase.GetUse
 	VoidTransaction       usecase.VoidTransaction
 	RecordExchange        usecase.RecordExchange
 	GetNetWorth           usecase.GetNetWorth

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -152,21 +153,74 @@ func TestTheAccountsOfTheFormAreOneRowWithTheChosenOneFirst(t *testing.T) {
 		}
 		return strings.Join(out, " ")
 	}
+	used := map[string]int{"乙卡": 2, "錢包": 7}
 	for _, tt := range []struct {
 		name, chosen string
+		used         map[string]int
 		first        bool
 		want         string
 	}{
-		{"the one that is chosen is first, with its kind", "錢包", true, "錢包/現金* 甲卡/信用卡 乙卡/信用卡"},
-		{"with none chosen the first is, where the form has it so", "", true, "甲卡/信用卡* 乙卡/信用卡 錢包/現金"},
-		{"and none is where the form asks", "", false, "甲卡/信用卡 乙卡/信用卡 錢包/現金"},
+		{"the one that is chosen is first, with its kind", "錢包", nil, true, "錢包/現金* 甲卡/信用卡 乙卡/信用卡"},
+		{"with none chosen the first is, where the form has it so", "", nil, true, "甲卡/信用卡* 乙卡/信用卡 錢包/現金"},
+		{"and none is where the form asks", "", nil, false, "甲卡/信用卡 乙卡/信用卡 錢包/現金"},
+		{"the one used the most times is first, and is the one chosen", "", used, true, "錢包/現金* 乙卡/信用卡 甲卡/信用卡"},
+		{"but after the one that is chosen", "甲卡", used, true, "甲卡/信用卡* 錢包/現金 乙卡/信用卡"},
 	} {
-		if got := said(accountCards(groups(tt.chosen), tt.first)); got != tt.want {
+		if got := said(accountCards(groups(tt.chosen), tt.used, tt.first)); got != tt.want {
 			t.Errorf("%s:\n got %s\nwant %s", tt.name, got, tt.want)
 		}
 	}
-	if got := accountCards(nil, true); len(got) != 0 {
+	if got := accountCards(nil, nil, true); len(got) != 0 {
 		t.Errorf("no accounts are %d cards", len(got))
+	}
+}
+
+func TestTheFormOffersFirstWhatWasUsedTheMostTimes(t *testing.T) {
+	order := func(page string, values ...string) []string {
+		t.Helper()
+		slices.SortFunc(values, func(a, b string) int {
+			at := func(v string) int {
+				i := strings.Index(page, `value="`+v+`"`)
+				if i < 0 {
+					t.Fatalf("the page lacks %s", v)
+				}
+				return i
+			}
+			return at(a) - at(b)
+		})
+		return values
+	}
+	tone := func(page, name string) string {
+		return regexp.MustCompile(`<label class="cat (tone-\d+)"><input type="radio" name="category" value="` + name + `"`).FindStringSubmatch(page)[1]
+	}
+	f := populated()
+	plain := f.writingSite(t, &notes{}).page(expenseHref)
+	if got, want := order(plain, "飲食", "房租", "手續費", "利息"), []string{"利息", "房租", "手續費", "飲食"}; !slices.Equal(got, want) {
+		t.Errorf("with nothing used the categories are %q, want them by name: %q", got, want)
+	}
+
+	// Rent itself three times; food once and lunch, which is under it, four times.
+	f.use = usecase.GetUseOutput{
+		Categories: map[uuid.UUID]int{rent: 3, food: 1, lunch: 4},
+		Accounts:   map[uuid.UUID]int{cash: 6, spareCard: 2, oldSaving: 9},
+	}
+	page := f.writingSite(t, &notes{}).page(expenseHref)
+	if got, want := order(page, "飲食", "房租", "手續費", "利息"), []string{"飲食", "房租", "利息", "手續費"}; !slices.Equal(got, want) {
+		t.Errorf("the categories are %q, want %q", got, want)
+	}
+	for _, name := range []string{"飲食", "房租", "手續費", "利息"} {
+		if before, after := tone(plain, name), tone(page, name); before != after {
+			t.Errorf("%s was %s and is %s: its colour moved with its place", name, before, after)
+		}
+	}
+	// The accounts too, and the one used the most times is the one chosen; one that is
+	// archived is not offered however much it was used.
+	if got, want := order(page, "現金", "備用卡", "信用卡"), []string{"現金", "備用卡", "信用卡"}; !slices.Equal(got, want) {
+		t.Errorf("the accounts are %q, want %q", got, want)
+	}
+	wantIn(t, page, `name="account" value="現金" required checked>`)
+	if strings.Contains(page, "舊存摺") {
+		t.Error("an archived account is offered")
 	}
 }
 

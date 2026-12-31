@@ -47,6 +47,7 @@ type Ports struct {
 	GetSpending           usecase.GetSpending
 	GetSpendingTrend      usecase.GetSpendingTrend
 	GetRewards            usecase.GetRewards
+	GetUse                usecase.GetUse
 	GetNetWorth           usecase.GetNetWorth
 	GetInvestments        usecase.GetInvestments
 	GetMonthlyReview      usecase.GetMonthlyReview

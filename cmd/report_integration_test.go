@@ -72,6 +72,47 @@ func TestAMonthIsComparedWithTheSameDaysOfTheOnesBeforeThroughTheRealUseCases(t 
 	}
 }
 
+func TestUseCountsTheTransactionsOfTheLastDaysThatAreNotVoided(t *testing.T) {
+	w := newSpendingWorld(t, nil) // today is the 14th of November 2026
+	today := dateOn(2026, time.November, 14)
+	// What the world begins with moves accounts too: the test counts what it adds.
+	before, err := w.GetUse.GetUse(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.spend(today, nil, nil, w.card, w.lunch, "100")
+	w.spend(today.AddDate(0, 0, 1-model.UseDays), nil, nil, w.card, w.lunch, "100") // the first day counted
+	w.expense(today, nil, nil, w.cash, w.rent, "100")                               // a draft counts
+	w.spend(today.AddDate(0, 0, -model.UseDays), nil, nil, w.bank, w.fun, "100")    // a day too early
+	w.spend(today.AddDate(0, 0, 1), nil, nil, w.bank, w.fun, "100")                 // tomorrow
+	gone := w.spend(today, nil, nil, w.wallet, w.fees, "100")
+	if _, err := w.VoidTransaction.VoidTransaction(context.Background(), gone.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	out, err := w.GetUse.GetUse(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	said := func(m map[uuid.UUID]int) []string {
+		var lines []string
+		for id, times := range m {
+			if added := times - before.Accounts[id] - before.Categories[id]; added != 0 {
+				lines = append(lines, fmt.Sprintf("%s %d", w.names[id], added))
+			}
+		}
+		slices.Sort(lines)
+		return lines
+	}
+	if got, want := said(out.Accounts), []string{"card 2", "cash 1"}; !slices.Equal(got, want) {
+		t.Errorf("accounts %q, want %q", got, want)
+	}
+	// A category counts for itself: the form adds what is under one to it.
+	if got, want := said(out.Categories), []string{"Lunch 2", "Rent 1"}; !slices.Equal(got, want) {
+		t.Errorf("categories %q, want %q", got, want)
+	}
+}
+
 func TestRewardsAreAddedUpByYearAndAccountThroughTheRealUseCases(t *testing.T) {
 	w := newSpendingWorld(t, nil)
 	reward := func(on time.Time, account, instrument uuid.UUID, amount, base string, feeFrom ...uuid.UUID) usecase.Transaction {

@@ -317,16 +317,25 @@ func (h *handlers) expenseForm(r *http.Request) (webserver.Page, error) {
 		Currencies: currencyChoices(names, q.Get(fieldCurrency)),
 		Waiting:    waiting,
 	}
+	// What was used most of late is offered first.
+	use, err := h.p.GetUse.GetUse(ctx)
+	if err != nil {
+		return webserver.Page{}, fail(err)
+	}
+	used := make(map[string]int, len(use.Accounts))
+	for id, times := range use.Accounts {
+		used[names.accountName(id)] = times
+	}
 	// The account that pays is the first one offered unless the form came back with one,
 	// as a list of options would have it; where a transfer goes to is always asked.
-	v.Accounts = accountCards(accountChoices(names, entryAccountKinds[kind], q.Get(fieldAccount)), q.Get(fieldAccount) == "")
+	v.Accounts = accountCards(accountChoices(names, entryAccountKinds[kind], q.Get(fieldAccount)), used, q.Get(fieldAccount) == "")
 	switch kind {
 	case entryTransfer:
-		v.ToAccounts = accountCards(accountChoices(names, entryAccountKinds[kind], q.Get(fieldTo)), false)
+		v.ToAccounts = accountCards(accountChoices(names, entryAccountKinds[kind], q.Get(fieldTo)), used, false)
 	case entryIncome:
-		v.Categories = categoryChoices(names, model.DirectionIncome, q.Get(fieldCategory))
+		v.Categories = categoryChoices(names, model.DirectionIncome, q.Get(fieldCategory), use.Categories)
 	default:
-		v.Categories = categoryChoices(names, model.DirectionExpense, q.Get(fieldCategory))
+		v.Categories = categoryChoices(names, model.DirectionExpense, q.Get(fieldCategory), use.Categories)
 	}
 	v.CurrencyGone = q.Get(fieldCurrency) != "" && !slices.ContainsFunc(v.Currencies, func(c choice) bool { return c.Value == q.Get(fieldCurrency) })
 	for _, k := range entryKinds {
@@ -578,20 +587,26 @@ type accountCard struct {
 	Selected           bool
 }
 
-// accountCards are the accounts of the groups as one row, the chosen one first so that it
-// is seen without pushing the row. With first, the first is chosen when none is.
-func accountCards(groups []choiceGroup, first bool) []accountCard {
+// accountCards are the accounts of the groups as one row: the chosen one first so that it
+// is seen without pushing the row, then those used the most times (used is by name), and
+// those used as much in the order of the groups. With first, the first is chosen when none
+// is.
+func accountCards(groups []choiceGroup, used map[string]int, first bool) []accountCard {
 	var out []accountCard
 	for _, g := range groups {
 		for _, c := range g.Choices {
-			card := accountCard{Value: c.Value, Label: c.Label, Kind: g.Label, Selected: c.Selected}
-			if c.Selected {
-				out = slices.Insert(out, 0, card)
-			} else {
-				out = append(out, card)
-			}
+			out = append(out, accountCard{Value: c.Value, Label: c.Label, Kind: g.Label, Selected: c.Selected})
 		}
 	}
+	slices.SortStableFunc(out, func(a, b accountCard) int {
+		if a.Selected != b.Selected {
+			if a.Selected {
+				return -1
+			}
+			return 1
+		}
+		return cmp.Compare(used[b.Value], used[a.Value])
+	})
 	if first && len(out) > 0 && !out[0].Selected {
 		out[0].Selected = true
 	}
@@ -641,8 +656,10 @@ func currencyChoices(r *refs, chosen string) []choice {
 
 // categoryChoices are the categories of a direction in use: a group for each top-level
 // one, which has itself first and then those under it. The value is the name as the note
-// use cases take it.
-func categoryChoices(r *refs, direction model.Direction, chosen string) []choiceGroup {
+// use cases take it. Those used the most times come first, a top-level one counting what
+// is under it too, and those used as much are by name. The colour of a group is that of
+// its place by name, so that it stays the same whatever is used.
+func categoryChoices(r *refs, direction model.Direction, chosen string, used map[uuid.UUID]int) []choiceGroup {
 	var tops, subs []usecase.Category
 	for _, c := range r.categories {
 		if c.Direction != string(direction) || c.ArchivedAt != nil || model.IsSystemCategory(c.ID) {
@@ -657,20 +674,25 @@ func categoryChoices(r *refs, direction model.Direction, chosen string) []choice
 	byName := func(a, b usecase.Category) int { return strings.Compare(a.Name, b.Name) }
 	slices.SortFunc(tops, byName)
 	slices.SortFunc(subs, byName)
+	slices.SortStableFunc(subs, func(a, b usecase.Category) int { return cmp.Compare(used[b.ID], used[a.ID]) })
 	var out []choiceGroup
+	times := make(map[string]int, len(tops))
 	for _, top := range tops {
 		g := choiceGroup{
 			Label: top.Name, Choices: []choice{{Value: top.Name, Label: top.Name, Selected: top.Name == chosen}},
 			Icon: cmp.Or(categoryIcons[top.Name], "dots"), Tone: len(out)%categoryTones + 1,
 		}
+		times[top.Name] = used[top.ID]
 		for _, sub := range subs {
 			if *sub.ParentID == top.ID {
 				name := top.Name + "/" + sub.Name
 				g.Choices = append(g.Choices, choice{Value: name, Label: sub.Name, Selected: name == chosen})
+				times[top.Name] += used[sub.ID]
 			}
 		}
 		out = append(out, g)
 	}
+	slices.SortStableFunc(out, func(a, b choiceGroup) int { return cmp.Compare(times[b.Label], times[a.Label]) })
 	return out
 }
 

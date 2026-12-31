@@ -889,3 +889,7 @@ func (f *fakeProjects) ResolveProjectDefaults(_ context.Context, in cataloguseca
 	f.days = append(f.days, in.Date)
 	return f.out, f.err
 }
+
+func (f *fakeTransactions) Use(context.Context, time.Time, time.Time) (model.Use, error) {
+	return model.Use{}, nil
+}

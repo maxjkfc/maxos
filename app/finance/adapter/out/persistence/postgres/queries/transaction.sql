@@ -392,3 +392,14 @@ FROM (
 ) AS reconciled
 WHERE observed_on <= @day
 GROUP BY account_id, instrument_id;
+
+-- name: ListUse :many
+-- How many transactions of the days from since to day, the voided ones left out, move each
+-- account and are of each category. A posting names an account or a category and never
+-- both, so a row is of one of the two.
+SELECT p.account_id, p.category_id, count(DISTINCT p.transaction_id)::int AS times
+FROM fin_posting p
+JOIN fin_transaction t ON t.id = p.transaction_id
+WHERE t.status <> 'void' AND t.occurred_on >= @since AND t.occurred_on <= @day
+  AND (p.account_id IS NOT NULL OR p.category_id IS NOT NULL)
+GROUP BY p.account_id, p.category_id;
