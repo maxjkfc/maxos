@@ -93,8 +93,8 @@ type Page struct {
 // with its status; any other error is a 500.
 type Handler func(r *http.Request) (Page, error)
 
-// NavItem is an entry of the navigation of every page: a row at the top of a wide screen,
-// and on a narrow one a bar of tabs at the bottom with the rest behind a button.
+// NavItem is an entry of the navigation of every page: a column at the side of a wide
+// screen, and on a narrow one a bar of tabs at the bottom with the rest behind a button.
 type NavItem struct {
 	// Order sorts the entries, lowest first, then by Key; contexts agree on it
 	// among themselves.
@@ -105,8 +105,12 @@ type NavItem struct {
 	// Href is a path under Prefix.
 	Href string
 	// Icon is the name of a drawing of the layout (a symbol "i-" and the name) that
-	// stands with the Label where the navigation is a bar of tabs; empty for none.
+	// stands with the Label; empty for none.
 	Icon string
+	// Group is the heading that the entry stands under when it is not one of the tabs:
+	// the entries of one Group are together, where the first of them is by its Order.
+	// Empty is with the others that name none.
+	Group string
 }
 
 // Route is a route of the pages: a method and the pattern of its path.
@@ -368,10 +372,10 @@ type layoutData struct {
 	Prefix string
 	Style  string
 	// Nav are the first entries of the navigation, which are the tabs of a narrow screen,
-	// and More the rest, which it opens from a button. MoreCurrent says that the current
-	// page is one of those.
+	// and Groups the rest under their headings, which it opens from a button. MoreCurrent
+	// says that the current page is one of those.
 	Nav         []navView
-	More        []navView
+	Groups      []navGroup
 	MoreCurrent bool
 	User        User
 	// Token is what a form of the page carries in the field TokenField; empty on
@@ -389,6 +393,12 @@ type layoutData struct {
 type navView struct {
 	NavItem
 	Current bool
+}
+
+// navGroup are the entries under one heading; Label is empty for those that name none.
+type navGroup struct {
+	Label string
+	Items []navView
 }
 
 // navMain is how many entries of the navigation a narrow screen shows as tabs.
@@ -418,8 +428,13 @@ func (s *Site) render(w http.ResponseWriter, r *http.Request, status int, page P
 			view.Nav = append(view.Nav, entry)
 			continue
 		}
-		view.More = append(view.More, entry)
 		view.MoreCurrent = view.MoreCurrent || entry.Current
+		at := slices.IndexFunc(view.Groups, func(g navGroup) bool { return g.Label == item.Group })
+		if at < 0 {
+			at = len(view.Groups)
+			view.Groups = append(view.Groups, navGroup{Label: item.Group})
+		}
+		view.Groups[at].Items = append(view.Groups[at].Items, entry)
 	}
 	var buf bytes.Buffer
 	if err := tmpl.ExecuteTemplate(&buf, "layout", view); err != nil {

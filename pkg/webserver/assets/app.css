@@ -18,6 +18,8 @@
 
 :root {
   color-scheme: light dark;
+  /* How wide the column of the menu is at the side of a wide screen. */
+  --side: clamp(13rem, 17vw, 16rem);
   --bg: #f3f2fb;
   /* A surface is glass: what is behind it is seen through it. What lies over the page
      itself (a sheet, the link that skips) is --solid, and hides it. */
@@ -187,7 +189,7 @@ a {
   }
 }
 
-/* Where the header stays at the top (see below) it stands still while the page under it
+/* Where the header stays at the side (see below) it stands still while the page beside it
    fades. Where it is scrolled away with the page it has no name of its own: one that had
    would be brought back from above the screen. */
 @media (min-width: 64rem) and (prefers-reduced-motion: no-preference) {
@@ -221,31 +223,17 @@ summary:focus-visible {
 
 /* Header and navigation */
 
+/* The menu is the first few pages, which are what is done every day, and the rest under
+   headings, by what a page is looked at for. A wide screen has all of it in a column at
+   the side, which stays; a narrower one has the first few as a bar of tabs at the bottom,
+   where a thumb is, and the rest in a sheet that a button of the bar opens. A browser
+   that cannot open the sheet has all of it in rows at the top. */
+
 /* Its ground goes to the edges of the screen; what is in it keeps clear of what the device
    cuts out at the sides, as the page does. */
 .site-header {
   margin-inline: calc(-1 * env(safe-area-inset-left)) calc(-1 * env(safe-area-inset-right));
   padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
-}
-
-/* On a wide screen the header stays at the top of a page that is scrolled, and what goes
-   under it is seen dimly through it. On a phone a header that stayed would take the room
-   of the page. */
-@media (min-width: 64rem) {
-  /* What is scrolled to, by the keyboard or by a link, stops under the header and not behind it. */
-  html {
-    scroll-padding-top: 6rem;
-  }
-
-  .site-header {
-    position: sticky;
-    top: 0;
-    z-index: 5;
-    background: var(--header);
-    border-bottom: 1px solid var(--border);
-    -webkit-backdrop-filter: blur(18px) saturate(1.4);
-    backdrop-filter: blur(18px) saturate(1.4);
-  }
 }
 
 .site-header-bar {
@@ -325,9 +313,9 @@ summary:focus-visible {
   font-weight: 600;
 }
 
-/* The entries past the first few are one list more, which a wide screen sets in the same
-   row as the others: neither that list nor the entry that holds it is a box, and the
-   button that opens it on a phone is not there. */
+/* The entries past the first few are in a box of their own, which a browser hides until
+   it is opened. Where all of the menu is shown, neither that box nor the entry that holds
+   it is one, and the button that opens it is not there. */
 .site-nav .nav-more,
 .site-nav .nav-more-list {
   display: contents;
@@ -337,9 +325,28 @@ summary:focus-visible {
   display: none;
 }
 
-/* A drawing stands with a name only where the menu is a bar of tabs. */
+/* The entries under a heading: in rows at the top they are a row of their own, the
+   heading before them. */
+.nav-group {
+  display: flex;
+  flex: 1 0 100%;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.nav-group-name {
+  margin: 0;
+  padding: 0.5rem 0.55rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+/* A drawing stands with a name in the column and in the bar, not in the rows. */
 .nav-icon {
   display: none;
+  flex: none;
   fill: none;
   stroke: currentColor;
   stroke-width: 1.75;
@@ -347,57 +354,90 @@ summary:focus-visible {
   stroke-linejoin: round;
 }
 
-/* Open, that list is a panel over the page, under the header. It is opened on a phone
-   only, but stays open when the screen is turned and is wide: so what it looks like is
-   not for a phone alone. */
-.site-nav .nav-more-list:popover-open {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  position: fixed;
-  inset: auto;
-  left: max(0.5rem, env(safe-area-inset-left));
-  right: max(0.5rem, env(safe-area-inset-right));
-  inset-block-start: 5.75rem;
-  width: auto;
-  max-block-size: calc(100dvh - 7rem);
-  margin: 0.25rem 0 0;
-  padding: 0.4rem;
-  overflow: auto;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--solid);
-  color: var(--text);
-}
-
-.site-nav .nav-more-list:popover-open a {
-  text-align: center;
-}
-
-/* On a phone the names of the menu share the width of each row, so that the rows end where
-   the screen does, and each is high enough for a thumb. What is left of the last row is
-   taken by nothing, so that its few names are not spread over it. */
-@media (max-width: 40rem) {
-  .site-nav li {
-    flex: 1 0 auto;
+/* The sheet: what the button of the bar opens, over the page and above the bar, at the
+   end where the button is. Under each heading its entries are tiles, as many in a row as
+   the sheet has room for, the drawing of each in a square of its own. It is opened from
+   the bar only, but stays open when the screen is turned and is wide: so what it looks
+   like is not in the query of the bar. */
+@supports selector(:popover-open) {
+  .site-nav .nav-more-list:popover-open {
+    display: grid;
+    gap: 0.85rem;
+    position: fixed;
+    inset: auto;
+    left: max(0.5rem, env(safe-area-inset-left));
+    right: max(0.5rem, env(safe-area-inset-right));
+    inset-block-end: calc(4.25rem + env(safe-area-inset-bottom));
+    inset-block-end: anchor(--nav-more top);
+    width: auto;
+    max-width: 24rem;
+    max-block-size: calc(100dvh - 9rem);
+    margin: 0 0 0.5rem auto;
+    padding: 0.85rem 0.5rem;
+    overflow: auto;
+    overscroll-behavior: contain;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    background: var(--solid);
+    color: var(--text);
+    box-shadow: 0 -0.5rem 2.5rem rgb(0 0 0 / 0.35), 0 0 0 1px var(--glow);
   }
 
-  .site-nav ul::after {
-    content: "";
-    flex: 100 0 0;
+  .site-nav .nav-more-list:popover-open .nav-group {
+    display: block;
+    margin: 0;
   }
 
-  .site-nav a,
-  .site-nav .nav-more > button {
-    padding: 0.65rem 0.6rem;
-    font-size: 0.875rem;
+  .site-nav .nav-more-list:popover-open .nav-group-name {
+    padding: 0 0.6rem 0.3rem;
+  }
+
+  /* Four in a row, which a heading seldom has more than: the tiles of every heading are
+     then under each other, and as wide as the sheet lets them be. */
+  .site-nav .nav-more-list:popover-open ul {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0.25rem;
+  }
+
+  .site-nav .nav-more-list:popover-open a {
+    display: grid;
+    justify-items: center;
+    gap: 0.4rem;
+    min-height: 0;
+    padding: 0.6rem 0.1rem;
+    border-bottom: 0;
+    border-radius: 0.75rem;
+    background: none;
+    box-shadow: none;
+    color: var(--text);
+    font-size: 0.75rem;
     text-align: center;
-    white-space: nowrap;
   }
 
-  /* A bar of tabs at the bottom of the screen, as an app has, where a thumb is: the first
-     few entries and a button, each a drawing over its name, and the rest in a sheet that
-     the button opens over the page. The page is seen dimly through the bar, and ends
-     above it. A browser that cannot open the sheet keeps the rows above. */
+  .site-nav .nav-more-list:popover-open .nav-icon {
+    display: block;
+    width: 2.75rem;
+    height: 2.75rem;
+    padding: 0.65rem;
+    border: 1px solid var(--border);
+    border-radius: 0.85rem;
+    background: var(--surface-2);
+    color: var(--accent);
+  }
+
+  .site-nav .nav-more-list:popover-open a[aria-current="page"] .nav-icon {
+    border-color: transparent;
+    background: var(--band);
+    color: var(--on-band);
+    box-shadow: 0 0 1rem var(--accent-glow);
+  }
+}
+
+/* The bar of tabs, where the screen is not wide enough for the column: the first few
+   entries and the button, each a drawing over its name. The page is seen dimly through
+   the bar, and ends above it. A browser that cannot open the sheet keeps the rows. */
+@media not all and (min-width: 64rem) {
   @supports selector(:popover-open) {
     body {
       padding-bottom: calc(4rem + env(safe-area-inset-bottom));
@@ -425,10 +465,6 @@ summary:focus-visible {
       flex-wrap: nowrap;
     }
 
-    .site-nav ul::after {
-      content: none;
-    }
-
     .site-nav > ul > li {
       flex: 1 1 0;
       min-width: 0;
@@ -436,6 +472,10 @@ summary:focus-visible {
 
     .site-nav .nav-more {
       display: block;
+    }
+
+    .site-nav .nav-more-list {
+      display: none;
     }
 
     .site-nav > ul > li > a,
@@ -454,6 +494,8 @@ summary:focus-visible {
       font-size: 0.6875rem;
       font-weight: 500;
       line-height: 1.2;
+      text-align: center;
+      white-space: nowrap;
     }
 
     .site-nav .nav-more > button {
@@ -466,7 +508,8 @@ summary:focus-visible {
       outline-offset: -3px;
     }
 
-    .site-nav .nav-icon {
+    .site-nav > ul > li > a .nav-icon,
+    .site-nav .nav-more > button .nav-icon {
       display: block;
       width: 1.4rem;
       height: 1.4rem;
@@ -493,74 +536,163 @@ summary:focus-visible {
       position: absolute;
       inset: 0.3rem 0.15rem;
       z-index: -1;
+      max-width: 5.5rem;
+      margin-inline: auto;
       border-radius: 1rem;
       background: var(--surface-2);
-    }
-
-    .site-nav .nav-more-list {
-      display: none;
-    }
-
-    /* The sheet: over the bar, where the browser can say so, or a little above the
-       bottom. Each entry is a tile, its drawing in a square of its own. */
-    .site-nav .nav-more-list:popover-open {
-      grid-template-columns: repeat(4, 1fr);
-      gap: 0.25rem;
-      inset-block-start: auto;
-      inset-block-end: calc(4.25rem + env(safe-area-inset-bottom));
-      inset-block-end: anchor(--nav-more top);
-      max-block-size: calc(100dvh - 9rem);
-      margin: 0 0 0.5rem;
-      padding: 0.75rem 0.4rem;
-      border-radius: var(--radius-lg);
-      box-shadow: 0 -0.5rem 2.5rem rgb(0 0 0 / 0.35), 0 0 0 1px var(--glow);
-    }
-
-    .site-nav .nav-more-list a {
-      display: grid;
-      justify-items: center;
-      gap: 0.4rem;
-      padding: 0.6rem 0.1rem;
-      border-bottom: 0;
-      border-radius: 0.75rem;
-      color: var(--text);
-      font-size: 0.75rem;
-    }
-
-    .site-nav .nav-more-list .nav-icon {
-      width: 2.75rem;
-      height: 2.75rem;
-      padding: 0.65rem;
-      border: 1px solid var(--border);
-      border-radius: 0.85rem;
-      background: var(--surface-2);
-      color: var(--accent);
-    }
-
-    .site-nav .nav-more-list a[aria-current="page"] .nav-icon {
-      border-color: transparent;
-      background: var(--band);
-      color: var(--on-band);
-      box-shadow: 0 0 1rem var(--accent-glow);
     }
   }
 }
 
 /* The sheet comes up from the bar, for whoever did not ask for less motion. */
-@media (max-width: 40rem) and (prefers-reduced-motion: no-preference) {
-  .site-nav .nav-more-list:popover-open {
-    transition: opacity 0.18s var(--ease), translate 0.18s var(--ease);
+@media not all and (min-width: 64rem) {
+  @media (prefers-reduced-motion: no-preference) {
+    .site-nav .nav-more-list:popover-open {
+      transition: opacity 0.18s var(--ease), translate 0.18s var(--ease);
 
-    @starting-style {
-      opacity: 0;
-      translate: 0 0.75rem;
+      @starting-style {
+        opacity: 0;
+        translate: 0 0.75rem;
+      }
     }
+  }
+}
+
+/* The column at the side of a wide screen: the name, the menu with every entry in it, a
+   drawing before each, and who is signed in at its foot. It stays while the page beside
+   it is scrolled, and is itself scrolled where the screen is not as high as it. The page
+   is in what is left of the width. */
+@media (min-width: 64rem) {
+  body {
+    padding-inline-start: calc(var(--side) + env(safe-area-inset-left));
+  }
+
+  .site-header {
+    position: fixed;
+    inset-block: 0;
+    inset-inline-start: 0;
+    z-index: 5;
+    display: flex;
+    flex-direction: column;
+    inline-size: calc(var(--side) + env(safe-area-inset-left));
+    margin: 0;
+    padding: 0.9rem 0.6rem 0.75rem calc(0.6rem + env(safe-area-inset-left));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    background: var(--header);
+    border-inline-end: 1px solid var(--border);
+    -webkit-backdrop-filter: blur(18px) saturate(1.4);
+    backdrop-filter: blur(18px) saturate(1.4);
+  }
+
+  /* The name and who is signed in are in the column each on its own, the menu between. */
+  .site-header-bar {
+    display: contents;
+  }
+
+  .brand {
+    padding: 0.15rem 0.65rem 0.85rem;
+    font-size: 1.05rem;
+  }
+
+  .who {
+    order: 2;
+    margin-top: auto;
+    padding: 0.5rem 0.65rem 0;
+    font-size: 0.75rem;
+  }
+
+  .site-nav {
+    max-width: none;
+    margin: 0 0 1rem;
+    padding: 0;
+  }
+
+  .site-nav ul {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    gap: 1px;
+  }
+
+  .site-nav a {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    min-height: 2rem;
+    padding: 0.2rem 0.65rem;
+    font-size: 0.9rem;
+    border-bottom: 0;
+    border-radius: 0.65rem;
+  }
+
+  .site-nav a[aria-current="page"] {
+    background: var(--surface-2);
+    box-shadow: inset 0 0 0 1px var(--border);
+  }
+
+  .site-nav a[aria-current="page"] .nav-icon {
+    color: var(--accent);
+    stroke-width: 2.2;
+    filter: drop-shadow(0 0 0.4rem var(--accent-glow));
+  }
+
+  .nav-icon {
+    display: block;
+    width: 1.15rem;
+    height: 1.15rem;
+  }
+
+  .nav-group {
+    display: block;
+    flex: none;
+    margin-top: 0.7rem;
+  }
+
+  .nav-group-name {
+    padding: 0 0.65rem 0.25rem;
+  }
+}
+
+/* A screen that is wide and not high, as a laptop's is: the entries are closer, so that
+   the last of them is seen without the column being scrolled. */
+@media (min-width: 64rem) and (max-height: 56rem) {
+  .brand {
+    padding-bottom: 0.5rem;
+  }
+
+  .site-nav {
+    margin-bottom: 0.5rem;
+  }
+
+  .site-nav a {
+    min-height: 1.75rem;
+    padding-block: 0.1rem;
+    font-size: 0.875rem;
+  }
+
+  .nav-group {
+    margin-top: 0.45rem;
+  }
+
+  .nav-group-name {
+    padding-bottom: 0.1rem;
+    font-size: 0.6875rem;
+  }
+}
+
+/* Under a finger an entry of the column is as high as a finger needs. */
+@media (min-width: 64rem) and (pointer: coarse) {
+  .site-nav a {
+    min-height: 2.75rem;
   }
 }
 
 /* Page */
 
+/* The page is what the queries of its parts measure: beside the column it is narrower
+   than the screen, and a part is laid out by the room the page has, not the screen. */
 main {
+  container: main / inline-size;
   max-width: 76rem;
   margin: 0 auto;
   padding: 0.5rem 1rem 3rem;
@@ -943,7 +1075,7 @@ button:hover {
   padding: 0.4rem 1rem;
 }
 
-@media (min-width: 48rem) {
+@container main (min-width: 46rem) {
   .filters {
     grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
   }
@@ -1864,7 +1996,7 @@ table.wide {
   background-image: linear-gradient(var(--hover), var(--hover));
 }
 
-@media (min-width: 60rem) {
+@container main (min-width: 58rem) {
   .tx thead {
     position: static;
     width: auto;
@@ -2361,7 +2493,7 @@ table.wide {
   list-style: none;
 }
 
-@media (min-width: 60rem) {
+@container main (min-width: 58rem) {
   .notices {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -2512,7 +2644,7 @@ table.wide {
 /* The figures of a group's head are read from the left on a phone, under the name of the kind;
    from 40rem they are at the right, as the figures of the rows are, beside the name or, when
    they do not fit there, under it, above the column of the figures of the rows. */
-@media (min-width: 40rem) {
+@container main (min-width: 38rem) {
   .group-head .tiles {
     justify-content: flex-end;
     margin-left: auto;
@@ -2523,7 +2655,7 @@ table.wide {
   }
 }
 
-@media (min-width: 52rem) {
+@container main (min-width: 50rem) {
   .charts {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -2536,12 +2668,13 @@ table.wide {
   }
 }
 
-@media (min-width: 60rem) {
+@container main (min-width: 58rem) {
   .groups {
     columns: 2;
   }
 }
 
+/* The page itself is not one of its parts: what it is by is the screen. */
 @media (min-width: 52rem) {
   main {
     padding-top: 1rem;
@@ -2550,9 +2683,11 @@ table.wide {
   h1 {
     font-size: 1.75rem;
   }
+}
 
+@container main (min-width: 50rem) {
   .split {
-    grid-template-columns: minmax(0, 26rem) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
     align-items: start;
   }
 
@@ -2565,6 +2700,17 @@ table.wide {
   .site-nav,
   .skip-link {
     display: none;
+  }
+
+  /* On paper there is no column at the side: the name is above the page again. */
+  body {
+    padding-inline-start: 0;
+  }
+
+  .site-header {
+    position: static;
+    inline-size: auto;
+    border: 0;
   }
 }
 
@@ -2808,23 +2954,23 @@ table.wide {
    accounts are beside it, in rows and not in one that a mouse pushes badly, as tall as
    the left is and going down inside that, the ones used the most at the top. A transfer
    has the two rows of accounts side by side. A browser that cannot tell which part holds
-   the accounts keeps the one column, which works. */
-@media (min-width: 60rem) {
+   the accounts keeps the one column, which works. The form is as wide as the page, and
+   its two sides share that width: neither is of a width of its own. */
+@container main (min-width: 44rem) {
   @supports selector(:has(*)) {
   .entry.entry-main {
-    grid-template-columns: minmax(0, 26rem) minmax(0, 1fr);
+    grid-template-columns: minmax(20rem, 2fr) minmax(0, 3fr);
     grid-template-rows: repeat(4, auto) 1fr;
-    column-gap: 3rem;
-    max-width: 66rem;
+    column-gap: clamp(1.5rem, 4cqi, 3rem);
+    max-width: none;
     /* As tall as the screen has room for under what is above the form, so that as many
        accounts as fit are seen. */
-    min-height: min(46rem, 100dvh - 15rem);
+    min-height: min(46rem, 100dvh - 12rem);
   }
 
   .entry.entry-main:has(input[name="to"]) {
-    grid-template-columns: minmax(0, 24rem) repeat(2, minmax(0, 1fr));
-    column-gap: 2rem;
-    max-width: 76rem;
+    grid-template-columns: minmax(18rem, 2fr) repeat(2, minmax(10.5rem, 1.5fr));
+    column-gap: clamp(1rem, 2.5cqi, 2rem);
   }
 
   .entry-main > * {
@@ -2854,7 +3000,7 @@ table.wide {
     position: absolute;
     inset: 1.6rem 0 0;
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(9.25rem, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr));
     align-content: start;
     margin: 0;
     /* Room for the ring of the card the keyboard is on, which the edge would cut. */
@@ -2866,6 +3012,8 @@ table.wide {
 
   .entry-main .acct-face {
     width: auto;
+    min-width: 0;
+    max-width: none;
     height: 100%;
   }
   }
@@ -2973,18 +3121,13 @@ table.wide {
 }
 
 /* The categories: a drawing for each of the top ones, in a colour of its own, and under
-   the row of the one that is chosen those that are under it. */
+   the row of the one that is chosen those that are under it. As many are in a row as the
+   form has room for: four on the narrowest phone, five on most, more where it is wide. */
 .cats {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(4.25rem, 1fr));
   grid-auto-flow: row dense;
   gap: 0.8rem 0.25rem;
-}
-
-@media (min-width: 22.5rem) {
-  .cats {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-  }
 }
 
 .cat-group {
@@ -3144,7 +3287,11 @@ table.wide {
   display: grid;
   align-content: space-between;
   gap: 0.5rem;
-  width: 9.25rem;
+  /* As wide as its name, between what the shortest name is given and what leaves the
+     next card in sight on a phone; a longer name goes on to a second line. */
+  width: max-content;
+  min-width: 8.5rem;
+  max-width: 13rem;
   min-height: 4.25rem;
   padding: 0.7rem 0.85rem;
   color: var(--text);
@@ -3318,14 +3465,16 @@ table.wide {
 }
 
 /* Two side by side on a phone are narrow: where the card goes on to is under what it is
-   about, not beside it. */
+   about when it does not fit beside it, and beside it where the card is wide. */
 .cards.lead > .card:not(.card-lead) .card-head {
-  flex-direction: column;
-  gap: 0.1rem;
+  flex-wrap: wrap;
+  gap: 0.1rem 1rem;
 }
 
+/* As wide as what it says, up to the width that reads well. */
 .notice {
-  max-width: 30rem;
+  width: fit-content;
+  max-width: min(100%, 42rem);
   margin: 0 0 1rem;
   padding: 0.7rem 1rem;
   background: var(--surface);
@@ -3343,10 +3492,12 @@ table.wide {
   margin-top: 0.85rem;
 }
 
+/* What was noted, a card each: as many side by side as the page has room for. */
 .noted {
   display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(22rem, 100%), 1fr));
+  align-items: start;
   gap: 0.6rem;
-  max-width: 30rem;
   margin: 0;
   padding: 0;
   list-style: none;

@@ -122,21 +122,22 @@ func NewRegistrar(p Ports) webserver.Registrar {
 
 		// The first five are the tabs of a phone (webserver's navMain): with the pages that
 		// write they are 記帳, 圖片記帳, 確認草稿, 總覽 and 交易, as the user asked
-		// (2026-12-31), and the rest is behind 更多.
+		// (2026-12-31). The rest is under four headings, by what a page is looked at for
+		// (the user, 2026-12-31: a row of every page is too many to pick from).
 		site.Nav(webserver.NavItem{Order: 4, Key: navOverview, Label: "總覽", Href: "/app/", Icon: "home"})
 		site.Nav(webserver.NavItem{Order: 5, Key: navTransactions, Label: "交易", Href: "/app/transactions", Icon: "list"})
-		site.Nav(webserver.NavItem{Order: 7, Key: navDashboard, Label: "儀表板", Href: dashboardHref, Icon: "bars"})
-		site.Nav(webserver.NavItem{Order: 11, Key: navAccounts, Label: "帳戶", Href: accountsHref, Icon: "wallet"})
-		site.Nav(webserver.NavItem{Order: 12, Key: navReview, Label: "月回顧", Href: "/app/review", Icon: "calendar"})
-		site.Nav(webserver.NavItem{Order: 15, Key: navNetWorth, Label: "淨資產", Href: "/app/networth", Icon: "trend"})
-		site.Nav(webserver.NavItem{Order: 16, Key: navCashFlow, Label: "現金流", Href: "/app/cashflow", Icon: "flow"})
-		site.Nav(webserver.NavItem{Order: 17, Key: navInvestments, Label: "投資", Href: "/app/investments", Icon: "candles"})
-		site.Nav(webserver.NavItem{Order: 30, Key: navDrafts, Label: "草稿", Href: "/app/drafts", Icon: "file"})
-		site.Nav(webserver.NavItem{Order: 40, Key: navCards, Label: "信用卡帳單", Href: "/app/cards", Icon: "card"})
-		site.Nav(webserver.NavItem{Order: 50, Key: navBudgets, Label: "預算", Href: "/app/budgets", Icon: "target"})
-		site.Nav(webserver.NavItem{Order: 60, Key: navSpending, Label: "支出", Href: "/app/spending", Icon: "pie"})
-		site.Nav(webserver.NavItem{Order: 65, Key: navRecurring, Label: "固定扣款", Href: "/app/recurring", Icon: "repeat"})
-		site.Nav(webserver.NavItem{Order: 70, Key: navRewards, Label: "回饋", Href: "/app/rewards", Icon: "gift"})
+		site.Nav(webserver.NavItem{Order: 10, Key: navDashboard, Label: "儀表板", Href: dashboardHref, Icon: "bars", Group: groupReports})
+		site.Nav(webserver.NavItem{Order: 11, Key: navReview, Label: "月回顧", Href: "/app/review", Icon: "calendar", Group: groupReports})
+		site.Nav(webserver.NavItem{Order: 12, Key: navSpending, Label: "支出", Href: "/app/spending", Icon: "pie", Group: groupReports})
+		site.Nav(webserver.NavItem{Order: 20, Key: navAccounts, Label: "帳戶", Href: accountsHref, Icon: "wallet", Group: groupHoldings})
+		site.Nav(webserver.NavItem{Order: 21, Key: navNetWorth, Label: "淨資產", Href: "/app/networth", Icon: "trend", Group: groupHoldings})
+		site.Nav(webserver.NavItem{Order: 22, Key: navCashFlow, Label: "現金流", Href: "/app/cashflow", Icon: "flow", Group: groupHoldings})
+		site.Nav(webserver.NavItem{Order: 23, Key: navInvestments, Label: "投資", Href: "/app/investments", Icon: "candles", Group: groupHoldings})
+		site.Nav(webserver.NavItem{Order: 30, Key: navCards, Label: "信用卡帳單", Href: "/app/cards", Icon: "card", Group: groupBills})
+		site.Nav(webserver.NavItem{Order: 31, Key: navBudgets, Label: "預算", Href: "/app/budgets", Icon: "target", Group: groupBills})
+		site.Nav(webserver.NavItem{Order: 32, Key: navRecurring, Label: "固定扣款", Href: "/app/recurring", Icon: "repeat", Group: groupBills})
+		site.Nav(webserver.NavItem{Order: 33, Key: navRewards, Label: "回饋", Href: "/app/rewards", Icon: "gift", Group: groupBills})
+		site.Nav(webserver.NavItem{Order: 41, Key: navDrafts, Label: "草稿", Href: "/app/drafts", Icon: "file", Group: groupSources})
 
 		site.Get("/app/{$}", h.overview)
 		site.Get(accountsHref, h.accounts)
@@ -165,14 +166,14 @@ func NewRegistrar(p Ports) webserver.Registrar {
 			site.Post("/app/expenses/{id}/discard", h.discardNoted)
 		}
 		if site.Writes() && p.SetAccountRule != nil && p.GetAccountRules != nil && p.RemoveAccountRule != nil && p.SwitchAccountFee != nil {
-			site.Nav(webserver.NavItem{Order: 71, Key: navRules, Label: "規則", Href: rulesHref, Icon: "sliders"})
+			site.Nav(webserver.NavItem{Order: 42, Key: navRules, Label: "規則", Href: rulesHref, Icon: "sliders", Group: groupSources})
 			site.Get(rulesHref, h.rules)
 			site.Post(rulesHref, h.setRule)
 			site.Post(rulesHref+"/{account}/remove", h.removeRule)
 			site.Post(rulesHref+"/{account}/fee", h.switchFee)
 		}
 		if site.Writes() && p.RequestAnalysis != nil && p.GetAnalysis != nil && p.ListAnalyses != nil {
-			site.Nav(webserver.NavItem{Order: 75, Key: navAnalyses, Label: "分析", Href: analysesHref, Icon: "spark"})
+			site.Nav(webserver.NavItem{Order: 13, Key: navAnalyses, Label: "分析", Href: analysesHref, Icon: "spark", Group: groupReports})
 			site.Get(analysesHref, h.analyses)
 			site.Post(analysesHref, h.requestAnalysis)
 			site.Get(analysesHref+"/{id}", h.analysis)
@@ -185,12 +186,20 @@ func NewRegistrar(p Ports) webserver.Registrar {
 			site.Get(scansHref+"/{id}", h.scan)
 		}
 		if site.Writes() && p.FetchInvoices != nil && p.GetInvoices != nil && p.GetInvoiceFetch != nil {
-			site.Nav(webserver.NavItem{Order: 6, Key: navInvoices, Label: "發票", Href: invoicesHref, Icon: "receipt"})
+			site.Nav(webserver.NavItem{Order: 40, Key: navInvoices, Label: "發票", Href: invoicesHref, Icon: "receipt", Group: groupSources})
 			site.Get(invoicesHref, h.invoices)
 			site.Post(invoicesHref+"/fetch", h.fetchInvoices)
 		}
 	}
 }
+
+// The headings of the navigation past the tabs.
+const (
+	groupReports  = "報表"
+	groupHoldings = "帳戶與投資"
+	groupBills    = "帳單與預算"
+	groupSources  = "資料與規則"
+)
 
 // The keys of the navigation.
 const (

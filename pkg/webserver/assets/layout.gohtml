@@ -64,10 +64,15 @@
 <nav class="site-nav" aria-label="主選單">
 <ul>
 {{range .Nav}}<li><a href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>{{template "nav-icon" .Icon}}{{.Label}}</a></li>
-{{end}}{{if .More}}<li class="nav-more"><button type="button"{{if .MoreCurrent}} aria-current="true"{{end}} popovertarget="nav-more" aria-controls="nav-more">{{template "nav-icon" "grid"}}更多</button>
-<ul class="nav-more-list" id="nav-more" popover>
-{{range .More}}<li><a href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>{{template "nav-icon" .Icon}}{{.Label}}</a></li>
+{{end}}{{if .Groups}}<li class="nav-more"><button type="button"{{if .MoreCurrent}} aria-current="true"{{end}} popovertarget="nav-more" aria-controls="nav-more">{{template "nav-icon" "grid"}}更多</button>
+<div class="nav-more-list" id="nav-more" popover>
+{{range $i, $g := .Groups}}<div class="nav-group"{{if $g.Label}} role="group" aria-labelledby="nav-group-{{$i}}"{{end}}>
+{{if $g.Label}}<p class="nav-group-name" id="nav-group-{{$i}}">{{$g.Label}}</p>
+{{end}}<ul>
+{{range $g.Items}}<li><a href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>{{template "nav-icon" .Icon}}{{.Label}}</a></li>
 {{end}}</ul>
+</div>
+{{end}}</div>
 </li>
 {{end}}</ul>
 </nav>
