@@ -100,6 +100,8 @@ func TestThePageOfTheInvoicesSaysWhatIsSentAndWhatCameOfEach(t *testing.T) {
 			{Number: "BB00000003", Skipped: "somehow", Day: date(2026, 11, 2), Amount: dec("14"), Currency: "USD"},
 			// It was noted, and the draft was discarded or changed since.
 			{Number: "BB00000004", Day: date(2026, 11, 1), Amount: dec("60"), Currency: "TWD", Category: "飲食", Description: "咖啡店"},
+			// The same, with an expense of its day and amount in the ledger.
+			{Number: "BB00000006", Day: date(2026, 11, 1), Amount: dec("75"), Currency: "TWD", Category: "飲食", Description: "早餐店", Booked: true},
 			{Number: "BB00000005", Skipped: "waiting", Day: date(2026, 11, 1), Amount: dec("15"), Currency: "USD", Category: "個人/服務訂閱", Description: "Amazon Prime"},
 		},
 	}}
@@ -113,7 +115,9 @@ func TestThePageOfTheInvoicesSaysWhatIsSentAndWhatCameOfEach(t *testing.T) {
 		"它的店家、買的東西、金額與幣別，連同支出類別的名稱，會送到 Anthropic 的 Claude API", "已經有同日同額的支出而不記的不會送", "發票號碼、開立時間、帳戶與其他交易不會送",
 		"用了 1,234 個輸入 token、56 個輸出 token（claude-test）",
 		"<h2>記成草稿的（1 張）</h2>", `<a href="/app/transactions/`+draft.String()+`">看這一筆</a>`, "Google &lt;b&gt;YouTube&lt;/b&gt;", "2026-11-20・個人/服務訂閱・發票 BB00000002",
-		"<h2>沒有記的（4 張）</h2>", "同一天、同金額的支出已經有一筆了", invoiceSkippedOther, "14 USD", "（沒有店家與品項）", "記成過草稿，那筆草稿後來丟掉或改過了",
+		"<h2>沒有記的（5 張）</h2>", "同一天、同金額的支出已經有一筆了", invoiceSkippedOther, "14 USD", "（沒有店家與品項）",
+		// Only the one that nothing in the ledger is like is for the owner to look at.
+		`<div class="small neg">`+invoiceGone+`</div>`, `<div class="small muted">`+invoiceBooked+`</div>`,
 		"下次抓的時候再試",
 	)
 	wantNotIn(t, page, "<b>YouTube</b>", `http-equiv="refresh"`, "notice-refused")

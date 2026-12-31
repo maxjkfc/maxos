@@ -40,6 +40,20 @@ type notes struct {
 	// notedAs is the transaction that a note answers with.
 	notedAs uuid.UUID
 	drafts  []usecase.NamedTransaction
+	// moves are the invoices that were moved, each with how many drafts were discarded
+	// before it, and moveErr what moving one answers.
+	moves   []invoiceMove
+	moveErr error
+}
+
+type invoiceMove struct {
+	from, to  uuid.UUID
+	discarded int
+}
+
+func (n *notes) MoveInvoice(_ context.Context, from, to uuid.UUID) error {
+	n.moves = append(n.moves, invoiceMove{from: from, to: to, discarded: len(n.discarded)})
+	return n.moveErr
 }
 
 func (n *notes) NoteExpense(_ context.Context, in usecase.NoteExpenseInput) (usecase.NoteOutput, error) {
@@ -95,6 +109,7 @@ func (f *fake) writingSite(t *testing.T, n *notes) *site {
 	t.Helper()
 	p := f.ports()
 	p.NoteExpense, p.NoteIncome, p.NoteTransfer, p.ListNotedDrafts, p.ConfirmNotedDrafts, p.DiscardNotedDraft = n, n, n, n, n, n
+	p.MoveInvoice = n
 	access := webtest.NewAccess(t)
 	pages, err := webserver.NewRegistry(slog.New(slog.DiscardHandler), []webserver.Registrar{NewRegistrar(p)}).
 		PagesThatWrite(userFromAccess, access.Verifier().Middleware, []byte(strings.Repeat("k", 32)))
@@ -757,36 +772,46 @@ func TestADraftIsChangedByNotingItAgain(t *testing.T) {
 	if len(n.noted) != before || len(n.discarded) != 0 {
 		t.Errorf("a change of what is not there noted %d and discarded %v", len(n.noted)-before, n.discarded)
 	}
+	// The invoice of the old draft goes with the new one, before the old one is discarded.
+	there, back := invoiceMove{from: seqID(1), to: uuid.Nil}, invoiceMove{from: uuid.Nil, to: seqID(1), discarded: 1}
 	change := func() string {
 		t.Helper()
-		n.discarded = nil
+		n.discarded, n.moves = nil, nil
 		next, err := url.Parse(s.send("/app/expenses", anExpense(fieldReplaces, seqID(1).String())).Header.Get("Location"))
 		if err != nil {
 			t.Fatal(err)
 		}
 		return next.Query().Get("done")
 	}
+	// An invoice that cannot be moved does not keep the draft from being changed.
+	n.moveErr = errors.New("boom")
+	if done := change(); done != "replaced" || len(n.discarded) != 1 || !slices.Equal(n.moves, []invoiceMove{there}) {
+		t.Errorf("a change whose invoice cannot be moved: %s, discarded %v, moved %v", done, n.discarded, n.moves)
+	}
+	n.moveErr = nil
 	// The draft is confirmed meanwhile: it is left, and the page says that both are there.
+	// The invoice stays with it: it is moved back.
 	n.draftErr = model.ErrNotDraft
-	if done := change(); done != "kept" {
-		t.Errorf("a change of a draft that was confirmed meanwhile: %s, want kept", done)
+	if done := change(); done != "kept" || !slices.Equal(n.moves, []invoiceMove{there, back}) {
+		t.Errorf("a change of a draft that was confirmed meanwhile: %s, moved %v, want kept, there and back", done, n.moves)
 	}
 	// It went between being found and being discarded: there may be two now, and that is said.
 	n.draftErr, n.gone = nil, true
-	if done := change(); done != "doubled" {
-		t.Errorf("a change of a draft that went meanwhile: %s, want doubled", done)
+	if done := change(); done != "doubled" || !slices.Equal(n.moves, []invoiceMove{there}) {
+		t.Errorf("a change of a draft that went meanwhile: %s, moved %v, want doubled", done, n.moves)
 	}
 	// A fault while it is discarded: what the form says is noted, and the page says that
-	// the old one is still there, which a 500 would not.
+	// the old one is still there, which a 500 would not. The owner is told to discard the
+	// old one, so the invoice stays with the new.
 	n.gone, n.draftErr = false, errors.New("boom")
-	if done := change(); done != "leftover" {
-		t.Errorf("a fault while the draft is discarded: %s, want leftover", done)
+	if done := change(); done != "leftover" || !slices.Equal(n.moves, []invoiceMove{there}) {
+		t.Errorf("a fault while the draft is discarded: %s, moved %v, want leftover", done, n.moves)
 	}
 	// Sent again, the key notes nothing more: the draft is discarded now, and the page
 	// does not say that what the form says this time was noted.
 	n.draftErr, n.duplicate = nil, true
-	if done := change(); done != "finished" || len(n.discarded) != 1 {
-		t.Errorf("a change sent again: %s, discarded %v", done, n.discarded)
+	if done := change(); done != "finished" || len(n.discarded) != 1 || !slices.Equal(n.moves, []invoiceMove{there}) {
+		t.Errorf("a change sent again: %s, discarded %v, moved %v", done, n.discarded, n.moves)
 	}
 	// Sent again, when the draft cannot be discarded either way: nothing was noted now,
 	// and neither outcome says that something was.
@@ -806,13 +831,13 @@ func TestADraftIsChangedByNotingItAgain(t *testing.T) {
 	}
 	// A key that noted the very draft it names discards nothing.
 	n.notedAs = seqID(1)
-	if done := change(); done != "already" || len(n.discarded) != 0 {
-		t.Errorf("a key that noted the draft it is a change of: %s, discarded %v", done, n.discarded)
+	if done := change(); done != "already" || len(n.discarded) != 0 || len(n.moves) != 0 {
+		t.Errorf("a key that noted the draft it is a change of: %s, discarded %v, moved %v", done, n.discarded, n.moves)
 	}
 	// What the key noted is counted already: the draft is left alone, and that is said.
 	n.notedAs, n.status = uuid.Nil, string(model.StatusConfirmed)
-	if done := change(); done != "settled" || len(n.discarded) != 0 {
-		t.Errorf("a change whose expense was confirmed: %s, discarded %v", done, n.discarded)
+	if done := change(); done != "settled" || len(n.discarded) != 0 || len(n.moves) != 0 {
+		t.Errorf("a change whose expense was confirmed: %s, discarded %v, moved %v", done, n.discarded, n.moves)
 	}
 	for done := range doneMessages {
 		said := s.page(expenseHref + "?done=" + done)

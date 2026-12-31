@@ -98,6 +98,7 @@ type financeWebPorts struct {
 	FetchInvoices   usecase.FetchInvoices   `optional:"true"`
 	GetInvoices     usecase.GetInvoices     `optional:"true"`
 	GetInvoiceFetch usecase.GetInvoiceFetch `optional:"true"`
+	MoveInvoice     usecase.MoveInvoice     `optional:"true"`
 }
 
 func newFinanceWebRegistrar(p financeWebPorts) webserver.Registrar {
@@ -152,5 +153,6 @@ func newFinanceWebRegistrar(p financeWebPorts) webserver.Registrar {
 		FetchInvoices:         p.FetchInvoices,
 		GetInvoices:           p.GetInvoices,
 		GetInvoiceFetch:       p.GetInvoiceFetch,
+		MoveInvoice:           p.MoveInvoice,
 	})
 }

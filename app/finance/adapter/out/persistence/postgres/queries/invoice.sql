@@ -52,21 +52,38 @@ SELECT term, number, day, amount, currency, seller, description, category, trans
 FROM fin_invoice WHERE term = $1;
 
 -- name: ListInvoiceDraftsSince :many
--- The transactions that invoices of a day at or after the one given were noted as.
-SELECT transaction_id FROM fin_invoice
-WHERE day >= $1 AND transaction_id IS NOT NULL;
+-- The transactions that invoices were noted as, of a day at or after the one given:
+-- the day of the invoice, or that of the transaction, which the owner may have changed.
+SELECT i.transaction_id FROM fin_invoice i
+JOIN fin_transaction t ON t.id = i.transaction_id
+WHERE i.day >= $1 OR t.occurred_on >= $1;
 
 -- name: CountInvoicesStandingFor :one
 -- How many invoices of a day, a currency and an amount stand for an expense that is or may
 -- be in the ledger and is not known as theirs: those not noted because an expense like
--- them was there already, and those noted whose draft is gone, which was discarded or
--- changed into another transaction.
+-- them was there already, and those noted whose draft is gone: discarded, or changed
+-- into another transaction that the invoice could not be moved to.
 SELECT count(*) FROM fin_invoice
 WHERE day = $1 AND currency = $2 AND amount = $3
   AND (skipped = 'twice' OR (skipped = '' AND transaction_id IS NULL));
 
 -- name: ListRecentInvoices :many
-SELECT term, number, day, amount, currency, seller, description, category, transaction_id, skipped, attempts, fetch_id, first_seen_at
-FROM fin_invoice
-ORDER BY day DESC, term DESC, number DESC
+-- booked is whether an expense of the day of the invoice that is not void, and that no
+-- invoice is noted as, charges an account its amount in its currency, at once or in
+-- instalments: what a fetch takes for an expense like it. It is no count: two invoices
+-- that are alike are both told of one such expense.
+SELECT sqlc.embed(i), EXISTS (
+    SELECT 1 FROM fin_transaction t
+    JOIN fin_posting p ON p.transaction_id = t.id
+    JOIN fin_instrument c ON c.id = p.instrument_id
+    WHERE t.kind = 'expense' AND t.status <> 'void' AND t.occurred_on = i.day
+      AND p.book IN ('account', 'instalment') AND c.code = i.currency AND p.quantity = -i.amount
+      AND NOT EXISTS (SELECT 1 FROM fin_invoice o WHERE o.transaction_id = t.id)
+) AS booked
+FROM fin_invoice i
+ORDER BY i.day DESC, i.term DESC, i.number DESC
 LIMIT $1;
+
+-- name: MoveInvoice :exec
+-- The invoice that was noted as one transaction is noted as another from now on.
+UPDATE fin_invoice SET transaction_id = sqlc.arg(to_id)::uuid WHERE transaction_id = sqlc.arg(from_id)::uuid;

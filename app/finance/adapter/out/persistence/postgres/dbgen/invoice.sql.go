@@ -44,8 +44,8 @@ type CountInvoicesStandingForParams struct {
 
 // How many invoices of a day, a currency and an amount stand for an expense that is or may
 // be in the ledger and is not known as theirs: those not noted because an expense like
-// them was there already, and those noted whose draft is gone, which was discarded or
-// changed into another transaction.
+// them was there already, and those noted whose draft is gone: discarded, or changed
+// into another transaction that the invoice could not be moved to.
 func (q *Queries) CountInvoicesStandingFor(ctx context.Context, arg CountInvoicesStandingForParams) (int64, error) {
 	row := q.db.QueryRow(ctx, countInvoicesStandingFor, arg.Day, arg.Currency, arg.Amount)
 	var count int64
@@ -185,11 +185,13 @@ func (q *Queries) InsertInvoiceFetch(ctx context.Context, arg InsertInvoiceFetch
 }
 
 const listInvoiceDraftsSince = `-- name: ListInvoiceDraftsSince :many
-SELECT transaction_id FROM fin_invoice
-WHERE day >= $1 AND transaction_id IS NOT NULL
+SELECT i.transaction_id FROM fin_invoice i
+JOIN fin_transaction t ON t.id = i.transaction_id
+WHERE i.day >= $1 OR t.occurred_on >= $1
 `
 
-// The transactions that invoices of a day at or after the one given were noted as.
+// The transactions that invoices were noted as, of a day at or after the one given:
+// the day of the invoice, or that of the transaction, which the owner may have changed.
 func (q *Queries) ListInvoiceDraftsSince(ctx context.Context, day time.Time) ([]uuid.NullUUID, error) {
 	rows, err := q.db.Query(ctx, listInvoiceDraftsSince, day)
 	if err != nil {
@@ -251,35 +253,52 @@ func (q *Queries) ListInvoicesOfTerm(ctx context.Context, term string) ([]FinInv
 }
 
 const listRecentInvoices = `-- name: ListRecentInvoices :many
-SELECT term, number, day, amount, currency, seller, description, category, transaction_id, skipped, attempts, fetch_id, first_seen_at
-FROM fin_invoice
-ORDER BY day DESC, term DESC, number DESC
+SELECT i.term, i.number, i.day, i.amount, i.currency, i.seller, i.description, i.category, i.transaction_id, i.skipped, i.attempts, i.fetch_id, i.first_seen_at, EXISTS (
+    SELECT 1 FROM fin_transaction t
+    JOIN fin_posting p ON p.transaction_id = t.id
+    JOIN fin_instrument c ON c.id = p.instrument_id
+    WHERE t.kind = 'expense' AND t.status <> 'void' AND t.occurred_on = i.day
+      AND p.book IN ('account', 'instalment') AND c.code = i.currency AND p.quantity = -i.amount
+      AND NOT EXISTS (SELECT 1 FROM fin_invoice o WHERE o.transaction_id = t.id)
+) AS booked
+FROM fin_invoice i
+ORDER BY i.day DESC, i.term DESC, i.number DESC
 LIMIT $1
 `
 
-func (q *Queries) ListRecentInvoices(ctx context.Context, limit int32) ([]FinInvoice, error) {
+type ListRecentInvoicesRow struct {
+	FinInvoice FinInvoice
+	Booked     bool
+}
+
+// booked is whether an expense of the day of the invoice that is not void, and that no
+// invoice is noted as, charges an account its amount in its currency, at once or in
+// instalments: what a fetch takes for an expense like it. It is no count: two invoices
+// that are alike are both told of one such expense.
+func (q *Queries) ListRecentInvoices(ctx context.Context, limit int32) ([]ListRecentInvoicesRow, error) {
 	rows, err := q.db.Query(ctx, listRecentInvoices, limit)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []FinInvoice
+	var items []ListRecentInvoicesRow
 	for rows.Next() {
-		var i FinInvoice
+		var i ListRecentInvoicesRow
 		if err := rows.Scan(
-			&i.Term,
-			&i.Number,
-			&i.Day,
-			&i.Amount,
-			&i.Currency,
-			&i.Seller,
-			&i.Description,
-			&i.Category,
-			&i.TransactionID,
-			&i.Skipped,
-			&i.Attempts,
-			&i.FetchID,
-			&i.FirstSeenAt,
+			&i.FinInvoice.Term,
+			&i.FinInvoice.Number,
+			&i.FinInvoice.Day,
+			&i.FinInvoice.Amount,
+			&i.FinInvoice.Currency,
+			&i.FinInvoice.Seller,
+			&i.FinInvoice.Description,
+			&i.FinInvoice.Category,
+			&i.FinInvoice.TransactionID,
+			&i.FinInvoice.Skipped,
+			&i.FinInvoice.Attempts,
+			&i.FinInvoice.FetchID,
+			&i.FinInvoice.FirstSeenAt,
+			&i.Booked,
 		); err != nil {
 			return nil, err
 		}
@@ -299,6 +318,21 @@ SELECT pg_advisory_xact_lock(hashtextextended('fin_invoice_fetch', 0))
 // looks at the fetches and begins one more.
 func (q *Queries) LockInvoiceFetches(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, lockInvoiceFetches)
+	return err
+}
+
+const moveInvoice = `-- name: MoveInvoice :exec
+UPDATE fin_invoice SET transaction_id = $1::uuid WHERE transaction_id = $2::uuid
+`
+
+type MoveInvoiceParams struct {
+	ToID   uuid.UUID
+	FromID uuid.UUID
+}
+
+// The invoice that was noted as one transaction is noted as another from now on.
+func (q *Queries) MoveInvoice(ctx context.Context, arg MoveInvoiceParams) error {
+	_, err := q.db.Exec(ctx, moveInvoice, arg.ToID, arg.FromID)
 	return err
 }
 

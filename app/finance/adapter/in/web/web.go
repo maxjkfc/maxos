@@ -100,6 +100,8 @@ type Ports struct {
 	FetchInvoices   usecase.FetchInvoices
 	GetInvoices     usecase.GetInvoices
 	GetInvoiceFetch usecase.GetInvoiceFetch
+	// MoveInvoice keeps an invoice with the draft that its draft was changed into.
+	MoveInvoice usecase.MoveInvoice
 }
 
 // handlers are the pages, which share the use cases they call.

@@ -149,14 +149,19 @@ func (r *InvoiceRepo) StandingFor(ctx context.Context, day time.Time, currency s
 }
 
 // Recent implements repo.InvoiceRepo.
-func (r *InvoiceRepo) Recent(ctx context.Context, limit int) ([]model.Invoice, error) {
+func (r *InvoiceRepo) Recent(ctx context.Context, limit int) ([]repo.RecentInvoice, error) {
 	rows, err := r.q.ListRecentInvoices(ctx, int32(limit)) //nolint:gosec // A limit is a small number of the caller.
 	if err != nil {
 		return nil, err
 	}
-	out := make([]model.Invoice, len(rows))
+	out := make([]repo.RecentInvoice, len(rows))
 	for i, row := range rows {
-		out[i] = invoiceOf(row)
+		out[i] = repo.RecentInvoice{Invoice: invoiceOf(row.FinInvoice), Booked: row.Booked}
 	}
 	return out, nil
+}
+
+// Move implements repo.InvoiceRepo.
+func (r *InvoiceRepo) Move(ctx context.Context, from, to uuid.UUID) error {
+	return r.q.MoveInvoice(ctx, dbgen.MoveInvoiceParams{ToID: to, FromID: from})
 }

@@ -233,10 +233,24 @@ func (d *desk) StandingFor(_ context.Context, day time.Time, currency string, am
 	return n, nil
 }
 
-func (d *desk) Recent(_ context.Context, limit int) ([]model.Invoice, error) {
-	out := slices.Clone(d.stored)
-	sort.SliceStable(out, func(i, j int) bool { return out[i].Day.After(out[j].Day) })
-	return out[:min(len(out), limit)], nil
+func (d *desk) Recent(_ context.Context, limit int) ([]repo.RecentInvoice, error) {
+	stored := slices.Clone(d.stored)
+	sort.SliceStable(stored, func(i, j int) bool { return stored[i].Day.After(stored[j].Day) })
+	stored = stored[:min(len(stored), limit)]
+	out := make([]repo.RecentInvoice, len(stored))
+	for i, s := range stored {
+		out[i] = repo.RecentInvoice{Invoice: s}
+	}
+	return out, nil
+}
+
+func (d *desk) Move(_ context.Context, from, to uuid.UUID) error {
+	for i, s := range d.stored {
+		if s.TransactionID != nil && *s.TransactionID == from {
+			d.stored[i].TransactionID = &to
+		}
+	}
+	return nil
 }
 
 func (d *desk) List(_ context.Context, term string, page int) (invoices.Page, error) {

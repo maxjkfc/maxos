@@ -20,6 +20,14 @@ type InvoiceFetchResult struct {
 	OutputTokens int
 }
 
+// RecentInvoice is an invoice that is stored, and whether an expense of its day that is
+// not void, and that no invoice is noted as, charges an account its amount in its
+// currency. It says nothing of the transaction the invoice itself is noted as.
+type RecentInvoice struct {
+	model.Invoice
+	Booked bool
+}
+
 // InvoiceRepo stores the fetches of the owner's invoices and the invoices they dealt with.
 type InvoiceRepo interface {
 	// Lock lets one caller at a time through until its database transaction ends, as
@@ -45,8 +53,8 @@ type InvoiceRepo interface {
 	Put(ctx context.Context, inv model.Invoice) error
 	// OfTerm returns the invoices of a term that are stored, by number.
 	OfTerm(ctx context.Context, term string) (map[string]model.Invoice, error)
-	// DraftsSince returns the transactions that invoices of since or a later day were
-	// noted as.
+	// DraftsSince returns the transactions that invoices were noted as, where the invoice
+	// or the transaction is of since or a later day.
 	DraftsSince(ctx context.Context, since time.Time) ([]uuid.UUID, error)
 	// StandingFor returns how many invoices of a day, a currency and an amount stand for
 	// an expense that is or may be in the ledger and is not known as theirs: those that
@@ -55,5 +63,8 @@ type InvoiceRepo interface {
 	// later invoice like them is not told as there by those expenses again.
 	StandingFor(ctx context.Context, day time.Time, currency string, amount decimal.Decimal) (int, error)
 	// Recent returns the invoices of the latest days, the latest first, at most limit.
-	Recent(ctx context.Context, limit int) ([]model.Invoice, error)
+	Recent(ctx context.Context, limit int) ([]RecentInvoice, error)
+	// Move makes the invoice that was noted as the transaction from noted as to: the
+	// draft was changed into it. It does nothing when from is the draft of no invoice.
+	Move(ctx context.Context, from, to uuid.UUID) error
 }
