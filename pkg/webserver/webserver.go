@@ -418,10 +418,11 @@ func fold(w http.ResponseWriter, r *http.Request) {
 // backOf is where the fold goes back to: what it was given when that is a path under the
 // pages as it stands, with no host, nothing to resolve in it (a redirect resolves the
 // dots and the doubled slashes of a path, which could lead out of the pages or back to
-// the fold) and not the fold itself; the first page for anything else.
+// the fold) and not the fold itself; the first page for anything else. No browser sends
+// what is after a #, and a redirect resolves it with the path: it is refused.
 func backOf(raw string) string {
 	u, err := url.Parse(raw)
-	if err != nil || u.Scheme != "" || u.Host != "" || u.Opaque != "" || u.User != nil || strings.ContainsAny(raw, "\\\r\n") {
+	if err != nil || u.Scheme != "" || u.Host != "" || u.Opaque != "" || u.User != nil || strings.ContainsAny(raw, "#\\\r\n") {
 		return Prefix + "/"
 	}
 	clean := path.Clean(u.Path)

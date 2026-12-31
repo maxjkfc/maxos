@@ -390,8 +390,14 @@ summary:focus-visible {
     margin: 0;
   }
 
+  /* A heading of the open box is whole, also where the column it was opened under is
+     folded and its headings are lines. */
   .site-nav .nav-more-list:popover-open .nav-group-name {
+    height: auto;
+    margin: 0;
     padding: 0 0.6rem 0.3rem;
+    overflow: visible;
+    border-top: 0;
   }
 
   /* Four in a row, which a heading seldom has more than: the tiles of every heading are
@@ -709,9 +715,7 @@ summary:focus-visible {
     font-size: 0;
   }
 
-  /* Not in the box of the rest when it was opened on a narrow screen that was then
-     turned wide: it is still that box, with its headings. */
-  .folded .nav-more-list:not(:popover-open) .nav-group-name {
+  .folded .nav-group-name {
     height: 0;
     margin: 0 0.5rem;
     padding: 0;

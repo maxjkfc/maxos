@@ -158,6 +158,7 @@ func TestTheColumnAtTheSideIsFoldedByALinkAndStaysSo(t *testing.T) {
 		"", "https://evil.example/app/", "//evil.example/app/", "/other", "/app", "/app/side?back=%2Fapp%2F&to=folded", "/app/\\evil",
 		// What a redirect would resolve to a place that is not a page, or to the fold again.
 		"/app/../other", "/app/..//evil.example", "/app/./side", "/app//side?to=folded", "/app/items/../../other", "app/", "/app/%zz",
+		"/app/#/../../other", "/app/#/../side?to=open", "/app/%2e%2e/other", "/app/items/.",
 	} {
 		target := "/app/side?" + url.Values{"back": {back}, "to": {"folded"}}.Encode()
 		if got := do(pages, http.MethodGet, target, true).Header().Get("Location"); got != "/app/" {
