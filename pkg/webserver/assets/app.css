@@ -2594,10 +2594,14 @@ table.wide {
     border: 1px solid CanvasText;
   }
 
-  .cat input:checked + .cat-disc,
-  .cat-group:has(.cat-subs input:checked) .cat-disc,
-  .cat-sub input:checked + span,
-  .acct input:checked + .acct-face {
+  .entry.entry-main .cat input:checked + .cat-disc,
+  .entry.entry-main .cat-sub input:checked + span,
+  .entry.entry-main .acct input:checked + .acct-face {
+    border: 3px solid Highlight;
+  }
+
+  /* On its own: a browser that does not know :has would drop the rule above with it. */
+  .entry.entry-main .cat-group:has(.cat-subs input:checked) .cat-disc {
     border: 3px solid Highlight;
   }
 
