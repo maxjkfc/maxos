@@ -162,10 +162,11 @@ type expenseView struct {
 	Accounts   []accountCard
 	// ToAccounts are the accounts a transfer goes to.
 	ToAccounts []accountCard
-	// CurrencyGone, CategoryGone and AccountGone say that what the form came back with is
-	// not offered any more: nothing is chosen then, so that the browser does not choose
-	// the first that is offered in its place.
-	CurrencyGone, CategoryGone, AccountGone bool
+	// CurrencyGone says that the currency the form came back with is not offered any more:
+	// nothing is chosen then, so that the browser does not choose the first that is offered
+	// in its place. A category or an account that is gone needs no such word: none of what
+	// is pressed is chosen.
+	CurrencyGone bool
 	// Waiting is how many noted drafts wait to be confirmed, as the link to their page
 	// says it; empty when none does.
 	Waiting string
@@ -318,9 +319,7 @@ func (h *handlers) expenseForm(r *http.Request) (webserver.Page, error) {
 	}
 	// The account that pays is the first one offered unless the form came back with one,
 	// as a list of options would have it; where a transfer goes to is always asked.
-	accounts := accountChoices(names, entryAccountKinds[kind], q.Get(fieldAccount))
-	v.AccountGone = q.Get(fieldAccount) != "" && !anyChosen(accounts)
-	v.Accounts = accountCards(accounts, q.Get(fieldAccount) == "")
+	v.Accounts = accountCards(accountChoices(names, entryAccountKinds[kind], q.Get(fieldAccount)), q.Get(fieldAccount) == "")
 	switch kind {
 	case entryTransfer:
 		v.ToAccounts = accountCards(accountChoices(names, entryAccountKinds[kind], q.Get(fieldTo)), false)
@@ -330,7 +329,6 @@ func (h *handlers) expenseForm(r *http.Request) (webserver.Page, error) {
 		v.Categories = categoryChoices(names, model.DirectionExpense, q.Get(fieldCategory))
 	}
 	v.CurrencyGone = q.Get(fieldCurrency) != "" && !slices.ContainsFunc(v.Currencies, func(c choice) bool { return c.Value == q.Get(fieldCurrency) })
-	v.CategoryGone = kind != entryTransfer && q.Get(fieldCategory) != "" && !anyChosen(v.Categories)
 	for _, k := range entryKinds {
 		keep := url.Values{fieldKind: {k}}
 		for _, name := range sharedFields {
@@ -571,12 +569,6 @@ func formOf(r *refs, t usecase.NamedTransaction) (url.Values, bool) {
 	filled.Set(fieldCurrency, accounts[0].Currency)
 	filled.Set(fieldAmount, accounts[0].Quantity.Abs().String())
 	return filled, true
-}
-
-func anyChosen(groups []choiceGroup) bool {
-	return slices.ContainsFunc(groups, func(g choiceGroup) bool {
-		return slices.ContainsFunc(g.Choices, func(c choice) bool { return c.Selected })
-	})
 }
 
 // accountCard is an account as the form that notes offers it: a card in a row that is
