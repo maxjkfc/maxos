@@ -13,7 +13,7 @@
 
 <h2>支出</h2>
 <p>比上個月（{{.LastMonth}}，{{template "amount" .Before}}）<strong>{{template "amount" .Since}}</strong></p>
-<div class="split">
+<div class="split split-even">
 {{template "review-categories" .Top}}
 {{template "review-categories" .Rose}}
 </div>
@@ -30,7 +30,7 @@
 {{end}}{{end}}
 
 {{if .Budgets}}<h2>領域的預算</h2>
-<div class="table-wrap">
+<div class="table-wrap compact">
 <table>
 <caption class="sr-only">各領域的預算與已花</caption>
 <thead><tr><th scope="col">領域</th><th scope="col" class="num">預算</th><th scope="col" class="num">已花</th></tr></thead>
