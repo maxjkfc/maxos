@@ -451,8 +451,11 @@ summary:focus-visible {
       padding-bottom: calc(4rem + env(safe-area-inset-bottom));
     }
 
-    /* What the keyboard goes to is scrolled clear of the bar, not left behind it. */
+    /* What the keyboard goes to is scrolled clear of the bar, not left behind it.
+       --tabs is how much of the bottom of the screen the bar takes, for what stays in
+       sight above it. */
     html {
+      --tabs: calc(4.25rem + env(safe-area-inset-bottom));
       scroll-padding-bottom: calc(4.5rem + env(safe-area-inset-bottom));
     }
 
@@ -3132,20 +3135,33 @@ table.wide {
     width: 100%;
   }
 
-  /* Placed over the room its column has, the rows of cards take none of their own: a
-     great many accounts do not push the button of the left down. */
-  .entry-main .acct-strip {
+  /* Placed over the room its column has, the cards take none of their own: a great many
+     accounts, the others opened, do not push the buttons of the left down. */
+  .entry-main .acct-pane {
     position: absolute;
     inset: 1.6rem 0 0;
+    overflow: hidden auto;
+    scrollbar-width: thin;
+  }
+
+  .entry-main .acct-strip {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr));
     align-content: start;
     margin: 0;
     /* Room for the ring of the card the keyboard is on, which the edge would cut. */
     padding: 0.45rem 0.5rem 0.45rem 0.45rem;
-    overflow: hidden auto;
+    overflow: visible;
     scroll-snap-type: none;
-    scrollbar-width: thin;
+  }
+
+  /* Beside the accounts the buttons are seen without going down the page. */
+  .entry.entry-main .entry-submit {
+    position: static;
+    margin: 0;
+    padding: 0;
+    background: none;
+    box-shadow: none;
   }
 
   .entry-main .acct-face {
@@ -3568,10 +3584,91 @@ table.wide {
   flex: 1;
 }
 
-.entry-main .button-primary {
+/* The accounts that were not used of late: a line that opens a second row of cards. It
+   keeps the mark of a line that opens, and is as high as a finger needs by its padding. */
+.acct-more > summary {
+  padding-block: 0.75rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+
+.acct-more > summary:hover,
+.acct-more[open] > summary {
+  color: var(--text);
+}
+
+/* Closed over the account that is chosen, the line says that one of them is: its card
+   is not seen. */
+.acct-more:not([open]):has(input:checked) > summary {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.acct-more:not([open]):has(input:checked) > summary::after {
+  content: "：選了其中一個";
+}
+
+/* The two buttons that send the form, side by side: the one that leaves a draft, and the
+   one that confirms what is noted at once, which is the one in the band. In one column
+   they stay in sight above the bar of the tabs while the form is gone down, over a
+   ground that hides what passes under them. */
+.entry-main .entry-submit {
+  position: sticky;
+  inset-block-end: var(--tabs, 0px);
+  z-index: 5;
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: 0.6rem;
+  margin-inline: -1rem;
+  padding: 0.6rem 1rem;
+  background: linear-gradient(transparent, var(--bg) 0.6rem);
+  /* The ground goes on under the bar of the tabs, which is a little lower than --tabs. */
+  box-shadow: 0 1rem 0 var(--bg);
+}
+
+/* What the keyboard goes to on this page is scrolled clear of the buttons too. */
+html:has(.entry-main .entry-submit) {
+  scroll-padding-bottom: calc(var(--tabs, 0px) + 4.75rem);
+}
+
+/* The system's colours take the gradient away: the ground is the system's then. */
+@media (forced-colors: active) {
+  .entry-main .entry-submit {
+    background: Canvas;
+    box-shadow: none;
+  }
+}
+
+.entry-main .entry-submit > :only-child {
+  grid-column: 1 / -1;
+}
+
+.entry-main .entry-submit button {
   min-height: 3rem;
   font-size: 1rem;
   border-radius: var(--tile);
+}
+
+/* Confirming every draft that is listed is two presses: the line opens what says how
+   many, and the button there confirms them. */
+.confirm-all {
+  margin: 0 0 0.75rem;
+}
+
+.confirm-all > summary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: 0 1rem;
+  border: 1px solid var(--control-border);
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.confirm-all > form {
+  max-width: 30rem;
+  margin-top: 0.5rem;
 }
 
 /* The first of the cards of the overview is what all of it comes to: the band of colours,

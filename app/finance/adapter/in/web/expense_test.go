@@ -37,6 +37,10 @@ type notes struct {
 	// were not there any more.
 	discarded []uuid.UUID
 	gone      bool
+	// confirmed are the drafts that each call asked to be confirmed.
+	confirmed [][]uuid.UUID
+	// followErr is why what a rule gives with an expense was not noted.
+	followErr error
 	// notedAs is the transaction that a note answers with.
 	notedAs uuid.UUID
 	drafts  []usecase.NamedTransaction
@@ -76,7 +80,7 @@ func (n *notes) answer() (usecase.NoteOutput, error) {
 	if status == "" {
 		status = string(model.StatusDraft)
 	}
-	return usecase.NoteOutput{Duplicate: n.duplicate, Transaction: usecase.NamedTransaction{ID: n.notedAs, Status: status}}, n.noteErr
+	return usecase.NoteOutput{Duplicate: n.duplicate, Transaction: usecase.NamedTransaction{ID: n.notedAs, Status: status}, FollowErr: n.followErr}, n.noteErr
 }
 
 // refusedFor is the reason the form that was sent is shown again for; empty when the
@@ -94,7 +98,8 @@ func (n *notes) ListNotedDrafts(_ context.Context, in usecase.ListNotedDraftsInp
 	return usecase.ListNotedDraftsOutput{Drafts: n.drafts[from:to], HasMore: to < len(n.drafts)}, nil
 }
 
-func (n *notes) ConfirmNotedDrafts(context.Context, []uuid.UUID) (usecase.ConfirmNotedDraftsOutput, error) {
+func (n *notes) ConfirmNotedDrafts(_ context.Context, ids []uuid.UUID) (usecase.ConfirmNotedDraftsOutput, error) {
+	n.confirmed = append(n.confirmed, ids)
 	return usecase.ConfirmNotedDraftsOutput{}, n.draftErr
 }
 

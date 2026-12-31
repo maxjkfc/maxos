@@ -152,7 +152,25 @@ var doneMessages = map[string]string{
 	"pending":   "這張表單先前已經送過，這次沒有再記一筆，留下的是先前送出的內容。丟掉原本那筆時又出了錯，兩筆都在：請丟掉舊的那一筆。",
 	"confirmed": "已確認。",
 	"discarded": "已丟掉那筆草稿。",
+	// What the form says when it was asked to confirm what it notes at once.
+	"recorded":    "已記帳並確認。",
+	"unconfirmed": "已記成草稿，但確認沒有成功，還沒算進餘額。請到「確認草稿」頁確認。",
+	"held":        "已記成草稿，沒有確認：照這個帳戶的規則該多記的回饋或手續費沒有記成。到「確認草稿」頁按那筆的「修改」再送一次會重新補記（國外交易要再勾一次）；或直接確認，缺的請 AI 補記。",
+	"waiting":     "這張表單先前已經送過，這次沒有再記一筆，也沒有確認：先前記下的那筆還是草稿，內容可能和這次填的不同。請到「確認草稿」頁看過再確認。",
+	"all":         "剛才列出的草稿都確認了。",
+	"moved":       "清單已經變了（有草稿在別處被確認、丟掉或修改），所以這次按的沒有確認任何一筆。還沒確認的草稿都列在這一頁。",
 }
+
+// fieldThen is the field of the button that sent the form, and thenConfirm its value
+// when what the form notes is to be confirmed at once and not left a draft.
+const (
+	fieldThen   = "then"
+	thenConfirm = "confirm"
+)
+
+// confirmWait is how long what a form noted is given to be confirmed, the form having
+// asked for it.
+const confirmWait = 10 * time.Second
 
 type expenseView struct {
 	// Key is the idempotency key of the form: sending it twice notes one expense.
@@ -176,9 +194,9 @@ type expenseView struct {
 	Currencies                  []choice
 	// Categories are those of the kind; a transfer has none.
 	Categories []choiceGroup
-	Accounts   []accountCard
-	// ToAccounts are the accounts a transfer goes to.
-	ToAccounts []accountCard
+	// Accounts are the accounts that pay or are paid into, and ToAccounts those a
+	// transfer goes to.
+	Accounts, ToAccounts accountRow
 	// CurrencyGone says that the currency the form came back with is not offered any more:
 	// nothing is chosen then, so that the browser does not choose the first that is offered
 	// in its place. A category or an account that is gone needs no such word: none of what
@@ -193,6 +211,14 @@ type expenseView struct {
 	// Also is what a rule noted with what was just noted.
 	AsksForeign, Foreign bool
 	Also                 string
+}
+
+// What the page says a rule noted with what was just noted and confirmed with it.
+var alsoRecorded = map[string]string{
+	"reward": "照這個帳戶的規則，也記了一筆回饋，一起確認了。",
+	"fee":    "照這個帳戶的規則，也記了一筆國外交易手續費，一起確認了。",
+	"both":   "照這個帳戶的規則，也記了回饋和國外交易手續費各一筆，一起確認了。",
+	"failed": "照這個帳戶的規則該多記的回饋或手續費沒有記成，缺的請自己補記。",
 }
 
 // What the page says a rule noted with what was just noted, by the parameter also.
@@ -336,6 +362,9 @@ func (h *handlers) expenseForm(r *http.Request) (webserver.Page, error) {
 		Currencies: currencyChoices(names, q.Get(fieldCurrency)),
 		Waiting:    waiting,
 	}
+	if q.Get("done") == "recorded" {
+		v.Also = alsoRecorded[q.Get("also")]
+	}
 	// What was used most of late is offered first: the accounts by what the kind of the form
 	// used them for, since the card that pays the most is not where a salary goes.
 	use, err := h.p.GetUse.GetUse(ctx)
@@ -362,13 +391,14 @@ func (h *handlers) expenseForm(r *http.Request) (webserver.Page, error) {
 	usual := usualCurrencies(names, use)
 	// The account that pays is the first one offered unless the form came back with one,
 	// as a list of options would have it; where a transfer goes to is always asked.
-	v.Accounts = accountCards(accountChoices(names, entryAccountKinds[kind], q.Get(fieldAccount)), byName(used), q.Get(fieldAccount) == "")
-	for i := range v.Accounts {
-		v.Accounts[i].Currency = usualCurrency(names, usual, v.Accounts[i].Value)
+	paying := accountCards(accountChoices(names, entryAccountKinds[kind], q.Get(fieldAccount)), byName(used), q.Get(fieldAccount) == "")
+	for i := range paying {
+		paying[i].Currency = usualCurrency(names, usual, paying[i].Value)
 	}
+	v.Accounts = accountRowOf(fieldAccount, paying, byName(used))
 	switch kind {
 	case entryTransfer:
-		v.ToAccounts = accountCards(accountChoices(names, entryAccountKinds[kind], q.Get(fieldTo)), byName(use.To), false)
+		v.ToAccounts = accountRowOf(fieldTo, accountCards(accountChoices(names, entryAccountKinds[kind], q.Get(fieldTo)), byName(use.To), false), byName(use.To))
 	case entryIncome:
 		v.Categories = categoryChoices(names, model.DirectionIncome, q.Get(fieldCategory), use.Categories)
 	default:
@@ -459,6 +489,8 @@ type notedView struct {
 	Done, Also string
 	Drafts     []notedDraftRow
 	MoreDrafts bool
+	// Count is how many drafts are listed, which is what confirming all of them confirms.
+	Count int
 	// All is the list of every draft, the ones that are not confirmed here among them.
 	All string
 }
@@ -505,6 +537,7 @@ func (h *handlers) noted(r *http.Request) (webserver.Page, error) {
 			v.Drafts[i].Next = v.Drafts[i-1].ID
 		}
 	}
+	v.Count = len(v.Drafts)
 	return webserver.Page{Name: "noted", Title: "確認草稿", Nav: navNoted, Data: v}, nil
 }
 
@@ -662,6 +695,49 @@ func usualCurrency(r *refs, usual map[string]string, account string) string {
 		return code
 	}
 	return r.code(model.BaseCurrencyID)
+}
+
+// accountRow is the accounts a field of the form chooses among: the cards that are
+// seen, and the others, which are a press away.
+type accountRow struct {
+	// Field is the name of the field.
+	Field string
+	Cards []accountCard
+	// More are the accounts that the kind of the form did not use of late.
+	More []accountCard
+}
+
+// accountSet is some of the cards of a row as the page writes them.
+type accountSet struct {
+	Field string
+	// Required says that one of the field has to be chosen: said on the cards that are
+	// seen, so that a browser which finds none chosen points at one of those.
+	Required bool
+	Cards    []accountCard
+}
+
+// Seen are the cards that are seen, and Others those a press away.
+func (r accountRow) Seen() accountSet {
+	return accountSet{Field: r.Field, Required: true, Cards: r.Cards}
+}
+
+func (r accountRow) Others() accountSet { return accountSet{Field: r.Field, Cards: r.More} }
+
+// accountRowOf is the row of a field: the cards of the accounts used of late and of the
+// one that is chosen, and the others apart. When none was used of late, all are cards.
+func accountRowOf(field string, cards []accountCard, used map[string]int) accountRow {
+	row := accountRow{Field: field}
+	for _, c := range cards {
+		if c.Selected || used[c.Value] > 0 {
+			row.Cards = append(row.Cards, c)
+		} else {
+			row.More = append(row.More, c)
+		}
+	}
+	if !slices.ContainsFunc(cards, func(c accountCard) bool { return used[c.Value] > 0 }) {
+		row.Cards, row.More = cards, nil
+	}
+	return row
 }
 
 // accountCards are the accounts of the groups as one row: the chosen one first so that it
@@ -1029,6 +1105,30 @@ func (h *handlers) note(r *http.Request, kind string, known bool) (string, error
 		at := noted.Transaction.ID.String()
 		return link(notedHref, url.Values{"done": {done}, "also": {also}, "at": {at}}) + "#d-" + at, nil
 	}
+	// The form asked for what it notes to be confirmed at once. Only what was noted just
+	// now is: what a key noted before may not be what the form says this time. The draft
+	// is there already, so the one who sent the form going away does not leave it half
+	// done; one that is not confirmed stays a draft, and the page says so.
+	// What the rule of the account should have noted with it and could not is noted when
+	// the key comes back, as long as the expense is a draft: so that one is left a draft
+	// too. And of a key that noted a draft before, the page says that the draft waits.
+	switch asked := f.Get(fieldThen) == thenConfirm; {
+	case !asked:
+	case done == "already":
+		done = "waiting"
+	case done != "noted":
+	case noted.FollowErr != nil:
+		done, also = "held", ""
+	default:
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), confirmWait)
+		_, err := h.p.ConfirmNotedDrafts.ConfirmNotedDrafts(ctx, []uuid.UUID{noted.Transaction.ID})
+		cancel()
+		done = "recorded"
+		if err != nil {
+			slog.ErrorContext(r.Context(), "confirm what a form noted", "transaction", noted.Transaction.ID, "err", err)
+			done = "unconfirmed"
+		}
+	}
 	// The next form leaves the currency to the account again: one that was named for this
 	// expense is not that of the next, which may be paid by another account.
 	return link(expenseHref, url.Values{
@@ -1096,6 +1196,32 @@ func (h *handlers) confirmNoted(r *http.Request) (string, error) {
 		return "", draftRefused(err)
 	}
 	return afterDraft(r, "confirmed"), nil
+}
+
+// confirmListed confirms the drafts that the page listed when the form was sent, all or
+// none: not whatever is a draft by now, which the one who pressed has not seen.
+func (h *handlers) confirmListed(r *http.Request) (string, error) {
+	raw := r.PostForm["id"]
+	if len(raw) == 0 || len(raw) > notedListed {
+		return "", webserver.BadRequest("沒有要確認的草稿，或一次太多筆。")
+	}
+	ids := make([]uuid.UUID, 0, len(raw))
+	for _, value := range raw {
+		id, err := pathID(value, "這筆草稿")
+		if err != nil {
+			return "", err
+		}
+		ids = append(ids, id)
+	}
+	if _, err := h.p.ConfirmNotedDrafts.ConfirmNotedDrafts(r.Context(), ids); err != nil {
+		// One of them is gone or is no draft any more: it was dealt with elsewhere since
+		// the page listed it. None was confirmed, and the page lists what is there now.
+		if errors.Is(err, model.ErrNotFound) || errors.Is(err, model.ErrNotDraft) {
+			return link(notedHref, url.Values{"done": {"moved"}}), nil
+		}
+		return "", draftRefused(err)
+	}
+	return link(notedHref, url.Values{"done": {"all"}}), nil
 }
 
 // discardNoted discards the draft of the path. One that is gone already was discarded.
