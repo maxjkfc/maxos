@@ -3098,10 +3098,6 @@ table.wide {
   font-size: 0.8125rem;
 }
 
-.entry-main .currency-field span {
-  font-size: inherit;
-}
-
 .entry-main .currency-field select {
   appearance: none;
   -webkit-appearance: none;
@@ -3125,6 +3121,21 @@ table.wide {
 
 .entry-main .currency-field select:hover {
   color: var(--text);
+}
+
+/* The edge is back while the list is the field that is being filled in. */
+.entry-main .currency-field select:focus {
+  border-color: var(--accent);
+}
+
+/* The mark that the list opens is drawn, and what is drawn is gone when the system
+   chooses the colours: there the list is the system's own, with its own mark. */
+@media (forced-colors: active) {
+  .entry-main .currency-field select {
+    appearance: auto;
+    -webkit-appearance: auto;
+    padding-inline-end: 0.3rem;
+  }
 }
 
 /* A currency that was chosen, and is not the account's, is said as loud as the text. */
