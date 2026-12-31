@@ -16,7 +16,8 @@ import (
 // The pages that write: on one an expense, an income or a transfer is noted as a draft,
 // as the tools of the AI note one, and on another the drafts that were noted are
 // confirmed or discarded. They are there only on pages that take forms
-// (webserver.Site.Writes).
+// (webserver.Site.Writes). Here is the form; what it offers is in expense_choices.go, what
+// is noted when it is sent in expense_note.go, and the page of the drafts in drafts.go.
 
 const (
 	expenseHref = "/app/expenses/new"

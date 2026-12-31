@@ -5,9 +5,9 @@
 // the finance context, of the catalog for the names of areas, projects and parties,
 // and on pkg/webserver, which serves the pages behind the guard.
 //
-// Every page is read-only but one, which is there only when the site takes forms (see
-// expense.go), and issues a fixed number of calls whatever number of
-// rows it shows: the lists that name what a row points at are read once each, and
+// Every page is read-only but those that take a form, which are there only when the site
+// takes forms (see expense.go for the ones that note and confirm), and issues a fixed
+// number of calls whatever number of rows it shows: the lists that name what a row points at are read once each, and
 // the rows themselves come from one call.
 package web
 
