@@ -264,7 +264,7 @@ func TestPageIsRenderedInTheLayout(t *testing.T) {
 		`<html lang="zh-Hant">`,
 		`<title>問候・maxos</title>`,
 		`<h1>問候</h1>`,
-		`href="/app/static/app.css"`,
+		`href="/app/static/app.css?v=`,
 		`<strong>max@example.com</strong>`,
 		// The data of the page is escaped, and the file shared by the pages is there.
 		`<p id="greeting">哈囉 &lt;b&gt;world&lt;/b&gt;</p>`,
@@ -462,7 +462,9 @@ func TestTheServerRoutes(t *testing.T) {
 	if css.Code != http.StatusOK || !strings.HasPrefix(css.Header().Get("Content-Type"), "text/css") {
 		t.Fatalf("stylesheet: status %d, type %q", css.Code, css.Header().Get("Content-Type"))
 	}
-	wantSecure(t, "stylesheet", css)
+	if got := css.Header().Get("Cache-Control"); got != "private, no-cache" {
+		t.Errorf("stylesheet without a version: Cache-Control = %q", got)
+	}
 	if !strings.Contains(body(css), "prefers-color-scheme") {
 		t.Error("the stylesheet is not the stylesheet of the pages")
 	}

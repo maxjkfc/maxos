@@ -161,7 +161,11 @@ func TestWhatTheMuxAnswersIsAnsweredToWhoIsSignedInWithTheHeaders(t *testing.T) 
 			if rec.Code != tt.wantStatus {
 				t.Errorf("GET %s signed in = %d, want %d\n%s", tt.path, rec.Code, tt.wantStatus, rec.Body)
 			}
-			wantSecurityHeaders(t, "GET "+tt.path+" signed in", rec.Header())
+			cacheControl := "no-store"
+			if tt.path == "/app/static/app.css" {
+				cacheControl = "private, no-cache" // asked for without its version
+			}
+			wantHeaders(t, "GET "+tt.path+" signed in", rec.Header(), cacheControl)
 		})
 	}
 }
