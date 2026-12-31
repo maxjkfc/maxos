@@ -19,9 +19,18 @@
 {{/* The codes of what has no price, in a row. */}}
 {{define "missing"}}{{range $i, $code := .}}{{if $i}}、{{end}}{{$code}}{{end}}{{end}}
 
+{{/* What a form or a page was refused for, and what it says was just done; the data is the text, and nothing is written for none. */}}
+{{define "refused"}}{{with .}}<p class="notice notice-refused" role="alert">{{.}}</p>
+{{end}}{{end}}
+{{define "said"}}{{with .}}<p class="notice" role="status">{{.}}</p>
+{{end}}{{end}}
+
+{{/* The links of a .spans; the data is a list of spanLink. */}}
+{{define "span-links"}}{{range .}}<a href="{{.Href}}"{{if .Selected}} aria-current="true"{{end}}>{{.Label}}</a>{{end}}{{end}}
+
 {{/* The links between periods, and the form of a range of days; the data is a periodNav. */}}
 {{define "periodnav"}}<div class="period">
-<nav class="spans" aria-label="切換日、週、月、年">{{range .Spans}}<a href="{{.Href}}"{{if .Selected}} aria-current="true"{{end}}>{{.Label}}</a>{{end}}</nav>
+<nav class="spans" aria-label="切換日、週、月、年">{{template "span-links" .Spans}}</nav>
 <form class="range" method="get" action="{{.Action}}">
 <input type="hidden" name="view" value="range">
 {{range .Others}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">

@@ -2,10 +2,8 @@
 <div class="muted small">{{.Day}}{{with .Category}}・{{.}}{{end}}・發票 {{.Number}}</div>{{end}}
 
 {{define "content"}}{{with .Data}}
-{{with .Refused}}<p class="notice notice-refused" role="alert">{{.}}</p>
-{{end}}{{if .Pending}}<p class="notice" role="status">正在抓發票，通常不到一分鐘；新發票多的時候會久一點。這一頁每 {{.Refresh}} 秒會自己再載入一次，也可以<a href="{{.Href}}">現在就再載入</a>。</p>
-{{else}}{{if .Failed}}<p class="notice notice-refused" role="alert">{{.Failure}}</p>
-{{end}}<form class="entry" method="post" action="/app/invoices/fetch" aria-labelledby="fetch-title">
+{{template "refused" .Refused}}{{if .Pending}}<p class="notice" role="status">正在抓發票，通常不到一分鐘；新發票多的時候會久一點。這一頁每 {{.Refresh}} 秒會自己再載入一次，也可以<a href="{{.Href}}">現在就再載入</a>。</p>
+{{else}}{{if .Failed}}{{template "refused" .Failure}}{{end}}<form class="entry" method="post" action="/app/invoices/fetch" aria-labelledby="fetch-title">
 <h2 id="fetch-title">從發票存摺抓發票，記成草稿</h2>
 <input type="hidden" name="token" value="{{$.Token}}">
 <button class="button-primary" type="submit">現在抓一次</button>

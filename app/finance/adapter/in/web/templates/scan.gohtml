@@ -5,8 +5,7 @@
 <p class="muted">{{.Asked}} 給的。</p>
 {{if .Pending}}{{if .Instead}}<p class="notice notice-refused" role="alert">上一張還在讀，所以剛才那張沒有收。等這張讀完再給。</p>
 {{end}}<p class="notice" role="status">AI 還在讀這張圖，通常不到一分鐘。這一頁每 {{.Refresh}} 秒會自己再載入一次，也可以<a href="{{.Href}}">現在就再載入</a>。</p>
-{{else}}{{if .Failed}}<p class="notice notice-refused" role="alert">{{.Failure}}</p>
-{{end}}{{with .Remark}}<p class="notice">AI 說：{{.}}</p>
+{{else}}{{if .Failed}}{{template "refused" .Failure}}{{end}}{{with .Remark}}<p class="notice">AI 說：{{.}}</p>
 {{end}}
 <h2>記成草稿的（{{len .Noted}} 筆）</h2>
 {{if .Noted}}<ul class="noted">
