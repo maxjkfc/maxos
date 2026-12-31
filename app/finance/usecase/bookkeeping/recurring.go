@@ -138,9 +138,9 @@ func (s *Service) RecordCharge(ctx context.Context, in usecase.RecordChargeInput
 		return usecase.NoteOutput{}, usecase.ErrChargeNotDue
 	}
 	due := all.Due[i]
-	if len(due.Maybe) > 0 && !in.NotRecorded {
+	if i := slices.IndexFunc(due.Maybe, func(t usecase.Transaction) bool { return !slices.Contains(in.Seen, t.ID) }); i >= 0 && !in.NotRecorded {
 		return usecase.NoteOutput{}, fmt.Errorf("%w, as transaction %s of %s", usecase.ErrChargeMaybeRecorded,
-			due.Maybe[0].ID, due.Maybe[0].OccurredOn.Format(time.DateOnly))
+			due.Maybe[i].ID, due.Maybe[i].OccurredOn.Format(time.DateOnly))
 	}
 	amount := in.Amount
 	if amount == nil {
@@ -162,7 +162,7 @@ func (s *Service) RecordCharge(ctx context.Context, in usecase.RecordChargeInput
 			Words:      fmt.Sprintf("固定扣款：%s %s", fold(c.Name), day.Format(time.DateOnly)),
 			OccurredOn: on, Description: c.Name, NoProject: true, Area: named.Area,
 		},
-		Account: named.Account, Currency: named.Currency,
+		Account: named.Account, Currency: named.Currency, Foreign: in.Foreign,
 		Lines: []usecase.NoteLine{{Category: named.Category, Amount: *amount, BaseAmount: in.BaseAmount}},
 	}
 	key := "recurring:" + c.ID.String() + ":" + day.Format(time.DateOnly)

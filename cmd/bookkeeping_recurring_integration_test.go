@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -354,6 +356,93 @@ func TestRecordingAChargeTwiceAtOnceMakesOneDraft(t *testing.T) {
 	wg.Wait()
 	if n := b.count(`SELECT count(*) FROM fin_transaction`); n != 1 || b.due() != "" {
 		t.Errorf("%d drafts, due %q", n, b.due())
+	}
+}
+
+// The page of the charges notes what the owner says was charged and confirms it, once
+// however many times the form is sent, and not beside an expense that the page did not have.
+func TestAChargeIsAnsweredOnceOnThePage(t *testing.T) {
+	b := newBooks(t)
+	pages := recordPages(t, b)
+	b.charge("One", "2026-11-14", nil)
+	form := func(name string) (string, url.Values) {
+		t.Helper()
+		page := served(pages, servedRequest("GET", "/app/recurring")).Body.String()
+		_, card, ok := strings.Cut(page, `-name">`+name+`</strong>`)
+		if !ok {
+			t.Fatalf("%s is not asked about:\n%s", name, page)
+		}
+		card, _, _ = strings.Cut(card, "</li>")
+		fields := url.Values{"token": {formToken.FindStringSubmatch(card)[1]}, "terms": {regexp.MustCompile(`name="terms" value="([^"]+)"`).FindStringSubmatch(card)[1]}}
+		for _, m := range regexp.MustCompile(`name="seen" value="([^"]+)"`).FindAllStringSubmatch(card, -1) {
+			fields.Add("seen", m[1])
+		}
+		return regexp.MustCompile(`action="([^"]+)/charged"`).FindStringSubmatch(card)[1], fields
+	}
+	send := func(path string, fields url.Values, amount string) string {
+		fields = maps.Clone(fields)
+		fields.Set("amount", amount)
+		return served(pages, sentForm(path, fields)).Header().Get("Location")
+	}
+
+	at, fields := form("One")
+	var wg sync.WaitGroup
+	said := make([]string, 6)
+	for i := range said {
+		wg.Go(func() {
+			// One in two says that it was not charged: whichever is first is what it stays.
+			said[i] = send(at+[]string{"/charged", "/skip"}[i%2], fields, "401")
+		})
+	}
+	wg.Wait()
+	recorded := strings.Contains(strings.Join(said, " "), "done=recorded")
+	if n, confirmed := b.count(`SELECT count(*) FROM fin_transaction`), b.count(`SELECT count(*) FROM fin_transaction WHERE status = 'confirmed'`); n != confirmed || (n == 1) != recorded || n > 1 || b.due() != "" {
+		t.Errorf("%d transactions, %d confirmed, due %q, said %q", n, confirmed, b.due(), said)
+	}
+	before := b.count(`SELECT count(*) FROM fin_transaction`)
+
+	// An expense that may be the charge comes after the page was opened.
+	b.charge("Two", "2026-11-13", map[string]any{"amount": "500"})
+	at, stale := form("Two")
+	b.ok("record_expense", asked(map[string]any{
+		"idempotency_key": "may-be-two-1", "account": "國泰Cube 信用卡", "currency": "TWD", "date": "2026-11-05", "description": "Two", "lines": lunchOf("500"),
+	}), &struct{}{})
+	if next := send(at+"/charged", stale, "520"); !strings.Contains(next, "refused=maybe") || !strings.Contains(next, "amount=520") {
+		t.Errorf("beside an expense that the page did not have it goes to %q", next)
+	}
+	if n := b.count(`SELECT count(*) FROM fin_transaction`); n != before+1 {
+		t.Errorf("%d transactions, want the %d and the one that may be it", n, before)
+	}
+	// Seen, and said not to be it.
+	at, seen := form("Two")
+	if next := send(at+"/charged", seen, "520"); !strings.Contains(next, "done=recorded") {
+		t.Errorf("having seen it, it goes to %q", next)
+	}
+	if n := b.count(`SELECT count(*) FROM fin_transaction WHERE status = 'confirmed'`); n != before+1 || b.due() != "" {
+		t.Errorf("%d confirmed, due %q", n, b.due())
+	}
+}
+
+func TestAChargeFromAbroadHasItsFeeConfirmedWithIt(t *testing.T) {
+	b := newBooksOfAllKinds(t)
+	pages := recordPages(t, b)
+	b.ok("set_recurring_charge", chargeOf("Abroad", "2026-11-14", map[string]any{"amount": "1000", "category": "娛樂/其他"}), &struct{}{})
+	send := func(from, path string, form url.Values) string {
+		t.Helper()
+		form.Set("token", formToken.FindStringSubmatch(served(pages, servedRequest("GET", from)).Body.String())[1])
+		return served(pages, sentForm(path, form)).Header().Get("Location")
+	}
+	if next := send("/app/rules", "/app/rules", url.Values{"account": {"國泰Cube 信用卡"}, "fee": {"1.5"}, "fee_category": {"手續費"}}); !strings.Contains(next, "done=set") {
+		t.Fatalf("the rule goes to %q", next)
+	}
+	page := served(pages, servedRequest("GET", "/app/recurring")).Body.String()
+	form := url.Values{"amount": {"1000"}, "foreign": {"1"}, "terms": {regexp.MustCompile(`name="terms" value="([^"]+)"`).FindStringSubmatch(page)[1]}}
+	at := regexp.MustCompile(`action="([^"]+/charged)"`).FindStringSubmatch(page)[1]
+	if next := send("/app/recurring", at, form); !strings.Contains(next, "done=recorded") {
+		t.Fatalf("goes to %q", next)
+	}
+	if n := b.count(`SELECT count(*) FROM fin_transaction t JOIN fin_posting p ON p.transaction_id = t.id WHERE t.status = 'confirmed' AND p.book = 'expense' AND p.quantity IN (1000, 15)`); n != 2 {
+		t.Errorf("%d expenses are confirmed, want the charge and its fee", n)
 	}
 }
 

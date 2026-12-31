@@ -230,6 +230,12 @@ type RecordChargeInput struct {
 	ChargedOn time.Time
 	// NotRecorded is that the owner has seen what may be the charge, and none is.
 	NotRecorded bool
+	// Seen is the same of these alone: one that may be the charge and is not among them
+	// came since, and the owner has not seen it.
+	Seen []uuid.UUID
+	// Foreign is that it was a purchase abroad, for which the account may have a fee; see
+	// NoteExpenseInput.
+	Foreign bool
 }
 
 // SettleNamedCharge is SettleRecurringCharge by the name.

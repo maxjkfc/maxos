@@ -4,7 +4,7 @@
 
 ## 1. 範圍
 
-- 只讀，一個例外：`view tailnet --record` 多一頁「記帳」，把支出、收入與轉帳記成草稿並確認或丟掉記下來的草稿（第 5 節）。其他指令沒有任何寫入的路徑。
+- 只讀，一個例外：`view tailnet --record` 多一頁「記帳」，把支出、收入與轉帳記成草稿並確認或丟掉記下來的草稿（第 5 節），固定扣款頁也可以回答到期的（`recurring-charges.md`）。其他指令沒有任何寫入的路徑。
 - `serve` 的網頁與 `/mcp` 同一個 Cloudflare Access，沒有關掉驗證的開關。不經 Cloudflare 的入口只有另外兩個指令：`view` 不用登入、只給這台機器自己看，`view tailnet` 只給本人的 Tailscale 帳號（第 3 節）。
 - 聊天式的查詢（MCP 的查詢工具）留給 M3，網頁與它無關。
 - 介面是繁體中文，詞彙照 `CONTEXT.md`（帳戶、餘額、交易、種類、草稿、類別、領域、專案、預算、分配、往來、對象、帳單、結帳日、繳款日、入帳日、未到期分期、未記錄……），不用它的 `_Avoid_` 欄列的詞：`glossary_test.go` 從 `CONTEXT.md` 讀出每個 `_Avoid_` 的詞（名字是別的詞條、或是種類的名字的除外），每個測試取得的每一頁都對照它，連 404 與 400 的頁面也是。
@@ -16,7 +16,7 @@
 | 路徑 | 頁面 | 參數 | 呼叫的 use case（另外每頁讀一次需要的參考清單） |
 |---|---|---|---|
 | `/app/dashboard` | 儀表板：一天、一週、一個月、一年或指定區間的支出、收入、回饋與存下來的錢，和之前一段比；分段的支出、收入與存下來的錢三張圖（存下來的有正有負，`svgchart.SignedColumns`）、支出的類別。淨資產與交易各有自己的頁，這裡不重複 | 期間（見下） | `GetPeriodReport` |
-| `/app/` | 總覽（首頁）：淨資產與本月的收入、支出，再來是今天值得看一眼的事，一件一張通知（第 4 節「總覽」） | | `GetDraftSummary`、`GetPeriodReport`（今天所在的月）、`GetInvestments`、`GetNetWorth`（兩個月；排在投資後面，價格才只問一次）、`ListCardStatements`（每張使用中、設了結帳日的卡一次） |
+| `/app/` | 總覽（首頁）：淨資產與本月的收入、支出，再來是今天值得看一眼的事，一件一張通知（第 4 節「總覽」） | | `GetDraftSummary`、`GetPeriodReport`（今天所在的月）、`GetInvestments`、`GetNetWorth`（兩個月；排在投資後面，價格才只問一次）、`GetRecurringCharges`、`ListCardStatements`（每張使用中、設了結帳日的卡一次） |
 | `/app/accounts` | 帳戶（原本的總覽，下文說「帳戶頁」；舊的段落寫「總覽的帳戶餘額、卡片、圖、帳戶清單」的，指的都是這一頁）：帳戶餘額（各標的的合計，有草稿等著確認時是預覽）、往來、信用卡的繳款日、帳戶依種類的餘額、未到期分期 | | `GetPreviewBalances`、`GetDealings`、`GetLastReconciled`、`ListInstalmentPlans`、`ListCardStatements`（每張使用中、設了結帳日的卡一次） |
 | `/app/transactions` | 一段期間的交易，可篩帳戶、類別、狀態、種類 | 期間（見下）、`category`（含它的子類別）、`instrument`（非幣別標的，含它的股利）、`account`（帳戶 id，或 `none`：沒有帳戶的交易）、`status`、`kind`、`periods`（只能是 `none`：分期計畫只列起點，不列各期）、`page` | `ListTransactions`（一頁 100 筆） |
 | `/app/transactions/{id}` | 一筆交易的所有部分、標籤、所屬的分期計畫 | | `GetTransaction`、`GetInstalmentPlan`（屬於計畫時） |
@@ -24,7 +24,7 @@
 | `/app/cards/{account}` | 一張帳單：數字、交易（舊的在前）、依類別的消費 | `closing=YYYY-MM-DD`（帳單裡的任何一天，預設今天） | `GetCardStatement` |
 | `/app/budgets` | 領域與專案的預算、已花、分配、未分配 | `month=YYYY-MM` | `GetAreaBudgets`、`GetProjectBudgets` |
 | `/app/spending` | 一段期間（預設本月）依類別的支出，最近十二個月的支出合計；期間是一個月時再和上個月、去年同月比 | 期間（見下） | `GetSpending`、`GetSpendingTrend`，期間是一個月時再加 `GetSpendingComparison` |
-| `/app/recurring` | 固定扣款：平均每個月多少、到期還沒記的、還在扣的與已經結束的 | | `GetRecurringCharges` |
+| `/app/recurring` | 固定扣款：平均每個月多少、到期還沒記的（收表單的網站可以在這裡回答，見 `recurring-charges.md`）、還在扣的與已經結束的 | `done`、`refused` | `GetRecurringCharges` |
 | `/app/rewards` | 各帳戶每年的回饋 | | `GetRewards` |
 | `/app/review` | 月回顧：存下來的錢、支出與上個月比、淨資產的變化、還沒確認與還沒對帳的 | `month=YYYY-MM`（預設上個月） | `GetMonthlyReview` |
 | `/app/networth` | 淨資產：今天的合計、每個標的的數量、價格與佔淨資產的比例、三種分法（依標的的種類、帳戶的種類、機構）、儲蓄率與預備金撐得住幾個月、離目標還差多少、目標配置與要增加或減少的金額、最近十二個月底的數字與變化的原因 | | `GetNetWorth` |

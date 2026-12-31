@@ -87,6 +87,10 @@ type financeWebPorts struct {
 	GetAccountRules    usecase.GetAccountRules    `optional:"true"`
 	RemoveAccountRule  usecase.RemoveAccountRule  `optional:"true"`
 	SwitchAccountFee   usecase.SwitchAccountFee   `optional:"true"`
+	RecordCharge       usecase.RecordCharge       `optional:"true"`
+
+	SettleRecurringCharge usecase.SettleRecurringCharge
+	StopRecurringCharge   usecase.StopRecurringCharge
 
 	// Only an app that has ModelModule provides these.
 	RequestAnalysis usecase.RequestAnalysis `optional:"true"`
@@ -145,6 +149,9 @@ func newFinanceWebRegistrar(p financeWebPorts) webserver.Registrar {
 		GetAccountRules:       p.GetAccountRules,
 		RemoveAccountRule:     p.RemoveAccountRule,
 		SwitchAccountFee:      p.SwitchAccountFee,
+		RecordCharge:          p.RecordCharge,
+		SettleRecurringCharge: p.SettleRecurringCharge,
+		StopRecurringCharge:   p.StopRecurringCharge,
 		RequestAnalysis:       p.RequestAnalysis,
 		GetAnalysis:           p.GetAnalysis,
 		ListAnalyses:          p.ListAnalyses,

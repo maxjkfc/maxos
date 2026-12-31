@@ -1,7 +1,7 @@
 {{define "charge-amount"}}{{with .}}{{template "amount" .}}{{else}}<span class="muted">每次不同</span>{{end}}{{end}}
 
 {{define "content"}}{{with .Data}}
-{{if or .Going .Ended .Due}}<section class="card hero" aria-labelledby="hero-title">
+{{template "refused" .Refused}}{{template "said" .Done}}{{if or .Going .Ended .Due}}<section class="card hero" aria-labelledby="hero-title">
 <h2 class="card-title" id="hero-title">平均每個月</h2>
 {{range .PerMonth}}<p class="hero-figure">{{template "amount" .}}</p>
 {{else}}<p class="hero-sub">沒有還在扣、金額固定的扣款。</p>
@@ -9,13 +9,28 @@
 </section>
 
 <h2>到期還沒記的</h2>
-{{if .Due}}<p class="muted small">到今天為止該扣、帳本裡還找不到的。請 AI 記成草稿，或說那次沒有扣。</p>
+{{if and .Due .Answers}}<p class="muted small">到今天為止該扣、帳本裡還找不到的。有扣就按「有扣款」，會直接記好並確認；金額不同先改金額。</p>
+<ul class="noted">
+{{range .Due}}{{$due := .}}<li class="card" id="{{.Key}}">
+<div class="noted-head"><strong id="{{.Key}}-name">{{.Name}}</strong>{{template "charge-amount" .Amount}}</div>
+<div class="muted small" id="{{.Key}}-day">{{.Day}}・{{.Account}}</div>
+{{template "refused" .Refused}}{{range .Maybe}}<form class="due-maybe" method="post" action="{{$due.Href}}/link"><input type="hidden" name="token" value="{{$.Token}}"><input type="hidden" name="transaction" value="{{.ID}}"><span class="small">可能已經記了：{{.Day}} {{.Name}}{{with .Amount}} {{template "amount" .}}{{end}}</span><button type="submit" aria-label="就是這筆：{{.Day}} {{.Name}}，{{$due.Name}} {{$due.Day}}">就是這筆</button></form>
+{{end}}<div class="noted-actions">
+<form class="due-charged" method="post" action="{{.Href}}/charged"><input type="hidden" name="token" value="{{$.Token}}"><input type="hidden" name="terms" value="{{.Terms}}">{{range .Maybe}}<input type="hidden" name="seen" value="{{.ID}}">{{end}}<label>金額（{{.Currency}}）<input type="text" name="amount" value="{{.Fill}}" inputmode="decimal" autocomplete="off" required aria-describedby="{{.Key}}-name {{.Key}}-day"></label><button class="button-primary" type="submit" aria-label="{{if .Maybe}}都不是，{{end}}有扣款：{{.Name}} {{.Day}}">{{if .Maybe}}都不是，有扣款{{else}}有扣款{{end}}</button>
+{{if .AsksForeign}}<label class="due-foreign"><input type="checkbox" name="foreign" value="1"{{if .Foreign}} checked{{end}}><span>國外交易，多記一筆手續費</span></label>
+{{end}}</form>
+<form method="post" action="{{.Href}}/skip"><input type="hidden" name="token" value="{{$.Token}}"><button type="submit" aria-label="這次沒扣：{{.Name}} {{.Day}}">這次沒扣</button></form>
+<form method="post" action="{{.Href}}/cancel"><input type="hidden" name="token" value="{{$.Token}}"><button type="submit" aria-label="已取消：{{.Name}}">已取消</button></form>
+</div>
+</li>
+{{end}}</ul>
+{{else if .Due}}<p class="muted small">到今天為止該扣、帳本裡還找不到的。請 AI 記成草稿，或說那次沒有扣。</p>
 <div class="table-wrap compact">
 <table>
 <caption class="sr-only">到期還沒記的固定扣款</caption>
 <thead><tr><th scope="col">名稱</th><th scope="col" class="num">金額</th></tr></thead>
 <tbody>
-{{range .Due}}<tr><th scope="row">{{.Name}}<span class="line muted small">{{.Day}}</span>{{if .Maybe}}<span class="line muted small">有 {{.Maybe}} 筆支出可能就是它</span>{{end}}</th><td class="num">{{template "charge-amount" .Amount}}</td></tr>
+{{range .Due}}<tr><th scope="row">{{.Name}}<span class="line muted small">{{.Day}}</span>{{if .Maybe}}<span class="line muted small">有 {{len .Maybe}} 筆支出可能就是它</span>{{end}}</th><td class="num">{{template "charge-amount" .Amount}}</td></tr>
 {{end}}</tbody>
 </table>
 </div>
@@ -24,7 +39,16 @@
 
 {{if .Going}}<h2>還在扣的</h2>
 {{template "charges" .Going}}
-{{end}}{{if .Ended}}<h2>已經結束的</h2>
+{{if .Answers}}<details class="fold"><summary>取消一個固定扣款</summary>
+<form class="due-cancel" method="post" action="/app/recurring/cancel"><input type="hidden" name="token" value="{{$.Token}}">
+<label>哪一個<select name="charge" required>
+<option value="">請選擇</option>
+{{range .Cancel}}<option value="{{.Value}}">{{.Label}}</option>
+{{end}}</select></label>
+<button type="submit">取消，之後不再到期</button>
+</form>
+</details>
+{{end}}{{end}}{{if .Ended}}<h2>已經結束的</h2>
 {{template "charges" .Ended}}
 {{end}}{{else}}<p class="empty">還沒有設定固定扣款。</p>
 {{end}}

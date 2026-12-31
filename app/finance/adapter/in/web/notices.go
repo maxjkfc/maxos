@@ -4,8 +4,10 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 
 	"github.com/maxjkfc/maxos/app/finance/domain/model"
@@ -29,6 +31,8 @@ const (
 
 	// noticeDueDays is how many days ahead a payment due day is worth a notice.
 	noticeDueDays = 14
+	// noticeCharges is how many of the recurring charges that are due a notice names.
+	noticeCharges = 4
 	// noticeCategories is how many of the categories a notice of the spending names.
 	noticeCategories = 3
 	// noticeMonths is how many months of the net worth are read: this one, for how it moved,
@@ -102,6 +106,10 @@ func (h *handlers) overview(r *http.Request) (webserver.Page, error) {
 	if err != nil {
 		return webserver.Page{}, fail(err)
 	}
+	charges, err := h.p.GetRecurringCharges.GetRecurringCharges(ctx)
+	if err != nil {
+		return webserver.Page{}, fail(err)
+	}
 	names, err := h.loadRefs(ctx, needAccounts|needCategories)
 	if err != nil {
 		return webserver.Page{}, fail(err)
@@ -126,6 +134,7 @@ func (h *handlers) overview(r *http.Request) (webserver.Page, error) {
 	for _, n := range []*notice{
 		invoices,
 		dueNotice(names, today, cards),
+		chargesNotice(charges, h.answers),
 		draftsNotice(names, drafts),
 		spendingNotice(names, report),
 		savedNotice(names, worth.Savings),
@@ -158,6 +167,34 @@ func dueNotice(r *refs, today time.Time, cards []cardStatements) *notice {
 	}
 	if len(n.Lines) == 0 {
 		return nil
+	}
+	return &n
+}
+
+// chargesNotice asks whether the recurring charges that are due were charged, when the
+// ledger does not have them.
+func chargesNotice(in usecase.GetRecurringChargesOutput, answers bool) *notice {
+	if len(in.Due) == 0 {
+		return nil
+	}
+	names := make(map[uuid.UUID]string, len(in.Charges))
+	for _, c := range in.Charges {
+		names[c.ID] = c.Name
+	}
+	var said []string
+	for _, d := range in.Due[:min(len(in.Due), noticeCharges)] {
+		said = append(said, names[d.ChargeID]+"（"+webserver.FormatDate(d.DueOn)+"）")
+	}
+	n := notice{
+		Topic: "固定扣款", Say: "有 " + countText(len(in.Due)) + " 筆固定扣款到期了，扣了嗎？", Sub: strings.Join(said, "、"),
+		Href: recurringHref, Link: "查看固定扣款",
+	}
+	if len(in.Due) > noticeCharges {
+		n.Sub += "等"
+	}
+	n.Sub += "，帳本裡還找不到。"
+	if answers {
+		n.Link = "去回答"
 	}
 	return &n
 }
