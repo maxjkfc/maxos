@@ -281,6 +281,36 @@ func TestTheFormOffersFirstWhatWasUsedTheMostTimes(t *testing.T) {
 			t.Errorf("%s in %s is noted as %s in %s, want %s", tt.account, tt.currency, got.Account, got.Currency, tt.want)
 		}
 	}
+	// The page says with each card what it said the currency is, and that is what is
+	// noted: not what the account is used in the most by the time the form is sent.
+	wantIn(t, page, `<input type="hidden" name="usual" value="USD|現金">`, `<input type="hidden" name="usual" value="TWD|信用卡">`)
+	said := anExpense(fieldAccount, "現金", fieldCurrency, "auto", fieldKey, seqID(70).String())
+	said[fieldUsual] = []string{"TWD|信用卡", "TWD|現金"}
+	s.send("/app/expenses", said)
+	if got := n.noted[len(n.noted)-1]; got.Currency != "TWD" {
+		t.Errorf("a form whose card said TWD is noted in %s", got.Currency)
+	}
+	// A transfer is in the currency of the account it takes from.
+	s.send("/app/expenses", url.Values{
+		fieldKind: {"transfer"}, fieldKey: {seqID(71).String()}, fieldAmount: {"5"}, fieldCurrency: {"auto"},
+		fieldAccount: {"現金"}, fieldTo: {"活期戶頭"}, fieldDate: {"2026-11-13"},
+	})
+	if len(n.transfers) != 1 || n.transfers[0].Instrument != "USD" {
+		t.Errorf("a transfer from cash is noted as %+v, want it in USD", n.transfers)
+	}
+	// A form that is refused comes back leaving the currency to the account still.
+	res := s.send("/app/expenses", anExpense(fieldAmount, "x", fieldCurrency, "auto"))
+	if next := res.Header.Get("Location"); refusedFor(res) != "amount" || !strings.Contains(next, "currency=auto") || strings.Contains(next, "usual=") {
+		t.Errorf("a refused form that left the currency to the account goes to %q", next)
+	}
+	// An account that moved something that is no currency the most is in the currency it
+	// was used in the most.
+	f.instruments = append(f.instruments, usecase.Instrument{ID: seqID(91), Code: "BTC", Name: "比特幣", Kind: "crypto", Decimals: 8})
+	f.use.In[cash] = map[uuid.UUID]int{seqID(91): 9, usd: 2, twd: 1}
+	page = f.writingSite(t, &notes{}).page(expenseHref)
+	if got := in("現金"); got != "USD" {
+		t.Errorf("an account that moved coins the most is in %s, want USD", got)
+	}
 
 	// An account is first for what the form does with it: what pays the most is not where
 	// an income goes, nor what a transfer takes from.

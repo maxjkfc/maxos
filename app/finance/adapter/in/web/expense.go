@@ -630,15 +630,23 @@ type accountCard struct {
 // which are in capitals.
 const currencyAuto = "auto"
 
+// fieldUsual is, once for each account of the form, the currency its card says and its
+// name after a bar: a form that leaves the currency to the account is noted in what the
+// page said, and not in what the account is used in the most by the time it is sent.
+const fieldUsual = "usual"
+
 // usualCurrencies is the currency each account is used in the most, by the name of the
-// account and for those used of late only: one that is not offered any more is left out,
-// and usualCurrency answers the base currency for it.
+// account and for those used of late only. Only the currencies that are offered count: an
+// account that moved coins or shares the most is in the currency it was used in the most.
 func usualCurrencies(r *refs, use usecase.GetUseOutput) map[string]string {
+	offered := func(id uuid.UUID) bool {
+		i, ok := r.instruments[id]
+		return ok && i.IsCurrency && i.ArchivedAt == nil
+	}
 	out := make(map[string]string, len(use.In))
 	for id := range use.In {
-		instrument, ok := model.Use(use).Usual(id)
-		if i, found := r.instruments[instrument]; ok && found && i.IsCurrency && i.ArchivedAt == nil {
-			out[r.accountName(id)] = i.Code
+		if instrument, ok := model.Use(use).Usual(id, offered); ok {
+			out[r.accountName(id)] = r.code(instrument)
 		}
 	}
 	return out
@@ -870,9 +878,18 @@ func (h *handlers) note(r *http.Request, kind string, known bool) (string, error
 	case kind == entryTransfer && account == to:
 		return "", refusal("same")
 	}
-	// Left to the account, the currency is the one the account is used in the most: of a
-	// transfer, the account it takes from.
+	// Left to the account, the currency is the one its card said: of a transfer, that of
+	// the account it takes from. A form that says none of it (it was not made by the page)
+	// is noted in what the account is used in the most now.
 	if currency == currencyAuto {
+		currency = ""
+		for _, said := range f[fieldUsual] {
+			if code, name, ok := strings.Cut(said, "|"); ok && name == account {
+				currency = code
+			}
+		}
+	}
+	if currency == "" {
 		names, err := h.loadRefs(r.Context(), needAccounts)
 		if err != nil {
 			return "", fail(err)

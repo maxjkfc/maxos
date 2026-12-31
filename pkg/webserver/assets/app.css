@@ -2795,8 +2795,10 @@ table.wide {
    in is on the left, down to the button, which is seen without going down the page; the
    accounts are beside it, in rows and not in one that a mouse pushes badly, as tall as
    the left is and going down inside that, the ones used the most at the top. A transfer
-   has the two rows of accounts side by side. */
+   has the two rows of accounts side by side. A browser that cannot tell which part holds
+   the accounts keeps the one column, which works. */
 @media (min-width: 60rem) {
+  @supports selector(:has(*)) {
   .entry.entry-main {
     grid-template-columns: minmax(0, 26rem) minmax(0, 1fr);
     grid-template-rows: repeat(4, auto) 1fr;
@@ -2843,7 +2845,8 @@ table.wide {
     grid-template-columns: repeat(auto-fill, minmax(9.25rem, 1fr));
     align-content: start;
     margin: 0;
-    padding: 0.3rem 0.5rem 0.3rem 0.3rem;
+    /* Room for the ring of the card the keyboard is on, which the edge would cut. */
+    padding: 0.45rem 0.5rem 0.45rem 0.45rem;
     overflow: hidden auto;
     scroll-snap-type: none;
     scrollbar-width: thin;
@@ -2852,6 +2855,7 @@ table.wide {
   .entry-main .acct-face {
     width: auto;
     height: 100%;
+  }
   }
 }
 

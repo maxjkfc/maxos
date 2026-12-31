@@ -31,13 +31,17 @@ func NewUse() Use {
 	}
 }
 
-// Usual is the instrument an account was used in the most times, and whether it was used
-// at all. Of those used as often it is the base currency, or else the one of the least id,
-// so that it is the same each time.
-func (u Use) Usual(account uuid.UUID) (uuid.UUID, bool) {
+// Usual is the instrument an account was used in the most times, of those that among
+// says count (all of them when it is nil), and whether it was used in any. Of those used
+// as often it is the base currency, or else the one of the least id, so that it is the
+// same each time.
+func (u Use) Usual(account uuid.UUID, among func(instrument uuid.UUID) bool) (uuid.UUID, bool) {
 	var usual uuid.UUID
 	most := 0
 	for instrument, times := range u.In[account] {
+		if among != nil && !among(instrument) {
+			continue
+		}
 		better := times > most
 		if times == most && usual != BaseCurrencyID {
 			better = instrument == BaseCurrencyID || instrument.String() < usual.String()
