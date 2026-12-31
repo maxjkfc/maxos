@@ -20,8 +20,8 @@
   color-scheme: light dark;
   /* How wide the column of the menu is at the side of a wide screen. */
   --side: clamp(13rem, 17vw, 16rem);
-  /* How high what is pressed is, and the button that sends a form; and the smallest
-     type of the pages. */
+  /* How high what is pressed is, and the buttons of a form that is filled in (.entry);
+     and the least that the code of an instrument is written at. */
   --press: 2.5rem;
   --send: 3rem;
   --least: 0.75rem;
@@ -936,8 +936,8 @@ p {
 /* Links that look like buttons, and the filter form */
 
 /* Every button is of one height, whatever it holds and whether it is a link or a button:
-   its words are in its middle, and on one line. The button that sends a form is the one
-   that is higher (--send). */
+   its words are in its middle, and on one line. The buttons of a form that is filled in
+   (.entry) are the ones that are higher (--send). */
 .button,
 button {
   display: inline-flex;
@@ -1050,13 +1050,6 @@ button:hover {
   background: var(--hover);
 }
 
-/* Under a finger it is as high as a finger needs. */
-@media (pointer: coarse) {
-  .spans a {
-    padding-block: 0.6rem;
-  }
-}
-
 .spans a:focus-visible {
   outline-offset: -3px;
 }
@@ -1081,7 +1074,7 @@ button:hover {
 }
 
 .range input {
-  min-height: 2.25rem;
+  min-height: var(--press);
   padding: 0.3rem 0.5rem;
   font: inherit;
   font-size: 0.9375rem;
@@ -1127,7 +1120,7 @@ button:hover {
   appearance: none;
   -webkit-appearance: none;
   width: 100%;
-  min-height: 2.5rem;
+  min-height: var(--press);
   padding: 0.5rem 2.25rem 0.5rem 0.75rem;
   font: inherit;
   font-weight: 400;
@@ -1309,7 +1302,7 @@ thead .num {
 }
 
 /* The code of what an amount is of is smaller than the amount, and never smaller than
-   the smallest type of the pages (--least): beside a small figure it is as large as it. */
+   --least: beside a small figure it is as large as it. */
 .unit {
   color: var(--muted);
   font-family: var(--figure);
@@ -1629,7 +1622,6 @@ details code {
   flex-wrap: wrap;
   align-items: baseline;
   gap: 0.25rem 0.75rem;
-  margin-top: 0.8rem;
 }
 
 .budget-head h3 {
@@ -2581,7 +2573,7 @@ table.wide {
 .card-details th a,
 .zero-accounts li a,
 .in-card .balances th a,
-table th a,
+table:not(.tx) th a,
 .notice-more a,
 main > p.small a {
   display: inline-block;
@@ -3664,8 +3656,6 @@ html:has(.entry-main .entry-submit) {
 }
 
 .entry-main .entry-submit button {
-  min-height: var(--send);
-  font-size: 1rem;
   border-radius: var(--tile);
 }
 
