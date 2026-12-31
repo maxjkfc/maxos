@@ -155,7 +155,13 @@ func (h *handlers) spending(r *http.Request) (webserver.Page, error) {
 	if !to.Equal(current) {
 		trendTitle = fmt.Sprintf("%s 到 %s 每月的支出", webserver.FormatMonth(from), webserver.FormatMonth(to))
 	}
-	v := buildSpending(names, p.title(), selected, current, spent, trend.Months, trendTitle)
+	// On its last day a month is over, as the comparison of the page has it: none is
+	// marked as not over then.
+	unfinished := current
+	if !today.Before(model.LastDayOf(today)) {
+		unfinished = time.Time{}
+	}
+	v := buildSpending(names, p.title(), selected, unfinished, spent, trend.Months, trendTitle)
 	v.Begun, v.UnderWay = !today.Before(p.Days.From), p.Days.Contains(today)
 	v.Nav = p.nav("/app/spending", nil, today)
 	if compared != nil {

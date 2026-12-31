@@ -138,6 +138,11 @@ func TestTheSpendingOfAPeriod(t *testing.T) {
 	wantIn(t, between(past, "<caption>各類別的支出和子類別</caption>", "</table>"), `<th scope="row">飲食</th>`)
 	wantNotIn(t, past, "算到今天為止")
 	wantIn(t, s.page("/app/spending"), "算到今天為止", `2026-11</a> <span class="muted small">未滿</span>`)
+	// On its last day the month is over, here as in the comparison.
+	today := f.now
+	f.now = date(2026, 11, 30)
+	wantNotIn(t, s.page("/app/spending"), "未滿")
+	f.now = today
 
 	// A period to come says so, as the dashboard does.
 	coming := s.page("/app/spending?view=day&on=2026-12-01")
