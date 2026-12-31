@@ -3088,24 +3088,55 @@ table.wide {
   box-shadow: 0 1rem 1.25rem -1.1rem var(--accent-glow);
 }
 
+/* The currency is left to the account nearly always, and the card of each account says
+   which that is: so it is a quiet line under the amount, of words and a mark that it
+   opens, and not a control with an edge. It is as high as a finger needs all the same. */
 .entry-main .currency-field {
   display: inline-flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: 0.3rem;
+  font-size: 0.8125rem;
+}
+
+.entry-main .currency-field span {
+  font-size: inherit;
 }
 
 .entry-main .currency-field select {
+  appearance: none;
+  -webkit-appearance: none;
+  /* As wide as the currency it says, where a browser can; as the longest elsewhere. */
+  field-sizing: content;
   width: auto;
-  min-height: var(--pill);
-  padding: 0 0.4rem 0 0.85rem;
-  font-size: var(--pill-text);
+  min-height: 2.75rem;
+  padding: 0 1.15rem 0 0.3rem;
+  font-size: inherit;
   font-weight: 600;
-  border-radius: 999px;
+  color: var(--muted);
+  background-color: transparent;
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position: calc(100% - 0.6rem) 52%, calc(100% - 0.3rem) 52%;
+  background-size: 0.3rem 0.3rem;
+  background-repeat: no-repeat;
+  border-color: transparent;
+  border-radius: 0.6rem;
+  cursor: pointer;
+}
+
+.entry-main .currency-field select:hover {
+  color: var(--text);
+}
+
+/* A currency that was chosen, and is not the account's, is said as loud as the text. */
+@supports selector(:has(*)) {
+  .entry-main .currency-field:has(option:not([value="auto"]):checked) select {
+    color: var(--text);
+  }
 }
 
 /* A phone zooms in on a list whose text is smaller than this. */
 @media (pointer: coarse) {
-  .entry-main .currency-field select {
+  .entry-main .currency-field {
     font-size: 1rem;
   }
 }
