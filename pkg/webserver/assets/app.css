@@ -461,7 +461,6 @@ summary:focus-visible {
       inset-inline: 0;
       inset-block-end: 0;
       z-index: 20;
-      max-width: none;
       padding: 0 max(0.25rem, env(safe-area-inset-right)) env(safe-area-inset-bottom) max(0.25rem, env(safe-area-inset-left));
       background: var(--header);
       border-top: 1px solid var(--border);
@@ -611,7 +610,6 @@ summary:focus-visible {
   }
 
   .site-nav {
-    max-width: none;
     margin: 0 0 1rem;
     padding: 0;
   }
@@ -760,13 +758,18 @@ summary:focus-visible {
 /* The page is what the queries of its parts measure: beside the column it is narrower
    than the screen, and a part is laid out by the room the page has, not the screen.
    It has the whole width there is, however wide the screen: only what is read as
-   prose is kept to a width that reads well. */
+   prose is kept to a width that reads well. Its sides are 1rem up to a screen of 75rem,
+   the widest that the queries of its parts were set for, and grow to 2rem from there. */
 main {
   container: main / inline-size;
-  padding: 0.5rem clamp(1rem, 2vw, 2rem) 3rem;
+  padding: 0.5rem clamp(1rem, 4vw - 2rem, 2rem) 3rem;
 }
 
-main > p {
+/* What stands where a list would be is as wide as the list, and is not prose. */
+main > p:where(:not(.empty)),
+.hero-sub,
+.hero-note,
+.why > p {
   max-width: 60rem;
 }
 
@@ -1161,8 +1164,11 @@ button:hover {
 
 /* Tables */
 
+/* A table is as wide as the page up to here: wider, a figure is too far from the name of
+   its row. The list of the transactions, which has the most columns, has no such end. */
 .table-wrap {
   overflow-x: auto;
+  max-width: 100rem;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
@@ -1623,8 +1629,8 @@ table.wide {
   min-width: 54rem;
 }
 
-/* A table of many columns has less room between them, so that all of it is seen in the
-   widest the page gets. The selectors are no stronger than those of .stack below, which
+/* A table of many columns has less room between them, so that all of it is seen on a
+   screen that is not wide. The selectors are no stronger than those of .stack below, which
    come later and so decide what a cell is on a phone. */
 .dense th,
 .dense td {
@@ -1825,6 +1831,7 @@ table.wide {
    overflow-wrap, as the last resort. */
 
 .tx-wrap {
+  max-width: none;
   border-radius: var(--radius);
 }
 
@@ -2583,9 +2590,11 @@ table.wide {
   list-style: none;
 }
 
+/* Two beside each other from here, and more as the page is wider: a card is not so wide
+   that an amount is far from what it is of. */
 @container main (min-width: 58rem) {
   .notices {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(28rem, 100%), 1fr));
   }
 }
 
@@ -2759,9 +2768,17 @@ table.wide {
   }
 }
 
+/* A chart is a drawing of one size: on a wide page there are more beside each other,
+   and not two with half of each empty. */
+@container main (min-width: 92rem) {
+  .charts {
+    grid-template-columns: repeat(auto-fit, minmax(30rem, 1fr));
+  }
+}
+
 @container main (min-width: 58rem) {
   .groups {
-    columns: 2;
+    columns: 28rem;
   }
 }
 
@@ -2777,11 +2794,17 @@ table.wide {
 }
 
 /* Two parts side by side share the width of the page, the first never narrower than a
-   chart or a table of three columns is read at. */
+   chart or a table of three columns is read at, and never wider than a chart with some
+   room: the rest of a wide page is the second's. Two tables share it evenly, each as
+   wide as a table of a few columns needs. */
 @container main (min-width: 50rem) {
   .split {
-    grid-template-columns: minmax(24rem, 2fr) minmax(0, 3fr);
+    grid-template-columns: minmax(24rem, min(40%, 34rem)) minmax(0, 1fr);
     align-items: start;
+  }
+
+  .split.split-even {
+    grid-template-columns: repeat(2, minmax(0, 44rem));
   }
 
   .chart {
