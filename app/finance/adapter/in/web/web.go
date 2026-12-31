@@ -117,20 +117,23 @@ func NewRegistrar(p Ports) webserver.Registrar {
 	return func(site *webserver.Site) {
 		site.Templates(templateFS, "templates/*.gohtml")
 
-		site.Nav(webserver.NavItem{Order: 5, Key: navDashboard, Label: "儀表板", Href: dashboardHref})
-		site.Nav(webserver.NavItem{Order: 10, Key: navOverview, Label: "總覽", Href: "/app/"})
-		site.Nav(webserver.NavItem{Order: 11, Key: navAccounts, Label: "帳戶", Href: accountsHref})
-		site.Nav(webserver.NavItem{Order: 12, Key: navReview, Label: "月回顧", Href: "/app/review"})
-		site.Nav(webserver.NavItem{Order: 15, Key: navNetWorth, Label: "淨資產", Href: "/app/networth"})
-		site.Nav(webserver.NavItem{Order: 16, Key: navCashFlow, Label: "現金流", Href: "/app/cashflow"})
-		site.Nav(webserver.NavItem{Order: 17, Key: navInvestments, Label: "投資", Href: "/app/investments"})
-		site.Nav(webserver.NavItem{Order: 20, Key: navTransactions, Label: "交易", Href: "/app/transactions"})
-		site.Nav(webserver.NavItem{Order: 30, Key: navDrafts, Label: "草稿", Href: "/app/drafts"})
-		site.Nav(webserver.NavItem{Order: 40, Key: navCards, Label: "信用卡帳單", Href: "/app/cards"})
-		site.Nav(webserver.NavItem{Order: 50, Key: navBudgets, Label: "預算", Href: "/app/budgets"})
-		site.Nav(webserver.NavItem{Order: 60, Key: navSpending, Label: "支出", Href: "/app/spending"})
-		site.Nav(webserver.NavItem{Order: 65, Key: navRecurring, Label: "固定扣款", Href: "/app/recurring"})
-		site.Nav(webserver.NavItem{Order: 70, Key: navRewards, Label: "回饋", Href: "/app/rewards"})
+		// The first five are the tabs of a phone (webserver's navMain): with the pages that
+		// write they are 記帳, 圖片記帳, 確認草稿, 總覽 and 交易, as the user asked
+		// (2026-12-31), and the rest is behind 更多.
+		site.Nav(webserver.NavItem{Order: 4, Key: navOverview, Label: "總覽", Href: "/app/", Icon: "home"})
+		site.Nav(webserver.NavItem{Order: 5, Key: navTransactions, Label: "交易", Href: "/app/transactions", Icon: "list"})
+		site.Nav(webserver.NavItem{Order: 7, Key: navDashboard, Label: "儀表板", Href: dashboardHref, Icon: "bars"})
+		site.Nav(webserver.NavItem{Order: 11, Key: navAccounts, Label: "帳戶", Href: accountsHref, Icon: "wallet"})
+		site.Nav(webserver.NavItem{Order: 12, Key: navReview, Label: "月回顧", Href: "/app/review", Icon: "calendar"})
+		site.Nav(webserver.NavItem{Order: 15, Key: navNetWorth, Label: "淨資產", Href: "/app/networth", Icon: "trend"})
+		site.Nav(webserver.NavItem{Order: 16, Key: navCashFlow, Label: "現金流", Href: "/app/cashflow", Icon: "flow"})
+		site.Nav(webserver.NavItem{Order: 17, Key: navInvestments, Label: "投資", Href: "/app/investments", Icon: "candles"})
+		site.Nav(webserver.NavItem{Order: 30, Key: navDrafts, Label: "草稿", Href: "/app/drafts", Icon: "file"})
+		site.Nav(webserver.NavItem{Order: 40, Key: navCards, Label: "信用卡帳單", Href: "/app/cards", Icon: "card"})
+		site.Nav(webserver.NavItem{Order: 50, Key: navBudgets, Label: "預算", Href: "/app/budgets", Icon: "target"})
+		site.Nav(webserver.NavItem{Order: 60, Key: navSpending, Label: "支出", Href: "/app/spending", Icon: "pie"})
+		site.Nav(webserver.NavItem{Order: 65, Key: navRecurring, Label: "固定扣款", Href: "/app/recurring", Icon: "repeat"})
+		site.Nav(webserver.NavItem{Order: 70, Key: navRewards, Label: "回饋", Href: "/app/rewards", Icon: "gift"})
 
 		site.Get("/app/{$}", h.overview)
 		site.Get(accountsHref, h.accounts)
@@ -150,7 +153,8 @@ func NewRegistrar(p Ports) webserver.Registrar {
 		site.Get("/app/investments", h.investments)
 
 		if site.Writes() && p.NoteExpense != nil && p.NoteIncome != nil && p.NoteTransfer != nil && p.ListNotedDrafts != nil && p.ConfirmNotedDrafts != nil && p.DiscardNotedDraft != nil {
-			site.Nav(webserver.NavItem{Order: 1, Key: navExpense, Label: "記帳", Href: expenseHref})
+			site.Nav(webserver.NavItem{Order: 1, Key: navExpense, Label: "記帳", Href: expenseHref, Icon: "pen"})
+			site.Nav(webserver.NavItem{Order: 3, Key: navNoted, Label: "確認草稿", Href: notedHref, Icon: "check"})
 			site.Get(expenseHref, h.expenseForm)
 			site.Get(notedHref, h.noted)
 			site.Post("/app/expenses", h.noteEntry)
@@ -158,27 +162,27 @@ func NewRegistrar(p Ports) webserver.Registrar {
 			site.Post("/app/expenses/{id}/discard", h.discardNoted)
 		}
 		if site.Writes() && p.SetAccountRule != nil && p.GetAccountRules != nil && p.RemoveAccountRule != nil && p.SwitchAccountFee != nil {
-			site.Nav(webserver.NavItem{Order: 71, Key: navRules, Label: "規則", Href: rulesHref})
+			site.Nav(webserver.NavItem{Order: 71, Key: navRules, Label: "規則", Href: rulesHref, Icon: "sliders"})
 			site.Get(rulesHref, h.rules)
 			site.Post(rulesHref, h.setRule)
 			site.Post(rulesHref+"/{account}/remove", h.removeRule)
 			site.Post(rulesHref+"/{account}/fee", h.switchFee)
 		}
 		if site.Writes() && p.RequestAnalysis != nil && p.GetAnalysis != nil && p.ListAnalyses != nil {
-			site.Nav(webserver.NavItem{Order: 75, Key: navAnalyses, Label: "分析", Href: analysesHref})
+			site.Nav(webserver.NavItem{Order: 75, Key: navAnalyses, Label: "分析", Href: analysesHref, Icon: "spark"})
 			site.Get(analysesHref, h.analyses)
 			site.Post(analysesHref, h.requestAnalysis)
 			site.Get(analysesHref+"/{id}", h.analysis)
 		}
 		if site.Writes() && p.RequestScan != nil && p.GetScan != nil {
-			site.Nav(webserver.NavItem{Order: 2, Key: navScan, Label: "圖片記帳", Href: scanNewHref})
+			site.Nav(webserver.NavItem{Order: 2, Key: navScan, Label: "圖片記帳", Href: scanNewHref, Icon: "camera"})
 			site.Get(scanNewHref, h.scanNew)
 			site.PostFiles(scansHref, maxUpload, h.requestScan)
 			site.PostBody(shortcutHref, maxUpload, h.shortcutScan)
 			site.Get(scansHref+"/{id}", h.scan)
 		}
 		if site.Writes() && p.FetchInvoices != nil && p.GetInvoices != nil && p.GetInvoiceFetch != nil {
-			site.Nav(webserver.NavItem{Order: 3, Key: navInvoices, Label: "發票", Href: invoicesHref})
+			site.Nav(webserver.NavItem{Order: 6, Key: navInvoices, Label: "發票", Href: invoicesHref, Icon: "receipt"})
 			site.Get(invoicesHref, h.invoices)
 			site.Post(invoicesHref+"/fetch", h.fetchInvoices)
 		}
@@ -202,6 +206,7 @@ const (
 	navRecurring    = "recurring"
 	navCashFlow     = "cashflow"
 	navExpense      = "expense"
+	navNoted        = "noted"
 	navAnalyses     = "analyses"
 	navScan         = "scan"
 	navInvoices     = "invoices"

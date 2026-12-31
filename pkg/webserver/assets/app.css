@@ -44,6 +44,10 @@
   --on-accent: #171a1f;
   --hover: rgb(0 0 0 / 0.04);
   --glow: rgb(176 128 9 / 0.1);
+  /* The light that the accent throws under what is chosen, and the lines of the grid
+     behind the top of a page. */
+  --accent-glow: rgb(176 128 9 / 0.4);
+  --grid: rgb(0 0 0 / 0.045);
   --header: rgb(255 255 255 / 0.86);
   --mono: ui-monospace, "SF Mono", "JetBrains Mono", "Cascadia Mono", Menlo, Consolas, monospace;
   --radius: 6px;
@@ -84,6 +88,8 @@
     --on-accent: #0b0e11;
     --hover: rgb(255 255 255 / 0.05);
     --glow: rgb(240 185 11 / 0.09);
+    --accent-glow: rgb(240 185 11 / 0.5);
+    --grid: rgb(255 255 255 / 0.04);
     --header: rgb(11 14 17 / 0.82);
   }
 }
@@ -100,10 +106,39 @@ html {
 
 body {
   margin: 0;
+  /* The page takes the whole screen (viewport-fit=cover), and keeps clear of what the
+     device cuts out of it at the sides and the bottom. */
+  padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   background: var(--bg);
   color: var(--text);
   font: 16px/1.55 system-ui, -apple-system, "Segoe UI", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
   -webkit-font-smoothing: antialiased;
+}
+
+/* Behind every page, at the top of the screen and staying there when the page is scrolled:
+   a faint grid, as of a chart, with the light of the accent over it, that fades out a
+   little way down the screen. It is drawn, not content. */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background-image:
+    radial-gradient(42rem 16rem at 50% 0, var(--glow), transparent 70%),
+    linear-gradient(var(--grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+  background-size: 100% 100%, 1.75rem 1.75rem, 1.75rem 1.75rem;
+  -webkit-mask-image: linear-gradient(to bottom, #000, transparent 26rem);
+  mask-image: linear-gradient(to bottom, #000, transparent 26rem);
+}
+
+/* The drawings that the menu uses are kept here, out of sight, and used by name. */
+.sprite {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
 }
 
 ::selection {
@@ -161,13 +196,17 @@ summary:focus-visible {
 }
 
 .skip-link:focus {
-  left: 0.5rem;
+  left: max(0.5rem, env(safe-area-inset-left));
   top: 0.5rem;
 }
 
 /* Header and navigation */
 
+/* Its ground goes to the edges of the screen; what is in it keeps clear of what the device
+   cuts out at the sides, as the page does. */
 .site-header {
+  margin-inline: calc(-1 * env(safe-area-inset-left)) calc(-1 * env(safe-area-inset-right));
+  padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
   background: var(--surface);
   border-bottom: 1px solid var(--border);
 }
@@ -250,7 +289,7 @@ summary:focus-visible {
 
 .site-nav a {
   display: block;
-  padding: 0.5rem 0.7rem;
+  padding: 0.5rem 0.55rem;
   text-decoration: none;
   color: var(--muted);
   font-size: 0.9375rem;
@@ -282,6 +321,16 @@ summary:focus-visible {
   display: none;
 }
 
+/* A drawing stands with a name only where the menu is a bar of tabs. */
+.nav-icon {
+  display: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 /* Open, that list is a panel over the page, under the header. It is opened on a phone
    only, but stays open when the screen is turned and is wide: so what it looks like is
    not for a phone alone. */
@@ -290,7 +339,8 @@ summary:focus-visible {
   grid-template-columns: repeat(3, 1fr);
   position: fixed;
   inset: auto;
-  inset-inline: 0.5rem;
+  left: max(0.5rem, env(safe-area-inset-left));
+  right: max(0.5rem, env(safe-area-inset-right));
   inset-block-start: 5.75rem;
   width: auto;
   max-block-size: calc(100dvh - 7rem);
@@ -328,10 +378,34 @@ summary:focus-visible {
     white-space: nowrap;
   }
 
-  /* One row: the first few entries and a button, and the rest in a list that the button
-     opens over the page. A browser that cannot open one keeps the rows above. */
+  /* A bar of tabs at the bottom of the screen, as an app has, where a thumb is: the first
+     few entries and a button, each a drawing over its name, and the rest in a sheet that
+     the button opens over the page. The page is seen dimly through the bar, and ends
+     above it. A browser that cannot open the sheet keeps the rows above. */
   @supports selector(:popover-open) {
-    .site-nav ul {
+    body {
+      padding-bottom: calc(4rem + env(safe-area-inset-bottom));
+    }
+
+    /* What the keyboard goes to is scrolled clear of the bar, not left behind it. */
+    html {
+      scroll-padding-bottom: calc(4.5rem + env(safe-area-inset-bottom));
+    }
+
+    .site-nav {
+      position: fixed;
+      inset-inline: 0;
+      inset-block-end: 0;
+      z-index: 20;
+      max-width: none;
+      padding: 0 max(0.25rem, env(safe-area-inset-right)) env(safe-area-inset-bottom) max(0.25rem, env(safe-area-inset-left));
+      background: var(--header);
+      border-top: 1px solid var(--border);
+      -webkit-backdrop-filter: blur(14px) saturate(1.5);
+      backdrop-filter: blur(14px) saturate(1.5);
+    }
+
+    .site-nav > ul {
       flex-wrap: nowrap;
     }
 
@@ -339,38 +413,133 @@ summary:focus-visible {
       content: none;
     }
 
+    .site-nav > ul > li {
+      flex: 1 1 0;
+      min-width: 0;
+    }
+
     .site-nav .nav-more {
       display: block;
     }
 
+    .site-nav > ul > li > a,
     .site-nav .nav-more > button {
-      display: block;
+      position: relative;
+      display: grid;
+      justify-items: center;
+      gap: 0.2rem;
       width: 100%;
+      min-height: 3.5rem;
+      padding: 0.55rem 0.1rem 0.4rem;
       border: 0;
-      border-bottom: 2px solid transparent;
       border-radius: 0;
       background: none;
       color: var(--muted);
+      font-size: 0.6875rem;
+      font-weight: 500;
+      line-height: 1.2;
+    }
+
+    .site-nav .nav-more > button {
       anchor-name: --nav-more;
+    }
+
+    /* The ring is drawn inside a tab: outside it, it would be off the screen. */
+    .site-nav > ul > li > a:focus-visible,
+    .site-nav .nav-more > button:focus-visible {
+      outline-offset: -3px;
+    }
+
+    .site-nav .nav-icon {
+      display: block;
+      width: 1.4rem;
+      height: 1.4rem;
+    }
+
+    /* The tab of the page that is shown: its name in the colour of the text, its drawing
+       in the accent, and a short line of light over it. */
+    .site-nav > ul > li > a[aria-current="page"],
+    .site-nav .nav-more > button[aria-current] {
+      color: var(--text);
+      font-weight: 600;
+    }
+
+    .site-nav > ul > li > a[aria-current="page"] .nav-icon,
+    .site-nav .nav-more > button[aria-current] .nav-icon {
+      color: var(--accent);
+      filter: drop-shadow(0 0 0.4rem var(--accent-glow));
+    }
+
+    .site-nav > ul > li > a[aria-current="page"]::before,
+    .site-nav .nav-more > button[aria-current]::before {
+      content: "";
+      position: absolute;
+      inset-block-start: -1px;
+      width: 1.75rem;
+      height: 2px;
+      border-radius: 2px;
+      background: var(--accent);
+      box-shadow: 0 0 0.7rem var(--accent-glow);
     }
 
     .site-nav .nav-more-list {
       display: none;
     }
 
-    /* Under the button, where the browser can say so; under the header otherwise. */
+    /* The sheet: over the bar, where the browser can say so, or a little above the
+       bottom. Each entry is a tile, its drawing in a square of its own. */
     .site-nav .nav-more-list:popover-open {
-      inset-block-start: anchor(--nav-more bottom);
+      grid-template-columns: repeat(4, 1fr);
+      gap: 0.25rem;
+      inset-block-start: auto;
+      inset-block-end: calc(4.25rem + env(safe-area-inset-bottom));
+      inset-block-end: anchor(--nav-more top);
+      max-block-size: calc(100dvh - 9rem);
+      margin: 0 0 0.5rem;
+      padding: 0.75rem 0.4rem;
+      border-radius: 1rem;
+      box-shadow: 0 -0.5rem 2.5rem rgb(0 0 0 / 0.35), 0 0 0 1px var(--glow);
+    }
+
+    .site-nav .nav-more-list a {
+      display: grid;
+      justify-items: center;
+      gap: 0.4rem;
+      padding: 0.6rem 0.1rem;
+      border-bottom: 0;
+      border-radius: 0.75rem;
+      color: var(--text);
+      font-size: 0.75rem;
+    }
+
+    .site-nav .nav-more-list .nav-icon {
+      width: 2.75rem;
+      height: 2.75rem;
+      padding: 0.65rem;
+      border: 1px solid var(--border);
+      border-radius: 0.85rem;
+      background: var(--surface-2);
+      color: var(--accent);
+    }
+
+    .site-nav .nav-more-list a[aria-current="page"] .nav-icon {
+      border-color: var(--accent);
+      background: var(--accent);
+      color: var(--on-accent);
+      box-shadow: 0 0 1rem var(--accent-glow);
     }
   }
 }
 
-/* On the narrowest phones the row has less room around each name, so that it ends where
-   the screen does. */
-@media (max-width: 22rem) {
-  .site-nav a,
-  .site-nav .nav-more > button {
-    padding-inline: 0.3rem;
+/* The sheet comes up from the bar, for whoever did not ask for less motion. */
+@media (max-width: 40rem) and (prefers-reduced-motion: no-preference) {
+  .site-nav .nav-more-list:popover-open {
+    transition: opacity 0.18s var(--ease), translate 0.18s var(--ease);
+
+    @starting-style {
+      opacity: 0;
+      translate: 0 0.75rem;
+    }
   }
 }
 
@@ -2541,6 +2710,68 @@ table.wide {
 .entry button {
   min-height: 2.9rem;
   font-size: 1rem;
+}
+
+/* The form that notes a transaction is a panel of its own, with a line of light along its
+   top. The amount is what it is about: large figures in the fixed-width face on a line,
+   not in a box, and the currency a chip beside them. */
+.entry-main {
+  position: relative;
+  padding: 1.1rem 1rem 1rem;
+  background: linear-gradient(180deg, var(--surface-hi), var(--surface));
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+  box-shadow: 0 1.25rem 2.5rem -1.75rem rgb(0 0 0 / 0.55);
+}
+
+.entry-main::before {
+  content: "";
+  position: absolute;
+  inset-inline: 1.25rem;
+  inset-block-start: -1px;
+  height: 2px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, transparent, var(--accent), transparent);
+  box-shadow: 0 0 0.9rem var(--accent-glow);
+}
+
+.entry-main input,
+.entry-main select {
+  background-color: var(--surface-2);
+  border-radius: 0.65rem;
+}
+
+.entry-main .entry-amount input {
+  min-height: 3.5rem;
+  padding: 0.2rem 0.1rem;
+  font-family: var(--mono);
+  font-size: 2rem;
+  font-weight: 700;
+  background: none;
+  border: 0;
+  border-bottom: 2px solid var(--control-border);
+  border-radius: 0;
+  caret-color: var(--accent);
+}
+
+/* Being filled in, the line under the amount is of the accent, with its light under it;
+   the ring that every field has is there too, and is what shows where the keyboard is. */
+.entry-main .entry-amount input:focus {
+  border-bottom-color: var(--accent);
+  box-shadow: 0 0.7rem 1rem -0.9rem var(--accent-glow);
+}
+
+.entry-main .entry-amount select {
+  min-height: 3.5rem;
+  font-family: var(--mono);
+  font-weight: 600;
+  border-radius: 0.9rem;
+}
+
+.entry-main .button-primary {
+  border-radius: 0.75rem;
+  letter-spacing: 0.08em;
+  box-shadow: 0 0.7rem 1.4rem -0.7rem var(--accent-glow);
 }
 
 .notice {

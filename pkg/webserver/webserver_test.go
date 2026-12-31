@@ -137,7 +137,7 @@ func TestTheNavigationPastTheFirstEntriesIsOpenedFromAButton(t *testing.T) {
 		t.Fatalf("seven entries have no list that a button opens:\n%s", first[0])
 	}
 	// Five in the row, the button after them, and the two that are left in its list.
-	if strings.Count(first[0], "<li><a ") != 5 || !strings.Contains(first[0], `<button type="button" popovertarget="nav-more" aria-controls="nav-more">更多</button>`) ||
+	if strings.Count(first[0], "<li><a ") != 5 || !strings.Contains(first[0], `<button type="button" popovertarget="nav-more" aria-controls="nav-more"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#i-grid"/></svg>更多</button>`) ||
 		strings.Count(first[1], "<li><a ") != 2 || strings.Index(first[1], "more3") > strings.Index(first[1], "more4") {
 		t.Errorf("the entries are not five and then two behind the button:\n%s%s", first[0], first[1])
 	}

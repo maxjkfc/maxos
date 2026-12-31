@@ -89,7 +89,7 @@ func TestThePagesOfTheAnalysesAreOnlyWhereAModelCanBeAsked(t *testing.T) {
 			t.Errorf("%s: the navigation leads to the analyses", name)
 		}
 	}
-	if page := f.askingSite(t, &asks{}).page("/app/budgets"); !strings.Contains(page, `<a href="/app/analyses">分析</a>`) {
+	if page := f.askingSite(t, &asks{}).page("/app/budgets"); !strings.Contains(page, `<a href="/app/analyses"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#i-spark"/></svg>分析</a>`) {
 		t.Error("the navigation of a site with a model does not lead to the analyses")
 	}
 }
