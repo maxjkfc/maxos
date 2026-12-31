@@ -13,7 +13,9 @@
 //     that `tailscale serve` passed it on for the owner.
 //   - Every response carries the security headers (see Secure). The one that a
 //     browser may keep is the stylesheet (serveStylesheet).
-//   - A GET that asks for gzip is answered compressed (see compress).
+//   - A page is compressed for a GET that asks for gzip only when the browser says
+//     that this site or its user asked for it (see compress); the stylesheet, for
+//     any that asks for gzip.
 //   - Only GET (and HEAD) is served; any other method is 405. The pages that
 //     PagesThatWrite builds take forms as well (Site.Post): a POST is let through
 //     in one place (Site.methods), and only when a page of this site sent it with
