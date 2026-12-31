@@ -659,13 +659,13 @@ summary:focus-visible {
   }
 }
 
-/* The link that folds the column is of the column: where the menu is tabs there is
-   nothing to fold. */
+/* The link that folds the column is of the column: where the menu is tabs, and on
+   paper, there is nothing to fold, and nothing is folded. */
 .side-fold {
   display: none;
 }
 
-@media (min-width: 64rem) {
+@media screen and (min-width: 64rem) {
   .side-fold {
     display: flex;
     align-items: center;
@@ -709,7 +709,9 @@ summary:focus-visible {
     font-size: 0;
   }
 
-  .folded .nav-group-name {
+  /* Not in the box of the rest when it was opened on a narrow screen that was then
+     turned wide: it is still that box, with its headings. */
+  .folded .nav-more-list:not(:popover-open) .nav-group-name {
     height: 0;
     margin: 0 0.5rem;
     padding: 0;
@@ -747,7 +749,8 @@ summary:focus-visible {
 
 /* Under a finger an entry of the column is as high as a finger needs. */
 @media (min-width: 64rem) and (pointer: coarse) {
-  .site-nav a {
+  .site-nav a,
+  .side-fold {
     min-height: 2.75rem;
   }
 }

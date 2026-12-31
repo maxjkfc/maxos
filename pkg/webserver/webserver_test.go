@@ -124,7 +124,7 @@ func wantSecure(t *testing.T, what string, rec *httptest.ResponseRecorder) {
 func TestTheColumnAtTheSideIsFoldedByALinkAndStaysSo(t *testing.T) {
 	pages := build(t, &logBuffer{}, standard)
 	open := body(do(pages, http.MethodGet, "/app/items/1?a=1", true))
-	if !strings.Contains(open, "<body>") || !strings.Contains(open, `<a class="side-fold" href="/app/side?back=%2Fapp%2Fitems%2F1%3Fa%3D1&amp;to=folded">`) || !strings.Contains(open, "收合選單</a>") {
+	if !strings.Contains(open, "<body>") || !strings.Contains(open, `<a class="side-fold" href="/app/side?back=%2Fapp%2Fitems%2F1%3Fa%3D1&amp;to=folded">`) || !strings.Contains(open, "收合選單</a>") || strings.Contains(open, "<li title=") {
 		t.Fatalf("a page that was not folded has no link that folds it and comes back:\n%s", open)
 	}
 
@@ -144,26 +144,35 @@ func TestTheColumnAtTheSideIsFoldedByALinkAndStaysSo(t *testing.T) {
 	req.AddCookie(&http.Cookie{Name: "maxos_side", Value: "folded"})
 	kept := httptest.NewRecorder()
 	pages.ServeHTTP(kept, req)
-	if page := body(kept); !strings.Contains(page, `<body class="folded">`) || !strings.Contains(page, `href="/app/side?back=%2Fapp%2F&amp;to=open">`) || !strings.Contains(page, "展開選單</a>") {
+	// Folded, the names are not shown: each entry, and the link that opens the column,
+	// says its name when it is pointed at.
+	if page := body(kept); !strings.Contains(page, `<body class="folded">`) || !strings.Contains(page, `href="/app/side?back=%2Fapp%2F&amp;to=open" title="展開選單">`) || !strings.Contains(page, "展開選單</a>") ||
+		!strings.Contains(page, `<li title="你好"><a href="/app/"`) || !strings.Contains(page, `<li title="第二頁"><a href="/app/second"`) {
 		t.Errorf("the browser that folded it does not get it folded, with the link that opens it:\n%s", page)
 	}
 	if c := do(pages, http.MethodGet, "/app/side?back=%2Fapp%2F&to=open", true).Header().Get("Set-Cookie"); !strings.Contains(c, "maxos_side=;") || !strings.Contains(c, "Max-Age=0") {
 		t.Errorf("opening it sets %q, want the cookie taken away", c)
 	}
 
-	for _, back := range []string{"", "https://evil.example/app/", "//evil.example/app/", "/other", "/app", "/app/side?back=%2Fapp%2F&to=folded", "/app/\\evil"} {
+	for _, back := range []string{
+		"", "https://evil.example/app/", "//evil.example/app/", "/other", "/app", "/app/side?back=%2Fapp%2F&to=folded", "/app/\\evil",
+		// What a redirect would resolve to a place that is not a page, or to the fold again.
+		"/app/../other", "/app/..//evil.example", "/app/./side", "/app//side?to=folded", "/app/items/../../other", "app/", "/app/%zz",
+	} {
 		target := "/app/side?" + url.Values{"back": {back}, "to": {"folded"}}.Encode()
 		if got := do(pages, http.MethodGet, target, true).Header().Get("Location"); got != "/app/" {
 			t.Errorf("back=%q goes to %q, want the first page of the site", back, got)
 		}
 	}
-	// A page that refuses what it was asked with does not carry it in the link, and no
-	// link carries an address of any length.
-	if refused := body(do(pages, http.MethodGet, "/app/items/bad?x=secret", true)); strings.Contains(refused, "secret") || !strings.Contains(refused, `href="/app/side?back=%2Fapp%2Fitems%2Fbad&amp;to=folded"`) {
-		t.Errorf("the page of an error carries what it was asked with:\n%s", refused)
+	// A page that refuses what it was asked with carries none of it in the link, the path
+	// no more than the rest, and no link carries an address of any length.
+	for _, target := range []string{"/app/items/bad?x=marker", "/app/marker-of-no-page", "/app/?x=marker" + strings.Repeat("a", 600)} {
+		if page := body(do(pages, http.MethodGet, target, true)); strings.Contains(page, "marker") || !strings.Contains(page, `href="/app/side?back=%2Fapp%2F&amp;to=folded"`) {
+			t.Errorf("GET %.40s: the link does not lead to the first page, or the page carries what it was asked with:\n%s", target, page)
+		}
 	}
-	if long := body(do(pages, http.MethodGet, "/app/?x="+strings.Repeat("a", 600), true)); strings.Contains(long, "aaaa") || !strings.Contains(long, `href="/app/side?back=%2Fapp%2F&amp;to=folded"`) {
-		t.Errorf("a long address is carried in the link:\n%s", long)
+	if long := body(do(pages, http.MethodGet, "/app/items/"+strings.Repeat("a", 600), true)); !strings.Contains(long, `href="/app/side?back=%2Fapp%2F&amp;to=folded"`) {
+		t.Errorf("a long path is carried in the link:\n%s", long)
 	}
 	if rec := do(pages, http.MethodGet, "/app/side?to=folded", false); rec.Code != http.StatusUnauthorized || rec.Header().Get("Set-Cookie") != "" {
 		t.Errorf("without signing in: %d, Set-Cookie %q", rec.Code, rec.Header().Get("Set-Cookie"))
@@ -198,8 +207,8 @@ func TestTheNavigationPastTheFirstEntriesIsOpenedFromAButton(t *testing.T) {
 	}
 	// Five in the row (the two, tab, more0 and more1), the button after them, and the six
 	// that are left in its box.
-	if strings.Count(first[0], "<li title=") != 5 || !strings.Contains(first[0], `>tab</a>`) || !strings.Contains(first[0], `<button type="button" popovertarget="nav-more" aria-controls="nav-more"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#i-grid"/></svg>更多</button>`) ||
-		strings.Count(first[1], "<li title=") != 6 || strings.Index(first[1], "more3") > strings.Index(first[1], "more4") {
+	if strings.Count(first[0], "<li><a ") != 5 || !strings.Contains(first[0], `>tab</a>`) || !strings.Contains(first[0], `<button type="button" popovertarget="nav-more" aria-controls="nav-more"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#i-grid"/></svg>更多</button>`) ||
+		strings.Count(first[1], "<li><a ") != 6 || strings.Index(first[1], "more3") > strings.Index(first[1], "more4") {
 		t.Errorf("the entries are not five and then six behind the button:\n%s%s", first[0], first[1])
 	}
 	// Those that name no group are first and have no heading; then each group once, where
@@ -217,7 +226,7 @@ func TestTheNavigationPastTheFirstEntriesIsOpenedFromAButton(t *testing.T) {
 		{`<div class="nav-group" role="group" aria-labelledby="nav-group-2">` + "\n" + `<p class="nav-group-name" id="nav-group-2">規則</p>`, []string{"b1"}},
 	} {
 		group := `<div class="nav-group"` + groups[i]
-		if want.heading == "" && strings.Contains(group, "nav-group-name") || !strings.Contains(group, want.heading) || strings.Count(group, "<li title=") != len(want.entries) {
+		if want.heading == "" && strings.Contains(group, "nav-group-name") || !strings.Contains(group, want.heading) || strings.Count(group, "<li><a ") != len(want.entries) {
 			t.Errorf("group %d is not %q with %q:\n%s", i, want.heading, want.entries, group)
 		}
 		for _, entry := range want.entries {

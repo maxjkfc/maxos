@@ -412,20 +412,36 @@ func fold(w http.ResponseWriter, r *http.Request) {
 		cookie.Value, cookie.MaxAge = "", -1
 	}
 	http.SetCookie(w, cookie)
-	back := r.URL.Query().Get("back")
-	if !strings.HasPrefix(back, Prefix+"/") || strings.ContainsAny(back, "\\\r\n") || strings.HasPrefix(back, foldPath) {
-		back = Prefix + "/"
+	http.Redirect(w, r, backOf(r.URL.Query().Get("back")), http.StatusSeeOther)
+}
+
+// backOf is where the fold goes back to: what it was given when that is a path under the
+// pages as it stands, with no host, nothing to resolve in it (a redirect resolves the
+// dots and the doubled slashes of a path, which could lead out of the pages or back to
+// the fold) and not the fold itself; the first page for anything else.
+func backOf(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "" || u.Host != "" || u.Opaque != "" || u.User != nil || strings.ContainsAny(raw, "\\\r\n") {
+		return Prefix + "/"
 	}
-	http.Redirect(w, r, back, http.StatusSeeOther)
+	clean := path.Clean(u.Path)
+	if strings.HasSuffix(u.Path, "/") {
+		clean += "/"
+	}
+	if clean != u.Path || !strings.HasPrefix(clean, Prefix+"/") || clean == foldPath {
+		return Prefix + "/"
+	}
+	return raw
 }
 
 // foldBack is the longest address the link of the fold carries back to.
 const foldBack = 512
 
 // foldOf says whether the request has the column folded, and the link that changes it,
-// which comes back to the page: with what it was asked with when the page is there and
-// that is short, and without it otherwise, since a page that refuses what it was given
-// does not repeat it and no page grows by what it was asked with.
+// which comes back to the page when the page is there, was asked for (a form that was
+// sent has no page at its path) and its address is short; to the first page otherwise,
+// since a page that refuses what it was given does not repeat it, the path no more than
+// the rest, and no page grows by what it was asked with.
 func foldOf(r *http.Request, status int) (bool, string) {
 	c, err := r.Cookie(foldCookie)
 	is := err == nil && c.Value == folded
@@ -434,10 +450,7 @@ func foldOf(r *http.Request, status int) (bool, string) {
 		to = "open"
 	}
 	back := r.URL.RequestURI()
-	if status != http.StatusOK || len(back) > foldBack {
-		back = r.URL.EscapedPath()
-	}
-	if len(back) > foldBack {
+	if status != http.StatusOK || r.Method != http.MethodGet && r.Method != http.MethodHead || len(back) > foldBack {
 		back = Prefix + "/"
 	}
 	return is, foldPath + "?" + url.Values{"back": {back}, "to": {to}}.Encode()
