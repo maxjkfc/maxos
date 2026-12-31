@@ -243,8 +243,6 @@ summary:focus-visible {
   align-items: center;
   gap: 0.25rem 1rem;
   padding: 0.6rem 1rem 0.15rem;
-  max-width: 76rem;
-  margin: 0 auto;
 }
 
 /* The name, with a mark of the accent before it. */
@@ -278,8 +276,6 @@ summary:focus-visible {
 }
 
 .site-nav {
-  max-width: 76rem;
-  margin: 0 auto;
   padding: 0 0.5rem;
 }
 
@@ -762,12 +758,16 @@ summary:focus-visible {
 /* Page */
 
 /* The page is what the queries of its parts measure: beside the column it is narrower
-   than the screen, and a part is laid out by the room the page has, not the screen. */
+   than the screen, and a part is laid out by the room the page has, not the screen.
+   It has the whole width there is, however wide the screen: only what is read as
+   prose is kept to a width that reads well. */
 main {
   container: main / inline-size;
-  max-width: 76rem;
-  margin: 0 auto;
-  padding: 0.5rem 1rem 3rem;
+  padding: 0.5rem clamp(1rem, 2vw, 2rem) 3rem;
+}
+
+main > p {
+  max-width: 60rem;
 }
 
 h1 {
