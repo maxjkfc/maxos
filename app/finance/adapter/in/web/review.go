@@ -22,7 +22,6 @@ type reviewView struct {
 	Before, Since amountView
 	Top, Rose     reviewCategories
 	Worth         *reviewWorth
-	Budgets       []reviewBudgetRow
 
 	Drafts, EarlierDrafts int
 	DraftsHref            string
@@ -45,12 +44,6 @@ type reviewWorth struct {
 	Total   amountView
 	Missing []string
 	Change  *netWorthChange
-}
-
-type reviewBudgetRow struct {
-	Area          string
-	Budget, Spent amountView
-	Over, Ahead   bool
 }
 
 // review reads the review of the month: that of last month when it is not said, since that is
@@ -117,9 +110,6 @@ func buildReview(r *refs, in usecase.MonthlyReview) reviewView {
 			row.Last = webserver.FormatDate(*a.Last)
 		}
 		v.Unreconciled = append(v.Unreconciled, row)
-	}
-	for _, b := range in.Budgets {
-		v.Budgets = append(v.Budgets, reviewBudgetRow{Area: b.Area, Budget: r.base(b.Budget), Spent: r.base(b.Spent), Over: b.Over, Ahead: b.Ahead && !b.Over})
 	}
 	return v
 }

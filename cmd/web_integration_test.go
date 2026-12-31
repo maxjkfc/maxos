@@ -315,27 +315,8 @@ func TestThePagesShowTheLedgerThroughTheRealWiring(t *testing.T) {
 			}
 			at = i
 		}
-		// What was spent this month, with the month before, the months of the year and the
-		// categories this month went to, by the amount: the rent, the shopping and the food.
-		wantIn("the spending", body,
-			`<p class="stat-figure"><span class="amt">`+money("23,940.00", "TWD")+`</span></p>`,
-			`上個月　<span class="amt">`+money("800.00", "TWD")+`</span>`,
-			`class="chart chart-columns"`, `class="chart chart-hbars"`,
-		)
-		top := body[strings.Index(body, `aria-labelledby="top-title"`):]
-		top = top[:strings.Index(top, "</section>")]
-		if rent, shopping, food := strings.Index(top, "房租"), strings.Index(top, "購物"), strings.Index(top, "飲食"); rent < 0 || rent > shopping || shopping > food {
-			t.Errorf("the categories of the month are not the rent, the shopping and the food, in that order:\n%s", top)
-		}
 		// Alice owes me what I lent.
 		wantIn("the dealings", body, `<span class="row-name">Alice</span>`, money("1,000.00", "TWD"), "對方欠我")
-		// Two drafts wait: a lunch of 450, and a withdrawal that moves 3,000 from one of my
-		// accounts to another: it changes no total, so only the lunch is in what confirming
-		// them would change.
-		wantIn("the drafts", body,
-			`<p class="stat-figure">2<span class="stat-unit"> 筆</span></p>`,
-			"<ul class=\"stat-nets\">\n<li><span class=\"amt\">"+money("−450.00", "TWD")+"</span></li>\n</ul>",
-		)
 		// The statement of the card that closed on the 5th is to be paid on the 20th, six days from the 14th, and the one that is
 		// open, which the link of "本期" goes to, is to be paid in December. The name is not a link, for there is one to each
 		// statement, that says whose it is.
@@ -345,11 +326,6 @@ func TestThePagesShowTheLedgerThroughTheRealWiring(t *testing.T) {
 			`<a href="/app/cards/`+card.String()+`?closing=2026-11-05" aria-label="好銀行信用卡 上一期的帳單">上一期</a>`,
 			`繳款日 <span class="nowrap">2026-11-20</span> <span class="due-in">6 天後</span>`, `期末餘額　<span class="amt">`+money("−3,300.00", "TWD"),
 			`繳款日 <span class="nowrap">2026-12-20</span> <span class="due-in">36 天後</span>`,
-		)
-		// What has been spent so far this month, which is not over, is beside the chart of the months, whose largest month is this one.
-		wantIn("the trend", body,
-			`本月（未滿）<strong><span class="amt">`+money("23,940.00", "TWD"),
-			`<text class="chart-scale" x="4" y="32" text-anchor="start">23,940.00 TWD</text>`,
 		)
 	})
 

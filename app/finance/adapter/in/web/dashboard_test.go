@@ -32,12 +32,7 @@ func TestThePeriodOfAPageIsWhatItsParametersSay(t *testing.T) {
 			for _, path := range []string{"/app/dashboard", "/app/transactions"} {
 				page := s.page(path + tt.query)
 				wantIn(t, page, "<strong>"+tt.title+"</strong>", `href="`+path+"?"+tt.prev+`" rel="prev"`)
-				// The dashboard lists what happened by today, which is the 21st of November.
-				to := tt.to
-				if today := date(2026, 11, 21); path == "/app/dashboard" && to.After(today) {
-					to = today
-				}
-				if in := f.listedIn; !in.From.Equal(tt.from) || !in.To.Equal(to) {
+				if in := f.listedIn; path == "/app/transactions" && (!in.From.Equal(tt.from) || !in.To.Equal(tt.to)) {
 					t.Errorf("%s lists from %v to %v", path, in.From, in.To)
 				}
 			}
@@ -93,10 +88,45 @@ func TestTheOtherSpansAreOfTodayWhenItIsInThePeriod(t *testing.T) {
 		`name="view" value="range"`, `name="status" value="draft"`, `name="from" value="2026-11-01"`, `name="to" value="2026-11-30"`)
 }
 
+// TestTheSpendingOfAPeriod: a month is read by its name and compared with other months; any
+// other period is read by its days and compared with none. The chart is by month either way,
+// and marks a month only when the period is one.
+func TestTheSpendingOfAPeriod(t *testing.T) {
+	f := newFake() // the 21st of November
+	s := f.site(t)
+
+	month := s.page("/app/spending?month=2026-10")
+	if in := f.spentIn; in.Days != nil || !in.Month.Equal(date(2026, 10, 1)) {
+		t.Errorf("a month asked for %+v", in)
+	}
+	wantIn(t, month, "<strong>2026-10</strong>", `href="/app/spending?month=2026-09" rel="prev"`, `<a href="/app/spending?month=2026-11">回到本月</a>`, `aria-current="true"><th`)
+	if n := f.calls["GetSpendingComparison"]; n != 1 {
+		t.Errorf("a month was compared %d times, want once", n)
+	}
+
+	clear(f.calls)
+	week := s.page("/app/spending?view=week&on=2024-03-06")
+	if in := f.spentIn; in.Days == nil || !in.Days.From.Equal(date(2024, 3, 4)) || !in.Days.To.Equal(date(2024, 3, 10)) {
+		t.Errorf("a week asked for %+v", in)
+	}
+	if !f.trendIn.From.Equal(date(2023, 4, 1)) || !f.trendIn.To.Equal(date(2024, 3, 1)) {
+		t.Errorf("the trend was asked from %v to %v, want the months that end with the week's", f.trendIn.From, f.trendIn.To)
+	}
+	wantIn(t, week, "<strong>2024-03-04 到 2024-03-10</strong>", "2024-03-04 到 2024-03-10 沒有支出。", `href="/app/spending?on=2024-02-26&amp;view=week" rel="prev"`, `<form class="range" method="get" action="/app/spending">`)
+	wantNotIn(t, week, "和之前比較", `aria-current="true"><th`)
+	if n := f.calls["GetSpendingComparison"]; n != 0 {
+		t.Errorf("a week was compared %d times", n)
+	}
+
+	// A year that today is in: the chart ends with this month.
+	s.page("/app/spending?view=year")
+	if !f.trendIn.To.Equal(date(2026, 11, 1)) {
+		t.Errorf("the trend ends %v, want this month", f.trendIn.To)
+	}
+}
+
 func TestTheDashboardOfAMonth(t *testing.T) {
 	f := newFake()
-	f.listed = []usecase.Transaction{lunchTransaction(1, date(2026, 11, 14), cash, "120")}
-	f.hasMore = true
 	amounts := func(income, rewards, expense, saved string) usecase.PeriodAmounts {
 		return usecase.PeriodAmounts{Income: dec(income), Rewards: dec(rewards), Expense: dec(expense), Saved: dec(saved)}
 	}
@@ -112,7 +142,7 @@ func TestTheDashboardOfAMonth(t *testing.T) {
 	wantIn(t, text,
 		"支出 1,500.00 TWD 之前 1,000.00 TWD ，相差 +500.00 TWD", "收入 1,000.00 TWD", "回饋 10.00 TWD", "存下來的錢 −490.00 TWD 之前 −100.00 TWD ，相差 −390.00 TWD",
 		"「之前」是 2026-10-01 到 2026-10-21，這段時間還沒過完，所以只比到同樣的進度",
-		"每日的支出", "2026-11-21（六） 1,000.00 500.00 +510.00", "房租 0.00 0.0% −200.00", "只列最近的 1 筆。",
+		"每日的支出", "2026-11-21（六） 1,000.00 500.00 +510.00", "房租 0.00 0.0% −200.00",
 	)
 	// What came in has a chart beside that of what was spent, of the same steps.
 	wantIn(t, text, "每日的收入")
@@ -124,29 +154,16 @@ func TestTheDashboardOfAMonth(t *testing.T) {
 	if n := strings.Count(saved, "chart-bar-below"); n != 2 {
 		t.Errorf("%d columns below nothing, want the one of the 20th in the wide chart and in the narrow one", n)
 	}
-	// The net worth has no chart until there is one, and is that of the months, not of the period.
-	wantIn(t, between(page, `id="worth-title"`, "</section>"), `href="/app/networth"`, "還沒有可以畫的淨資產")
-	f.worth = usecase.GetNetWorthOutput{Total: dec("1500"), Months: []usecase.NetWorthMonth{
-		{Month: date(2026, 10, 1), Total: dec("1000")}, {Month: date(2026, 11, 1), Total: dec("1500")},
-	}}
-	page = f.site(t).page("/app/dashboard")
-	wantIn(t, between(page, `id="worth-title"`, "</section>"), "10月: 1,000.00 TWD; 11月: 1,500.00 TWD", "今天", "1,500.00")
-	wantNotIn(t, between(page, `id="worth-title"`, "</section>"), "查不到價格")
-	// What has no price is not in the figure, and the page says which, today and of the months before.
-	f.worth.Months[0].Missing, f.worth.Months[1].Missing = []string{"ETH"}, []string{"BTC"}
-	// A month below nothing is drawn too, hanging from the line along zero.
-	f.worth.Months[0].Total = dec("-200")
-	gaps := between(f.site(t).page("/app/dashboard"), `id="worth-title"`, "</section>")
-	wantIn(t, textOf(gaps), "不含 BTC：查不到價格", "有的月份有標的查不到價格")
-	wantIn(t, gaps, "10月: −200.00 TWD（不完整）", "chart-bar-below")
-	for _, id := range []string{"steps-title", "income-steps-title", "saved-steps-title", "worth-title", "dashboard-expense-title", "dashboard-income-title", "dashboard-saved-title", "dashboard-worth-title"} {
+	// The net worth and the transactions have pages of their own.
+	wantNotIn(t, page, "worth-title", "dashboard-worth", "<table class=\"tx\"")
+	for _, id := range []string{"steps-title", "income-steps-title", "saved-steps-title", "dashboard-expense-title", "dashboard-income-title", "dashboard-saved-title"} {
 		if n := strings.Count(page, `id="`+id+`"`); n != 1 {
 			t.Errorf("id %s is on the page %d times, want once", id, n)
 		}
 	}
 	wantIn(t, page,
 		`href="/app/transactions?category=`+food.String()+`&amp;from=2026-11-01&amp;status=confirmed&amp;to=2026-11-21&amp;view=range">飲食`,
-		`href="/app/transactions?month=2026-11">查看全部交易`, `href="/app/dashboard?on=2026-11-21&amp;view=day"`,
+		`href="/app/dashboard?on=2026-11-21&amp;view=day"`,
 		`<tr class="current" aria-current="true"><th scope="row"><a href="/app/dashboard?on=2026-11-21`,
 	)
 	// On its last day a month is compared with the whole of the one before.
@@ -163,15 +180,10 @@ func TestADashboardOfOneDayHasNoStepsAndOneToComeNothing(t *testing.T) {
 	before := usecase.DayRange{From: date(2026, 11, 20), To: date(2026, 11, 20)}
 	f.report = usecase.PeriodReport{Days: day, Before: before, Begun: true, Step: "day", Steps: []usecase.PeriodStep{{Days: day}}}
 	page := s.page("/app/dashboard?view=day")
-	wantIn(t, page, "沒有已確認的支出", "2026-11-21（六） 沒有交易。")
+	wantIn(t, page, "沒有已確認的支出")
 	wantNotIn(t, page, "每日的支出", "還沒過完")
 	f.report = usecase.PeriodReport{Days: day, Step: "day"}
-	clear(f.calls)
 	wantIn(t, s.page("/app/dashboard?view=day&on=2026-12-01"), "2026-12-01（二） 還沒開始。")
-	// The net worth, whose prices may be waited for, is not asked for a period that shows none of it.
-	if n := f.calls["GetNetWorth"]; n != 0 {
-		t.Errorf("the net worth was read %d times for a period to come", n)
-	}
 }
 
 func TestTheListOfACategory(t *testing.T) {
@@ -188,14 +200,6 @@ func TestTheListOfACategory(t *testing.T) {
 	if res := s.get("/app/transactions?category=food"); res.Code != http.StatusBadRequest {
 		t.Errorf("a category that is no id = %d", res.Code)
 	}
-}
-
-// TestADashboardWithNothingYetLeadsToWhatIsToCome: an instalment later this month is in the list.
-func TestADashboardWithNothingYetLeadsToWhatIsToCome(t *testing.T) {
-	f := newFake()
-	f.report = usecase.PeriodReport{Begun: true, Step: "day"}
-	page := f.site(t).page("/app/dashboard")
-	wantIn(t, page, "到今天為止沒有交易。", `href="/app/transactions?month=2026-11">在交易頁查看`)
 }
 
 // TestTheFormsAndTheLinksOfAWeekKeepWhatIsChosen: a filter that is applied stays on the week, a
@@ -221,7 +225,4 @@ func TestAStepThatIsCutShortSaysItsDays(t *testing.T) {
 	page := f.site(t).page("/app/dashboard?view=range&from=2026-01-15&to=2026-03-02")
 	wantIn(t, page, `<a href="/app/dashboard?from=2026-01-15&amp;to=2026-01-31&amp;view=range">2026-01-15 到 2026-01-31</a>`,
 		`<a href="/app/dashboard?month=2026-02">2026-02</a>`, `2026-03-01 到 2026-03-02</a>`, ">1月</text>", ">3月</text>", "每月的支出")
-	if f.listedIn.Limit != latestRows {
-		t.Errorf("listed %d, want %d", f.listedIn.Limit, latestRows)
-	}
 }

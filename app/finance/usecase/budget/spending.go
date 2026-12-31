@@ -21,19 +21,33 @@ import (
 // The categories are for the domain to make of the rows of the repo
 // (model.TopLevelSpendingOfMonth): the top-level ones, the largest first, with the
 // subcategories under them, and their total.
+//
+// Days are read in place of a month in the same way: from the first of them to the
+// last or today, whichever is earlier, and not at all when the first is to come.
 func (s *Service) GetSpending(ctx context.Context, in usecase.GetSpendingInput) (usecase.GetSpendingOutput, error) {
-	if in.Month.IsZero() {
+	var (
+		out      usecase.GetSpendingOutput
+		topLevel []model.TopLevelSpending
+	)
+	switch {
+	case in.Days != nil:
+		rows, err := s.spentOn(ctx, *in.Days)
+		if err != nil {
+			return usecase.GetSpendingOutput{}, err
+		}
+		topLevel, out.Total = model.TopLevelSpendingOf(rows)
+	case in.Month.IsZero():
 		return usecase.GetSpendingOutput{}, model.ErrMonthRequired
+	default:
+		out.Month = model.MonthOf(in.Month)
+		rows, err := s.spentIn(ctx, out.Month, out.Month)
+		if err != nil {
+			return usecase.GetSpendingOutput{}, err
+		}
+		topLevel, out.Total = model.TopLevelSpendingOfMonth(out.Month, rows)
 	}
-	month := model.MonthOf(in.Month)
 
-	rows, err := s.spentIn(ctx, month, month)
-	if err != nil {
-		return usecase.GetSpendingOutput{}, err
-	}
-	topLevel, total := model.TopLevelSpendingOfMonth(month, rows)
-
-	out := usecase.GetSpendingOutput{Month: month, Total: total, TopLevel: make([]usecase.TopLevelSpending, len(topLevel))}
+	out.TopLevel = make([]usecase.TopLevelSpending, len(topLevel))
 	for i, t := range topLevel {
 		out.TopLevel[i] = usecase.TopLevelSpending{CategoryID: t.CategoryID, Total: t.Total, Own: t.Own}
 		for _, c := range t.Children {
@@ -82,6 +96,29 @@ func (s *Service) GetSpendingTrend(ctx context.Context, in usecase.GetSpendingTr
 		out.Months[i] = usecase.MonthSpending{Month: t.Month, Total: t.Total}
 	}
 	return out, nil
+}
+
+// spentOn returns what the repo adds up as spent on the days, up to today, in one
+// call. It asks for nothing when the first day is to come.
+func (s *Service) spentOn(ctx context.Context, days usecase.DayRange) ([]model.SpendingRow, error) {
+	if days.From.IsZero() || days.To.IsZero() {
+		return nil, model.ErrDateRangeRequired
+	}
+	from, to, today := model.DateOf(days.From), model.DateOf(days.To), model.DateOf(s.today())
+	if to.Before(from) {
+		return nil, fmt.Errorf("%w: from %s, to %s", model.ErrDateRangeReversed, from.Format(time.DateOnly), to.Format(time.DateOnly))
+	}
+	if today.Before(from) {
+		return nil, nil
+	}
+	if today.Before(to) {
+		to = today
+	}
+	rows, err := s.budgets.Spending(ctx, repo.SpendingFilter{From: &from, To: to})
+	if err != nil {
+		return nil, fmt.Errorf("get what was spent from %s to %s: %w", from.Format(time.DateOnly), to.Format(time.DateOnly), err)
+	}
+	return rows, nil
 }
 
 // spentIn returns what the repo adds up as spent in the months from first to last, up

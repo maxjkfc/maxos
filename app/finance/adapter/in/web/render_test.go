@@ -1206,7 +1206,6 @@ func TestTheReviewOfAMonth(t *testing.T) {
 		Spent:    usecase.ComparedSpending{Amount: dec("305"), LastMonth: dec("280"), SinceLastMonth: dec("25")},
 		Top:      []usecase.ReviewedCategory{{Name: "飲食", ComparedSpending: usecase.ComparedSpending{Amount: dec("300"), SinceLastMonth: dec("-7")}}},
 		NetWorth: &usecase.NetWorthMonth{Total: dec("9000"), Change: &usecase.NetWorthChange{Total: dec("-190"), Investment: dec("4"), FX: dec("6"), Other: dec("8")}},
-		Budgets:  []usecase.ReviewedBudget{{Area: "家庭", Budget: dec("200"), Spent: dec("210"), Over: true, Ahead: true}, {Area: "工作", Budget: dec("50"), Spent: dec("40"), Ahead: true}},
 		Drafts:   3, EarlierDrafts: 7, Unreconciled: []usecase.UnreconciledAccount{{Account: "現金", Last: new(date(2026, time.October, 1))}, {Account: "海妖"}},
 	}
 	page := s.page("/app/review")
@@ -1216,9 +1215,6 @@ func TestTheReviewOfAMonth(t *testing.T) {
 	wantIn(t, between(page, `id="hero-title"`, "</section>"), `amt neg">−200.00`, "收入", "100.00", "回饋", "305.00")
 	wantIn(t, page, "還有 3 筆草稿", "還有 7 筆草稿", `rel="next"`, "&#43;25.00", "280.00", "飲食", "−7.00", "9,000.00", "−190.00", "&#43;4.00", "&#43;6.00", "&#43;8.00", "上次對帳 2026-10-01", "海妖", "沒有對過帳", "月底的餘額還沒對過")
 	wantNotIn(t, page, "還沒過完")
-	if strings.Count(page, "badge-over") != 1 || strings.Count(page, "花得比時間快") != 1 {
-		t.Error("one budget is over, and the other is only ahead of time")
-	}
 
 	f.reviewed = usecase.MonthlyReview{NetWorth: &usecase.NetWorthMonth{Missing: []string{"BTC"}}}
 	current := s.page("/app/review?month=2026-11")

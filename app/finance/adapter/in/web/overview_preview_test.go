@@ -51,28 +51,6 @@ func numberOf(t *testing.T, text string) decimal.Decimal {
 	return n
 }
 
-// draftsOfTheBalances adds up, for each instrument, what the balances of the markup say the drafts
-// change in what the accounts hold: of each balance that has a confirmed part beside it, the amount
-// less the confirmed part, which is the whole of it when none is confirmed, as a reader works it
-// out. What is not yet due is not a balance, it has a label, and is not in it: the drafts do not
-// count the principal of instalment plans, which the page says.
-func draftsOfTheBalances(t *testing.T, markup string) map[string]decimal.Decimal {
-	t.Helper()
-	sums := map[string]decimal.Decimal{}
-	for _, line := range balanceLineMarkup.FindAllStringSubmatch(markup, -1) {
-		label, total, unit, confirmed, none := line[1], line[2], line[3], line[4], line[5]
-		if label != "" || (confirmed == "" && none == "") {
-			continue // not a balance, or a balance that no draft changes
-		}
-		drafts := numberOf(t, total)
-		if confirmed != "" {
-			drafts = drafts.Sub(numberOf(t, confirmed))
-		}
-		sums[unit] = sums[unit].Add(drafts)
-	}
-	return sums
-}
-
 func TestTheOverviewOfLedgerWithDraftsShowsWhatTheBalancesWouldBeAndWhatIsConfirmedOfThem(t *testing.T) {
 	f := newFake()
 	f.balances = []usecase.PreviewBalance{
@@ -94,7 +72,7 @@ func TestTheOverviewOfLedgerWithDraftsShowsWhatTheBalancesWouldBeAndWhatIsConfir
 		held(spareCard, usd, "0"),
 		{AccountID: oldSaving, InstrumentID: twd, Held: figure("0", "5"), Unbilled: figure("0", "0")},
 	}
-	// What the drafts change in what the accounts hold, as the card of them says it: the lunch, the
+	// What the drafts change in what the accounts hold: the lunch, the
 	// money into the checking account, the card and the old savings, the dollars and the yen.
 	f.drafts = usecase.GetDraftSummaryOutput{Count: 12, Amounts: []usecase.DraftAmount{
 		{InstrumentID: twd, Outflow: dec("2120"), Inflow: dec("49005"), Net: dec("46885")},
@@ -145,31 +123,6 @@ func TestTheOverviewOfLedgerWithDraftsShowsWhatTheBalancesWouldBeAndWhatIsConfir
 			t.Errorf("the card that nothing moves has a row of balances:\n%s", got)
 		}
 	})
-	// A reader works out what the drafts change from the balances: the amounts less what is
-	// confirmed of them. It has to be what the card of the drafts says that they change.
-	t.Run("the balances and the card of the drafts say the same of what the drafts change", func(t *testing.T) {
-		got := draftsOfTheBalances(t, rowsOf(balances))
-		says := map[string]decimal.Decimal{}
-		for _, p := range amountPairsOf(cardOf(t, page, "drafts-title")) {
-			says[p[1]] = numberOf(t, strings.TrimPrefix(p[0], "+"))
-		}
-		if len(got) == 0 || len(says) == 0 {
-			t.Fatalf("nothing to compare: %v from the balances, %v from the card", got, says)
-		}
-		for _, unit := range []string{"TWD", "USD", "JPY"} {
-			if want := says[unit]; !got[unit].Equal(want) {
-				t.Errorf("%s: the balances say the drafts change %s, and the card of the drafts says %s", unit, got[unit], want)
-			}
-		}
-		// Only what the drafts change has a confirmed part beside it, or is said to be none: the
-		// bitcoin, which none moves, are not among the instruments that they change.
-		if _, found := got["BTC"]; found || len(got) != 3 {
-			t.Errorf("the balances say the drafts change %v, want TWD, USD and JPY only", got)
-		}
-		// The principal of a plan is not in what the drafts change, which is of what an account holds. The
-		// card says where it is, which is the line of what is not yet due.
-		wantIn(t, cardOf(t, page, "drafts-title"), "未到期分期")
-	})
 	t.Run("the table of the balances keeps its roles for the phone, where it is not a table", func(t *testing.T) {
 		wantIn(t, balances, `<table class="balances" role="table">`, `<tr role="row">`, `<th scope="row" role="rowheader">`, `<td role="cell" class="num">`)
 	})
@@ -177,7 +130,6 @@ func TestTheOverviewOfLedgerWithDraftsShowsWhatTheBalancesWouldBeAndWhatIsConfir
 	// or a term that is cut in the middle, is read as two things: they are kept whole (§8 of the design).
 	t.Run("the link to the drafts and the term of what is not yet due are kept whole where a line breaks", func(t *testing.T) {
 		wantIn(t, hero, `<a class="nowrap" href="/app/transactions?from=2000-01-01&amp;periods=none&amp;status=draft&amp;to=2099-12-31&amp;view=range">查看草稿</a>`)
-		wantIn(t, cardOf(t, page, "drafts-title"), `<span class="nowrap">「未到期分期」</span>`)
 	})
 }
 
@@ -271,7 +223,7 @@ func TestTheOverviewOfLedgerWithNoDraftIsTheBalancesAndSaysNothingOfAPreview(t *
 	page := f.site(t).page("/app/accounts")
 
 	// The heading is the heading, and a balance is its amount and nothing more.
-	wantIn(t, page, `<h2 class="card-title" id="hero-title">帳戶餘額</h2>`, `<th scope="col" role="columnheader" class="num">餘額</th>`, "沒有等著確認的草稿。")
+	wantIn(t, page, `<h2 class="card-title" id="hero-title">帳戶餘額</h2>`, `<th scope="col" role="columnheader" class="num">餘額</th>`)
 	wantCell(t, balanceRow(page, cash), "num", "880.00 TWD")
 	wantCell(t, balanceRow(page, card), "num", "−500.00 TWD 未到期分期 −11,000.00 TWD")
 	wantNotIn(t, page, "預覽", "已確認 <span", "尚未確認", `class="pill`, "只列已確認的分期", "全是草稿")

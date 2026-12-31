@@ -30,7 +30,7 @@
 <h2 class="card-title" id="saved-steps-title">{{.StepLabel}}存下來的錢</h2>
 {{if .SavedChart}}<div class="chart-pair">{{.SavedChart}}{{.SavedChartNarrow}}</div>{{else}}<p class="stat-empty">每一段都沒有存下來的或少掉的錢。</p>{{end}}
 </section>{{end}}
-<section class="card{{if gt (len .Steps) 1}} card-beside{{end}}" aria-labelledby="categories-title">
+<section class="card" aria-labelledby="categories-title">
 <h2 class="card-title" id="categories-title">支出的類別</h2>
 {{if .Categories}}{{.Bars}}
 <details class="card-details"><summary>全部類別和之前比較</summary>
@@ -41,18 +41,6 @@
 {{end}}</tbody></table></div></details>
 {{else}}<p class="stat-empty">沒有已確認的支出。</p>{{end}}
 </section>
-<section class="card" aria-labelledby="worth-title">
-<div class="card-head"><h2 class="card-title" id="worth-title">每個月底的淨資產</h2><a class="card-link" href="{{.WorthHref}}">查看淨資產</a></div>
-{{if .Worth}}{{with .WorthNow}}<p class="chart-key"><span class="key-swatch" aria-hidden="true"></span>今天 <strong>{{template "amount" .}}</strong>{{with $.Data.WorthMissing}} <span class="muted small">不含 {{template "missing" .}}：查不到價格</span>{{end}}</p>
-{{end}}<div class="chart-pair">{{.Worth}}{{.WorthNarrow}}</div>
-<p class="stat-sub muted small">最近十二個月，不隨上面選的期間變。{{if .WorthGaps}}有的月份有標的查不到價格，沒有算進去：哪幾個月在淨資產頁。{{end}}</p>
-{{else}}<p class="stat-empty">還沒有可以畫的淨資產。</p>{{end}}
-</section>
 </div>
 {{else}}<p class="empty">{{.Nav.Title}} 還沒開始。</p>{{end}}
-
-<div class="card-head"><h2>交易</h2><a class="card-link" href="{{.List}}">{{if .HasMore}}查看全部交易{{else}}在交易頁查看{{end}}</a></div>
-{{if .Rows}}{{template "tx-table" .}}
-{{if .HasMore}}<p class="muted small">只列最近的 {{len .Rows}} 筆。</p>{{end}}
-{{else}}<p class="empty">{{if .UnderWay}}到今天為止沒有交易。{{else}}{{.Nav.Title}} 沒有交易。{{end}}</p>{{end}}
 {{end}}{{end}}

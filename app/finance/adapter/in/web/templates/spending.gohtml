@@ -1,9 +1,9 @@
 {{define "compared-cells"}}<th scope="row" role="rowheader" class="nowrap">{{.Name}}</th><td role="cell" data-label="這個月" class="num">{{.Amount.Text}}</td>{{if .ShowLastMonth}}<td role="cell" data-label="上個月（相差）" class="num">{{.LastMonth.Text}}<span class="line muted small"><span class="sr-only">相差 </span>{{.SinceLastMonth.Text}}</span></td>{{end}}{{if .ShowLastYear}}<td role="cell" data-label="去年同月（相差）" class="num">{{.LastYear.Text}}<span class="line muted small"><span class="sr-only">相差 </span>{{.SinceLastYear.Text}}</span></td>{{end}}{{end}}
 
 {{define "content"}}{{with .Data}}
-{{template "monthnav" .}}
+{{template "periodnav" .Nav}}
 {{if .Top}}<section class="card hero" aria-labelledby="hero-title">
-<h2 class="card-title" id="hero-title">{{.Month}} 的支出</h2>
+<h2 class="card-title" id="hero-title">{{.Nav.Title}} 的支出</h2>
 <p class="hero-figure">{{template "amount" .Total}}</p>
 <p class="hero-note muted small">統計已確認的支出，以本位幣金額計，算到今天為止，和預算的「已花」是同一個算法。</p>
 </section>
@@ -22,7 +22,7 @@
 {{end}}</table>
 </div>
 </div>
-{{else}}<p class="empty">{{.Month}} 沒有支出。</p>
+{{else}}<p class="empty">{{.Nav.Title}} 沒有支出。</p>
 {{end}}
 
 {{with .Compared}}<h2>和之前比較</h2>

@@ -23,25 +23,23 @@ const (
 	lastTwelveMonths = "最近十二個月每月的支出"
 )
 
-// spendingView is what was spent in a month, by category, and in each of the
+// spendingView is what was spent in a period, by category, and in each of the
 // months of the trend. Every chart has a table with the same numbers: the table is
 // what is read, the chart a picture of it.
 type spendingView struct {
-	Month   string
-	Prev    string
-	Next    string
-	Current string
-	Total   amountView
+	Nav   periodNav
+	Total amountView
 	// Top are the top-level categories, the largest first, each with the
 	// subcategories it is made of.
 	Top             []topCategoryView
 	ByCategoryChart template.HTML
 	// TrendTitle says which months the trend is of: the last twelve, or the twelve
-	// that end with the month that is looked at when that is not among them.
+	// that end with the month that the period ends in when that is not among them.
 	TrendTitle string
 	Trend      []trendRow
 	TrendChart template.HTML
-	// Compared is nil for a month to come.
+	// Compared is nil for a month to come, and for a period that is not a month: it is a
+	// month that is compared with other months.
 	Compared *comparedView
 }
 
@@ -93,22 +91,36 @@ type trendRow struct {
 // none of its subcategories.
 const ownLabel = "其他（直接記在這個類別）"
 
-// spending reads what was spent in the month, beside the months it is compared with, and in
-// the months of the chart: three calls and the list of categories.
+// spending reads what was spent in the period, which is this month when nothing says
+// otherwise, and in the months of the chart, and for a month the months it is compared
+// with: at most three calls and the list of categories.
 func (h *handlers) spending(r *http.Request) (webserver.Page, error) {
 	ctx := r.Context()
-	q, err := queryOf(r, "month")
+	q, err := queryOf(r, periodParams...)
 	if err != nil {
 		return webserver.Page{}, err
 	}
-	month, err := monthParam(q, h.today())
+	today := h.today()
+	p, err := periodParam(q, today)
 	if err != nil {
 		return webserver.Page{}, err
 	}
-	current := model.MonthOf(h.today())
-	from, to := trendWindow(month, current)
+	current := model.MonthOf(today)
+	// The chart is by month: it is of the month the period ends in, or of this one when
+	// today is in the period. Only a period that is a month is marked on it.
+	last := p.Days.To
+	if p.Days.Contains(today) {
+		last = today
+	}
+	from, to := trendWindow(model.MonthOf(last), current)
+	var selected time.Time
+	in := usecase.GetSpendingInput{Days: &usecase.DayRange{From: p.Days.From, To: p.Days.To}}
+	if p.Span == model.SpanMonth {
+		selected = p.Days.From
+		in = usecase.GetSpendingInput{Month: selected}
+	}
 
-	spent, err := h.p.GetSpending.GetSpending(ctx, usecase.GetSpendingInput{Month: month})
+	spent, err := h.p.GetSpending.GetSpending(ctx, in)
 	if err != nil {
 		return webserver.Page{}, fail(err)
 	}
@@ -116,9 +128,13 @@ func (h *handlers) spending(r *http.Request) (webserver.Page, error) {
 	if err != nil {
 		return webserver.Page{}, fail(err)
 	}
-	compared, err := h.p.GetSpendingComparison.GetSpendingComparison(ctx, usecase.GetSpendingComparisonInput{Month: month})
-	if err != nil {
-		return webserver.Page{}, fail(err)
+	var compared *usecase.GetSpendingComparisonOutput
+	if p.Span == model.SpanMonth {
+		out, err := h.p.GetSpendingComparison.GetSpendingComparison(ctx, usecase.GetSpendingComparisonInput{Month: selected})
+		if err != nil {
+			return webserver.Page{}, fail(err)
+		}
+		compared = &out
 	}
 	names, err := h.loadRefs(ctx, needCategories)
 	if err != nil {
@@ -129,11 +145,11 @@ func (h *handlers) spending(r *http.Request) (webserver.Page, error) {
 	if !to.Equal(current) {
 		trendTitle = fmt.Sprintf("%s 到 %s 每月的支出", webserver.FormatMonth(from), webserver.FormatMonth(to))
 	}
-	v := buildSpending(names, month, spent, trend.Months, trendTitle)
-	v.Compared = buildCompared(names, compared)
-	v.Prev = monthLink("/app/spending", month.AddDate(0, -1, 0))
-	v.Next = monthLink("/app/spending", month.AddDate(0, 1, 0))
-	v.Current = "/app/spending"
+	v := buildSpending(names, p.title(), selected, spent, trend.Months, trendTitle)
+	v.Nav = p.nav("/app/spending", nil, today)
+	if compared != nil {
+		v.Compared = buildCompared(names, *compared)
+	}
 	return webserver.Page{Name: "spending", Title: "支出", Nav: navSpending, Data: v}, nil
 }
 
@@ -150,12 +166,13 @@ func trendWindow(selected, current time.Time) (from, to time.Time) {
 	return from, to
 }
 
-// buildSpending lays out the month and the months of the trend. The use case gives
+// buildSpending lays out the period and the months of the trend. The use case gives
 // each top-level category with its total, what was spent on it itself and its
 // subcategories, so the page adds nothing up: the shares are shares of the total of
-// the month.
-func buildSpending(r *refs, month time.Time, spent usecase.GetSpendingOutput, months []usecase.MonthSpending, trendTitle string) spendingView {
-	v := spendingView{Month: webserver.FormatMonth(month), Total: r.base(spent.Total), TrendTitle: trendTitle}
+// the period, which title names. selected is the month marked in the trend, zero for
+// none.
+func buildSpending(r *refs, title string, selected time.Time, spent usecase.GetSpendingOutput, months []usecase.MonthSpending, trendTitle string) spendingView {
+	v := spendingView{Total: r.base(spent.Total), TrendTitle: trendTitle}
 
 	bars := make([]svgchart.Bar, 0, len(spent.TopLevel))
 	for _, t := range spent.TopLevel {
@@ -183,9 +200,9 @@ func buildSpending(r *refs, month time.Time, spent usecase.GetSpendingOutput, mo
 		v.Top = append(v.Top, top)
 		bars = append(bars, svgchart.Bar{Label: name, Value: t.Total, Text: top.Total.Text + " " + top.Total.Unit})
 	}
-	v.ByCategoryChart = svgchart.HBars(svgchart.Chart{ID: "by-category", Title: "這個月的支出（依類別）"}, bars)
+	v.ByCategoryChart = svgchart.HBars(svgchart.Chart{ID: "by-category", Title: title + " 的支出（依類別）"}, bars)
 
-	rows, columns := trendBars(r, months, month)
+	rows, columns := trendBars(r, months, selected)
 	v.Trend = rows
 	v.TrendChart = svgchart.Columns(svgchart.Chart{ID: "trend", Title: trendTitle}, columns)
 	return v

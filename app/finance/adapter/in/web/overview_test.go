@@ -179,8 +179,8 @@ func TestTheOverview(t *testing.T) {
 	})
 }
 
-// A ledger with no balance at all, and no draft, spent nothing and owes nothing: each card is there
-// and says so plainly, without a figure of nothing; the cards that are of something there is not (the
+// A ledger with no balance at all, and no draft, owes nothing: the headline says so plainly, without
+// a figure of nothing; the cards that are of something there is not (the
 // dealings, the cards to be paid) are not there.
 func TestTheOverviewWhenThereIsNothing(t *testing.T) {
 	f := newFake()
@@ -188,12 +188,8 @@ func TestTheOverviewWhenThereIsNothing(t *testing.T) {
 
 	wantIn(t, cardOf(t, page, "hero-title"), "還沒有已確認的餘額")
 	wantNotIn(t, cardOf(t, page, "hero-title"), `class="hero-figure"`, "預覽")
-	wantIn(t, cardOf(t, page, "spending-title"), "這個月還沒有已確認的支出")
-	wantIn(t, cardOf(t, page, "drafts-title"), "沒有等著確認的草稿")
-	wantIn(t, cardOf(t, page, "trend-title"), "還沒有已確認的支出")
-	wantIn(t, cardOf(t, page, "top-title"), "這個月還沒有已確認的支出")
-	// No chart of twelve columns that are all nothing, and no bars of nothing.
-	wantNotIn(t, page, `class="chart `)
+	// What was spent and the drafts that wait have pages of their own: no card and no chart of them.
+	wantNotIn(t, page, `class="chart `, "spending-title", "drafts-title")
 	for _, absent := range []string{"dealings-title", "payments-title"} {
 		if hasCard(page, absent) {
 			t.Errorf("the page has the card %q, which is of nothing there is", absent)
