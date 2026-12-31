@@ -169,7 +169,13 @@ func TestViewShowsEveryPageWithADatabaseThatRefusesToWrite(t *testing.T) {
 		if rec.Code != http.StatusOK {
 			t.Errorf("GET %s = %d, want 200", path, rec.Code)
 		}
-		wantSecurityHeaders(t, "GET "+path, rec.Header())
+		// The style sheet is the one answer a browser may keep; asked for without its
+		// version, as here, it is to be checked again each time.
+		cacheControl := "no-store"
+		if path == webserver.StylesheetPath {
+			cacheControl = "no-cache"
+		}
+		wantHeaders(t, "GET "+path, rec.Header(), cacheControl)
 		read++
 	}
 	if read < 10 {
