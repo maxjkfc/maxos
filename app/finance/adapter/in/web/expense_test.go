@@ -141,6 +141,15 @@ func TestADraftIsALinkAwayFromWhereItIsConfirmed(t *testing.T) {
 	wantNotIn(t, rowOf(list, confirmed), "去確認")
 	wantIn(t, writing.page("/app/"), `href="/app/expenses/drafts">查看草稿</a>`)
 
+	// The page that confirms lists only what was noted, and says where the rest is: the
+	// list of every draft, which is of no month, and leaves the periods of plans out.
+	wantIn(t, writing.page(notedHref), `在<a href="/app/transactions?from=2000-01-01&amp;periods=none&amp;status=draft&amp;to=2099-12-31&amp;view=range">所有草稿的清單</a>裡`)
+	writing.page(draftsListHref)
+	if in := f.listedIn; in.Status != string(model.StatusDraft) || !in.ExcludePlanPeriods || in.From == nil || in.To == nil ||
+		!in.From.Equal(date(2000, time.January, 1)) || !in.To.Equal(date(2099, time.December, 31)) {
+		t.Errorf("the list of every draft asked %+v", in)
+	}
+
 	// A site that confirms nothing has no such page to send anyone to.
 	wantNotIn(t, f.site(t).page("/app/transactions?month=2026-11"), "去確認", "/app/expenses/drafts")
 }
@@ -723,6 +732,8 @@ func TestWhatARuleNotedIsToldWithItsExpense(t *testing.T) {
 	if strings.Index(rows[1], "照規則的回饋・錢包") > strings.Index(rows[1], "照規則的手續費・錢包") {
 		t.Error("the fee is told before the reward")
 	}
+	// A link to a draft that is told under another finds it there.
+	wantIn(t, rows[1], `<div id="d-`+seqID(2).String()+`">`, `<div id="d-`+seqID(3).String()+`">`)
 	// A change comes back at the draft it noted, which says what was done and what the
 	// rule noted with it; when that draft is not listed, the page says them above.
 	top, changed := "", ""

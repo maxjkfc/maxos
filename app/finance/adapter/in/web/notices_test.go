@@ -112,7 +112,7 @@ func TestTheOverviewIsTheNoticesOfToday(t *testing.T) {
 		}
 	}
 	// Each leads to the page that has the rest, and only the one of the investments has the colours of a gain.
-	wantIn(t, page, `href="/app/cards"`, `href="/app/transactions?periods=none&amp;status=draft"`, `href="/app/dashboard"`, `href="/app/review?month=2026-10"`, `href="/app/networth"`, `href="/app/investments"`)
+	wantIn(t, page, `href="/app/cards"`, `href="/app/transactions?from=2000-01-01&amp;periods=none&amp;status=draft&amp;to=2099-12-31&amp;view=range"`, `href="/app/dashboard"`, `href="/app/review?month=2026-10"`, `href="/app/networth"`, `href="/app/investments"`)
 	if n := strings.Count(page, `class="card heads-up gains"`); n != 1 {
 		t.Errorf("%d notices have the colours of a gain, want the one of the investments", n)
 	}

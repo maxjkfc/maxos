@@ -355,7 +355,7 @@ port/in：標的、機構、帳戶、類別的建立、封存、列出、查詢�
 
 - `Kind` 是十種種類之一（`expense`、`income`、`transfer`、`exchange`、`opening`、`reward`、`dealing`、`reconciliation`、`instalment`、`trade`）就只列該種類的交易，空字串列全部；其他值回 `ErrInvalidKind`，與 `Status` 一樣在問 repo 之前就檢查，訊息列出可用的值（多一個 `t.kind = $n`）。分期要注意：消費分期的起點種類是 `expense`，各期是 `instalment`；帳單分期的起點與各期都是 `instalment`。
 - `AccountID` 列有分錄到該帳戶的交易，任何 book 都算（所以消費分期的起點列在它的卡底下）。`WithoutAccount` 列沒有任何分錄到帳戶的交易（`NOT EXISTS` 一個 `account_id` 不為 NULL 的分錄），例如別人替我付的支出。兩者是對方的另一邊，同時給是 `ErrConflictingFilters`，在問 repo 之前就回。
-- `ExcludePlanPeriods` 不列分期計畫的各期：計畫只列它的起點，不在計畫裡的交易照列（use case 設 `TransactionFilter.WithoutPlanPeriods`，多一個 `(t.plan_seq IS NULL OR t.plan_seq = 0)`）。給了 `Status` 草稿又給了它，列出的草稿就是 `GetDraftSummary` 算的那些，計畫是它的起點。**狀態本身不隱藏各期**：各期是各自的交易，草稿計畫的各期也是草稿，所以只給 `Status` 草稿的清單照列各期，某個月出現「分期第 1 期、草稿」的列，用草稿篩選就找得到它。網頁在只能看的站把「查看草稿」連到清單時多帶 `periods=none`，清單上說明「只列分期計畫的起點」並附連各期一起列的連結。給了 `PlanID` 就列計畫的全部交易，起點與各期，不論狀態；與 `ExcludePlanPeriods` 一起給只剩起點。
+- `ExcludePlanPeriods` 不列分期計畫的各期：計畫只列它的起點，不在計畫裡的交易照列（use case 設 `TransactionFilter.WithoutPlanPeriods`，多一個 `(t.plan_seq IS NULL OR t.plan_seq = 0)`）。給了 `Status` 草稿又給了它，列出的草稿就是 `GetDraftSummary` 算的那些，計畫是它的起點。**狀態本身不隱藏各期**：各期是各自的交易，草稿計畫的各期也是草稿，所以只給 `Status` 草稿的清單照列各期，某個月出現「分期第 1 期、草稿」的列，用草稿篩選就找得到它。網頁連到所有草稿的清單時多帶 `periods=none`，清單上說明「只列分期計畫的起點」並附連各期一起列的連結。給了 `PlanID` 就列計畫的全部交易，起點與各期，不論狀態；與 `ExcludePlanPeriods` 一起給只剩起點。
 
 ## 6. 測試
 

@@ -305,7 +305,7 @@ func TestThePeriodsOfPlansAreLeftOutOnlyByTheParameterThatSaysSo(t *testing.T) {
 		t.Errorf("asked %+v, want the drafts, the periods of plans left out", in)
 	}
 	wantIn(t, page,
-		"這份清單只列分期計畫的起點，各期不另外列，和等著確認的草稿筆數一樣。",
+		"這份清單只列分期計畫的起點，各期不另外列。",
 		`<a href="/app/transactions?month=2026-12&amp;status=draft">連各期一起列</a>`,
 		`<input type="hidden" name="periods" value="none">`,
 		`href="/app/transactions?month=2026-11&amp;periods=none&amp;status=draft" rel="prev"`,
@@ -633,7 +633,7 @@ func TestAStatement(t *testing.T) {
 		wantIn(t, page, `<td role="cell" data-label="發生日" class="nowrap">2026-11-04</td>`)
 	})
 	t.Run("the drafts that would change it", func(t *testing.T) {
-		wantIn(t, page, "還有 <strong>3</strong> 筆草稿沒有確認", `<a href="/app/transactions?periods=none&amp;status=draft">查看草稿</a>`)
+		wantIn(t, page, "還有 <strong>3</strong> 筆草稿沒有確認", `<a href="/app/transactions?from=2000-01-01&amp;periods=none&amp;status=draft&amp;to=2099-12-31&amp;view=range">查看草稿</a>`)
 	})
 	t.Run("the charges by top-level category: a chart and the same numbers in a table", func(t *testing.T) {
 		wantIn(t, page,

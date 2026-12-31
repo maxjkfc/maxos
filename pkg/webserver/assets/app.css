@@ -2075,10 +2075,18 @@ table.wide {
     text-align: left;
   }
 
+  /* The link of a draft goes under its pill: the column is as wide as a pill, and beside
+     it the link would lie over the amount. */
   .tx tbody .tx-status {
+    flex-direction: column;
+    align-items: flex-start;
     align-self: start;
     justify-self: start;
     margin-top: 0;
+  }
+
+  .tx .tx-status a {
+    margin-inline-start: 0;
   }
 
   .tx-title a {

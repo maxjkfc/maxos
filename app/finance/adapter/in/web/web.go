@@ -116,7 +116,7 @@ type handlers struct {
 }
 
 // NewRegistrar returns the registrar that adds the pages of the finance context to
-// the site: the dashboard, the overview, the accounts, the transactions, the drafts, the statements of cards, the
+// the site: the dashboard, the overview, the accounts, the transactions, the statements of cards, the
 // budgets, the spending, the recurring charges, the rewards, the net worth, the cash flow, the investments and the review of a month.
 func NewRegistrar(p Ports) webserver.Registrar {
 	h := &handlers{p: p, fitting: make(chan struct{}, 1)}

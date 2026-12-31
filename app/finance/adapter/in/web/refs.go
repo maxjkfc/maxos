@@ -44,12 +44,14 @@ type refs struct {
 	notedAt string
 }
 
-// draftsListHref lists the drafts of this month, a plan by its origin as the drafts
-// are counted: all that a site that confirms nothing has to show of them.
-const draftsListHref = "/app/transactions?periods=none&status=draft"
+// draftsListHref lists every draft, a plan by its origin as the drafts are counted: the
+// days are wide enough for any of them, since a count of the drafts is of no month. It is
+// where the drafts that the page that confirms does not list are found, the imported.
+const draftsListHref = "/app/transactions?from=2000-01-01&periods=none&status=draft&to=2099-12-31&view=range"
 
 // draftsHref is where a page sends whoever wants to see the drafts that wait: the page
-// that confirms them, and the list of them on a site that has none.
+// that confirms them, which leads on to the list of all of them, and that list on a
+// site that confirms nothing.
 func (r *refs) draftsHref() string {
 	if r.notedAt != "" {
 		return r.notedAt
