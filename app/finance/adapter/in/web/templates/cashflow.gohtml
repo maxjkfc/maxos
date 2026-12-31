@@ -1,5 +1,5 @@
 {{define "content"}}{{with .Data}}
-{{if .Spans}}<nav class="spans" aria-label="切換要看幾個月">{{range .Spans}}<a href="{{.Href}}"{{if .Selected}} aria-current="true"{{end}}>{{.Label}}</a>{{end}}</nav>
+{{with .Spans}}<nav class="spans" aria-label="切換要看幾個月">{{template "span-links" .}}</nav>
 {{end}}<section class="card hero" aria-labelledby="hero-title">
 <h2 class="card-title" id="hero-title">接下來 {{.Months}} 個月已知要付的</h2>
 <p class="hero-figure">{{template "amount" .Due}}</p>

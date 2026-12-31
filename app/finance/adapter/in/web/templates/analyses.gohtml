@@ -1,6 +1,5 @@
 {{define "content"}}{{with .Data}}
-{{with .Refused}}<p class="notice notice-refused" role="alert">{{.}}</p>
-{{end}}<form class="entry" method="post" action="/app/analyses" aria-labelledby="ask-title">
+{{template "refused" .Refused}}<form class="entry" method="post" action="/app/analyses" aria-labelledby="ask-title">
 <h2 id="ask-title">請 AI 看一個月的支出</h2>
 <input type="hidden" name="token" value="{{$.Token}}">
 <label>月份<select name="month" required>

@@ -857,11 +857,34 @@ p {
   color: var(--text);
 }
 
-.panel {
+/* What lies on the page is a surface with a hairline: the boxes of a page with large corners,
+   the tiles of a form with their own, and those that are of glass with a line of light inside
+   the top edge. */
+.panel,
+.card,
+.filters,
+.table-wrap,
+.acct-face,
+.entry-rows {
   background: var(--surface);
   border: 1px solid var(--border);
+}
+
+.panel,
+.card,
+.filters,
+.table-wrap {
   border-radius: var(--radius-lg);
+}
+
+.panel,
+.card,
+.acct-face,
+.entry-rows {
   box-shadow: inset 0 1px 0 var(--surface-2);
+}
+
+.panel {
   padding: 1rem 1.1rem;
   margin: 1rem 0;
 }
@@ -1095,9 +1118,6 @@ button:hover {
   gap: 0.75rem;
   margin: 0 0 1rem;
   padding: 1rem 1.1rem;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
 }
 
 .filters label {
@@ -1181,9 +1201,6 @@ button:hover {
 .table-wrap {
   overflow-x: auto;
   max-width: 100rem;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
   margin: 0.5rem 0 1rem;
 }
 
@@ -1350,15 +1367,23 @@ th.num {
   font-size: 1em;
 }
 
-/* Read by a screen reader, not seen: the caption of a table whose heading says it. */
-.sr-only {
+/* Read by a screen reader, not seen: the caption of a table whose heading says it, the head of
+   the list of the transactions, and the control of what is pressed as a tile. What is so only
+   on a screen of some width says it there. */
+.sr-only,
+.tx thead,
+.entry .pick input[type="radio"] {
   position: absolute;
   width: 1px;
   height: 1px;
-  margin: -1px;
-  padding: 0;
   overflow: hidden;
   clip-path: inset(50%);
+}
+
+.sr-only,
+.entry .pick input[type="radio"] {
+  margin: -1px;
+  padding: 0;
   white-space: nowrap;
 }
 
@@ -1380,11 +1405,6 @@ th.num {
   border-radius: 999px;
   border: 1px solid var(--border);
   white-space: nowrap;
-}
-
-.badge-draft {
-  background: var(--draft-bg);
-  border-color: var(--draft-edge);
 }
 
 .badge-void {
@@ -1429,6 +1449,7 @@ th.num {
   background: var(--muted);
 }
 
+.badge-draft,
 .pill-draft {
   background: var(--draft-bg);
   border-color: var(--draft-edge);
@@ -1870,14 +1891,6 @@ table.wide {
   display: block;
 }
 
-.tx thead {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-}
-
 .tx th,
 .tx td {
   padding: 0;
@@ -2205,10 +2218,6 @@ table.wide {
 .card {
   min-width: 0;
   padding: 1rem 1.1rem;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  box-shadow: inset 0 1px 0 var(--surface-2);
 }
 
 /* The head of a card: what it is about on the left, where it goes on to on the right. */
@@ -3276,16 +3285,8 @@ main > p.small a {
 }
 
 .entry .pick input[type="radio"] {
-  position: absolute;
-  width: 1px;
   min-height: 0;
-  height: 1px;
-  margin: -1px;
-  padding: 0;
   border: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
 }
 
 /* The categories: a drawing for each of the top ones, in a colour of its own, and under
@@ -3463,10 +3464,7 @@ main > p.small a {
   min-height: 4.25rem;
   padding: 0.7rem 0.85rem;
   color: var(--text);
-  background: var(--surface);
-  border: 1px solid var(--border);
   border-radius: var(--tile);
-  box-shadow: inset 0 1px 0 var(--surface-2);
 }
 
 .acct-name {
@@ -3510,10 +3508,7 @@ main > p.small a {
 .entry-rows {
   display: grid;
   padding: 0 1rem;
-  background: var(--surface);
-  border: 1px solid var(--border);
   border-radius: var(--tile);
-  box-shadow: inset 0 1px 0 var(--surface-2);
 }
 
 .entry .entry-rows > label {

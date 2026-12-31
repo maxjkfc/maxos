@@ -1,6 +1,5 @@
 {{define "content"}}{{with .Data}}
-{{with .Refused}}<p class="notice notice-refused" role="alert">{{.}}</p>
-{{end}}<form class="entry" method="post" action="/app/scans" enctype="multipart/form-data" aria-labelledby="scan-title">
+{{template "refused" .Refused}}<form class="entry" method="post" action="/app/scans" enctype="multipart/form-data" aria-labelledby="scan-title">
 <h2 id="scan-title">給一張圖，請 AI 記成草稿</h2>
 <input type="hidden" name="token" value="{{$.Token}}">
 <label>圖片（收據、付款畫面或交易明細的截圖；JPEG 或 PNG）<input type="file" name="picture" accept="image/jpeg,image/png" required></label>
