@@ -3161,6 +3161,7 @@ table.wide {
     margin: 0;
     padding: 0;
     background: none;
+    box-shadow: none;
   }
 
   .entry-main .acct-face {
@@ -3583,11 +3584,10 @@ table.wide {
   flex: 1;
 }
 
-/* The accounts that were not used of late: a line that opens a second row of cards. */
+/* The accounts that were not used of late: a line that opens a second row of cards. It
+   keeps the mark of a line that opens, and is as high as a finger needs by its padding. */
 .acct-more > summary {
-  display: inline-flex;
-  align-items: center;
-  min-height: 2.75rem;
+  padding-block: 0.75rem;
   color: var(--muted);
   font-size: 0.875rem;
   cursor: pointer;

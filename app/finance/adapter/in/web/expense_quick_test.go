@@ -174,7 +174,7 @@ func TestTheDraftsThatAreListedAreConfirmedTogether(t *testing.T) {
 			t.Errorf("%s: answered %d and goes to %q, want %d and %q", tt.name, res.Code, res.Header.Get("Location"), tt.code, tt.to)
 		}
 	}
-	wantIn(t, s.page(notedHref+"?done=moved"), "這次一筆都沒有確認")
+	wantIn(t, s.page(notedHref+"?done=moved"), "這次按的沒有確認任何一筆")
 
 	// One draft needs no such form: its own button is as many presses.
 	one := populated().writingSite(t, &notes{drafts: []usecase.NamedTransaction{draft(1)}})

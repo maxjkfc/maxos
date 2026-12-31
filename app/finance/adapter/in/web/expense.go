@@ -155,10 +155,10 @@ var doneMessages = map[string]string{
 	// What the form says when it was asked to confirm what it notes at once.
 	"recorded":    "已記帳並確認。",
 	"unconfirmed": "已記成草稿，但確認沒有成功，還沒算進餘額。請到「確認草稿」頁確認。",
-	"held":        "已記成草稿，沒有確認：照這個帳戶的規則該多記的回饋或手續費沒有記成。請到「確認草稿」頁看那筆草稿，缺的補記之後再確認。",
+	"held":        "已記成草稿，沒有確認：照這個帳戶的規則該多記的回饋或手續費沒有記成。到「確認草稿」頁按那筆的「修改」再送一次會重新補記（國外交易要再勾一次）；或直接確認，缺的請 AI 補記。",
 	"waiting":     "這張表單先前已經送過，這次沒有再記一筆，也沒有確認：先前記下的那筆還是草稿，內容可能和這次填的不同。請到「確認草稿」頁看過再確認。",
 	"all":         "剛才列出的草稿都確認了。",
-	"moved":       "清單已經變了（有草稿在別處被確認、丟掉或修改），這次一筆都沒有確認。下面是現在的草稿，請再按一次。",
+	"moved":       "清單已經變了（有草稿在別處被確認、丟掉或修改），所以這次按的沒有確認任何一筆。還沒確認的草稿都列在這一頁。",
 }
 
 // fieldThen is the field of the button that sent the form, and thenConfirm its value
