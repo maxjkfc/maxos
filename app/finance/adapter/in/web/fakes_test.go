@@ -77,6 +77,7 @@ type fake struct {
 
 	compared  usecase.GetSpendingComparisonOutput
 	rewards   usecase.GetRewardsOutput
+	use       usecase.GetUseOutput
 	worth     usecase.GetNetWorthOutput
 	invested  usecase.GetInvestmentsOutput
 	recurring usecase.GetRecurringChargesOutput
@@ -287,6 +288,10 @@ func (f *fake) GetRewards(context.Context) (usecase.GetRewardsOutput, error) {
 	return f.rewards, f.call("GetRewards")
 }
 
+func (f *fake) GetUse(context.Context) (usecase.GetUseOutput, error) {
+	return f.use, f.call("GetUse")
+}
+
 func (f *fake) ListAccounts(context.Context, usecase.ListAccountsInput) (usecase.ListAccountsOutput, error) {
 	return usecase.ListAccountsOutput{Accounts: f.accounts}, f.call("ListAccounts")
 }
@@ -337,6 +342,7 @@ func (f *fake) ports() Ports {
 		GetSpending:           f,
 		GetSpendingTrend:      f,
 		GetRewards:            f,
+		GetUse:                f,
 		GetNetWorth:           f,
 		GetInvestments:        f,
 		GetMonthlyReview:      f,

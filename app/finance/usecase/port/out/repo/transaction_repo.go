@@ -224,6 +224,9 @@ type TransactionRepo interface {
 	// confirmed transactions up to and including the day: a row for each year and account
 	// that has one, in no order that matters.
 	Rewards(ctx context.Context, day time.Time) ([]model.RewardRow, error)
+	// Use counts the transactions of the days from since to day, the voided ones left
+	// out, by the accounts they move and the categories they are of.
+	Use(ctx context.Context, since, day time.Time) (model.Use, error)
 	// Flows returns what the confirmed transactions up to and including the day added to
 	// each book, for each day, kind and instrument, in no order that matters.
 	Flows(ctx context.Context, day time.Time) ([]model.Flow, error)

@@ -741,3 +741,17 @@ func (r *TransactionRepo) LastReconciled(ctx context.Context, day time.Time) ([]
 	}
 	return days, nil
 }
+
+// Use counts the expenses, incomes and transfers from since to day by the accounts and the
+// categories they used.
+func (r *TransactionRepo) Use(ctx context.Context, since, day time.Time) (model.Use, error) {
+	rows, err := r.q.ListUse(ctx, dbgen.ListUseParams{Since: since, Day: day})
+	if err != nil {
+		return model.Use{}, err
+	}
+	use := model.NewUse()
+	for _, row := range rows {
+		use.Count(model.Kind(row.Kind), optionalUUID(row.AccountID), optionalUUID(row.CategoryID), row.Adds, int(row.Times))
+	}
+	return use, nil
+}

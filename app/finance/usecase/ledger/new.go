@@ -80,6 +80,7 @@ func Module() fx.Option {
 		fx.As(new(usecase.GetPreviewBalances)),
 		fx.As(new(usecase.GetDealings)),
 		fx.As(new(usecase.GetRewards)),
+		fx.As(new(usecase.GetUse)),
 		fx.As(new(usecase.GetLastReconciled)),
 		fx.As(new(usecase.GetDraftSummary)),
 		fx.As(new(usecase.SetPostingDate)),

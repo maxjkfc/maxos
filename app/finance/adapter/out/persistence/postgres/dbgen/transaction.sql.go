@@ -1238,6 +1238,72 @@ func (q *Queries) ListTransactionTags(ctx context.Context, transactionIds []uuid
 	return items, nil
 }
 
+const listUse = `-- name: ListUse :many
+SELECT t.kind, p.account_id, p.category_id, (p.quantity > 0)::bool AS adds,
+       count(DISTINCT p.transaction_id)::int AS times
+FROM fin_posting p
+JOIN fin_transaction t ON t.id = p.transaction_id
+WHERE t.status <> 'void' AND t.kind IN ('expense', 'income', 'transfer')
+  AND t.occurred_on >= $1 AND t.occurred_on <= $2
+  AND ((p.category_id IS NOT NULL AND p.book = t.kind)
+       OR (p.account_id IS NOT NULL
+           AND (t.kind = 'expense'
+                OR (t.kind = 'income' AND p.quantity > 0)
+                OR (t.kind = 'transfer' AND p.seq <= 2))))
+  AND (t.plan_seq IS NULL OR t.plan_seq = 0)
+  AND NOT EXISTS (SELECT 1 FROM fin_follow_on f WHERE f.transaction_id = t.id)
+GROUP BY t.kind, p.account_id, p.category_id, (p.quantity > 0)
+`
+
+type ListUseParams struct {
+	Since time.Time
+	Day   time.Time
+}
+
+type ListUseRow struct {
+	Kind       string
+	AccountID  uuid.NullUUID
+	CategoryID uuid.NullUUID
+	Adds       bool
+	Times      int32
+}
+
+// How many expenses, incomes and transfers of the days from since to day move each account
+// and are of each category. A posting names an account or a category and never both, so a
+// row is of one of the two; adds says whether the account was given something, which is
+// how the two sides of a transfer are told apart. Left out: what is voided, what a rule
+// added after another transaction (a reward, a fee), and the periods of a plan, since
+// nobody chose an account or a category for those. The postings of a fee are left out
+// too, for a fee is not what the transaction was of: a category counts when its book is
+// that of the kind (a fee is an expense, whatever it came with), an income counts the
+// account it adds to, and a transfer its first two postings, which are where it takes from
+// and where it gives to (model.NewTransfer puts the fees after them; seq begins at 1).
+func (q *Queries) ListUse(ctx context.Context, arg ListUseParams) ([]ListUseRow, error) {
+	rows, err := q.db.Query(ctx, listUse, arg.Since, arg.Day)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListUseRow
+	for rows.Next() {
+		var i ListUseRow
+		if err := rows.Scan(
+			&i.Kind,
+			&i.AccountID,
+			&i.CategoryID,
+			&i.Adds,
+			&i.Times,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockInboxItem = `-- name: LockInboxItem :exec
 SELECT pg_advisory_xact_lock(hashtextextended('fin_inbox_item:' || $1::uuid, 0))
 `

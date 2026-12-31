@@ -8,8 +8,9 @@
  * figures and are right-aligned, and a negative amount is written with its sign:
  * colour is only a second cue, never the only one.
  *
- * The look is that of a trading desk: near-black panels with hairline edges, one
- * accent, figures in a fixed-width face, and small quiet labels over them. There
+ * The look is that of a wallet at night: a deep ground with lights of violet, teal and
+ * rose far behind it, panels of glass with round corners over them, what is pressed
+ * most in a band of those colours, and figures in a round face. There
  * is no script: what moves is a transition of the style sheet, and stands still
  * for whoever asked for less motion (--t, the time a change of colour takes, is
  * nothing then, and what grows or fades is in a query of its own).
@@ -17,40 +18,51 @@
 
 :root {
   color-scheme: light dark;
-  --bg: #f3f4f6;
-  --surface: #ffffff;
-  --surface-2: #eceef1;
-  --surface-hi: #ffffff;
-  --text: #171a1f;
-  --muted: #5a6472;
-  --border: #dcdfe4;
-  --control-border: #808995;
+  --bg: #f3f2fb;
+  /* A surface is glass: what is behind it is seen through it. What lies over the page
+     itself (a sheet, the link that skips) is --solid, and hides it. */
+  --surface: rgb(255 255 255 / 0.78);
+  --surface-2: rgb(92 80 200 / 0.08);
+  --solid: #ffffff;
+  --text: #15163a;
+  --muted: #53577c;
+  --border: rgb(40 36 120 / 0.12);
+  --control-border: #74789f;
   /* The accent fills and marks; a link is text, and is the darker of the two here. */
-  --accent: #b08009;
-  --link: #7a5200;
+  --accent: #5540dc;
+  --link: #4a35cc;
   --neg: #b3261e;
   --draft-bg: #fff5d6;
   --draft-edge: #b08009;
-  --void-text: #5a6472;
-  /* A bar lies on its track, and is told from it: darker than the accent here. */
-  --bar: #a67806;
-  --bar-hl: #1d5fc2;
-  --track: #e4e7eb;
+  --void-text: #53577c;
+  /* A bar lies on its track, and is told from it. */
+  --bar: #6a55ea;
+  --bar-hl: #0b8a86;
+  --track: rgb(40 36 120 / 0.1);
   --over: #b3261e;
   --over-bg: #fde8e6;
   --ok-bg: #e2f4ea;
-  --focus: #7a5200;
-  --pos: #0a6e44;
-  --on-accent: #171a1f;
-  --hover: rgb(0 0 0 / 0.04);
-  --glow: rgb(176 128 9 / 0.1);
-  /* The light that the accent throws under what is chosen, and the lines of the grid
-     behind the top of a page. */
-  --accent-glow: rgb(176 128 9 / 0.4);
-  --grid: rgb(0 0 0 / 0.045);
-  --header: rgb(255 255 255 / 0.86);
-  --mono: ui-monospace, "SF Mono", "JetBrains Mono", "Cascadia Mono", Menlo, Consolas, monospace;
-  --radius: 6px;
+  --focus: #4a35cc;
+  --pos: #096840;
+  --on-accent: #ffffff;
+  --hover: rgb(40 36 120 / 0.05);
+  --glow: rgb(106 85 234 / 0.14);
+  /* The light that the accent throws under what is chosen. */
+  --accent-glow: rgb(106 85 234 / 0.4);
+  --header: rgb(248 247 253 / 0.8);
+  /* The band of colours of what is pressed most: white is read on every part of it (5.2
+     to 1 at the least). */
+  --band: linear-gradient(120deg, #6a4df0, #2f63d8 55%, #097a76);
+  --on-band: #ffffff;
+  /* The lights behind the page. A surface lets them through, so they are no stronger than
+     text on a surface over the brightest of them can bear: 4.5 to 1 at the least, and the
+     edge of a control 3 to 1. */
+  --light-1: rgb(124 92 255 / 0.14);
+  --light-2: rgb(0 200 190 / 0.12);
+  --light-3: rgb(255 92 168 / 0.1);
+  --figure: ui-rounded, "SF Pro Rounded", system-ui, -apple-system, "Segoe UI", "PingFang TC", "Noto Sans TC", sans-serif;
+  --radius: 0.85rem;
+  --radius-lg: 1.4rem;
   --ease: cubic-bezier(0.2, 0, 0, 1);
   --t: 0s;
 }
@@ -63,34 +75,36 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #0b0e11;
-    --surface: #12161c;
-    --surface-2: #1a2028;
-    --surface-hi: #161b22;
-    --text: #eaecef;
-    --muted: #8b95a3;
-    --border: #232a33;
-    --control-border: #687380;
-    --accent: #f0b90b;
-    --link: #f0b90b;
-    --neg: #ff6b7a;
-    --draft-bg: #2a220c;
-    --draft-edge: #c99a1b;
-    --void-text: #8b95a3;
-    --bar: #f0b90b;
-    --bar-hl: #5aa2ff;
-    --track: #232a33;
-    --over: #ff6b7a;
-    --over-bg: #3a161b;
-    --ok-bg: #0f2a1f;
-    --focus: #f0b90b;
-    --pos: #2ebd85;
-    --on-accent: #0b0e11;
-    --hover: rgb(255 255 255 / 0.05);
-    --glow: rgb(240 185 11 / 0.09);
-    --accent-glow: rgb(240 185 11 / 0.5);
-    --grid: rgb(255 255 255 / 0.04);
-    --header: rgb(11 14 17 / 0.82);
+    --bg: #070818;
+    --surface: rgb(255 255 255 / 0.06);
+    --surface-2: rgb(255 255 255 / 0.07);
+    --solid: #15173b;
+    --text: #f2f3ff;
+    --muted: #c2c7ea;
+    --border: rgb(255 255 255 / 0.14);
+    --control-border: rgb(255 255 255 / 0.5);
+    --accent: #b4c0ff;
+    --link: #c3ccff;
+    --neg: #ff9eae;
+    --draft-bg: rgb(245 184 61 / 0.14);
+    --draft-edge: #e0a630;
+    --void-text: #c2c7ea;
+    --bar: #9d8dff;
+    --bar-hl: #2dd4cf;
+    --track: rgb(255 255 255 / 0.1);
+    --over: #ff9eae;
+    --over-bg: rgb(255 107 122 / 0.16);
+    --ok-bg: rgb(46 189 133 / 0.16);
+    --focus: #c9d2ff;
+    --pos: #4ddba3;
+    --on-accent: #0d0f33;
+    --hover: rgb(255 255 255 / 0.07);
+    --glow: rgb(124 92 255 / 0.22);
+    --accent-glow: rgb(110 120 255 / 0.55);
+    --header: rgb(10 11 32 / 0.66);
+    --light-1: rgb(124 92 255 / 0.3);
+    --light-2: rgb(0 214 201 / 0.16);
+    --light-3: rgb(255 92 168 / 0.14);
   }
 }
 
@@ -115,9 +129,8 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-/* Behind every page, at the top of the screen and staying there when the page is scrolled:
-   a faint grid, as of a chart, with the light of the accent over it, that fades out a
-   little way down the screen. It is drawn, not content. */
+/* Behind every page, staying there when the page is scrolled: three soft lights, one at
+   the top left, one at the right and one at the bottom. They are drawn, not content. */
 body::before {
   content: "";
   position: fixed;
@@ -125,12 +138,18 @@ body::before {
   z-index: -1;
   pointer-events: none;
   background-image:
-    radial-gradient(42rem 16rem at 50% 0, var(--glow), transparent 70%),
-    linear-gradient(var(--grid) 1px, transparent 1px),
-    linear-gradient(90deg, var(--grid) 1px, transparent 1px);
-  background-size: 100% 100%, 1.75rem 1.75rem, 1.75rem 1.75rem;
-  -webkit-mask-image: linear-gradient(to bottom, #000, transparent 26rem);
-  mask-image: linear-gradient(to bottom, #000, transparent 26rem);
+    radial-gradient(60% 34% at 12% 0, var(--light-1), transparent 72%),
+    radial-gradient(52% 30% at 100% 30%, var(--light-2), transparent 72%),
+    radial-gradient(70% 32% at 60% 100%, var(--light-3), transparent 72%);
+}
+
+/* A figure is in the round face, and its digits are all as wide as each other. */
+.stats dd,
+.month-nav strong,
+.num,
+.unit,
+.hero-figure {
+  font-variant-numeric: tabular-nums;
 }
 
 /* The drawings that the menu uses are kept here, out of sight, and used by name. */
@@ -191,7 +210,7 @@ summary:focus-visible {
   left: -999px;
   top: 0;
   padding: 0.5rem 0.75rem;
-  background: var(--surface);
+  background: var(--solid);
   z-index: 10;
 }
 
@@ -207,8 +226,6 @@ summary:focus-visible {
 .site-header {
   margin-inline: calc(-1 * env(safe-area-inset-left)) calc(-1 * env(safe-area-inset-right));
   padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
-  background: var(--surface);
-  border-bottom: 1px solid var(--border);
 }
 
 /* On a wide screen the header stays at the top of a page that is scrolled, and what goes
@@ -225,8 +242,9 @@ summary:focus-visible {
     top: 0;
     z-index: 5;
     background: var(--header);
-    -webkit-backdrop-filter: blur(12px) saturate(1.4);
-    backdrop-filter: blur(12px) saturate(1.4);
+    border-bottom: 1px solid var(--border);
+    -webkit-backdrop-filter: blur(18px) saturate(1.4);
+    backdrop-filter: blur(18px) saturate(1.4);
   }
 }
 
@@ -246,20 +264,18 @@ summary:focus-visible {
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
-  font-family: var(--mono);
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-family: var(--figure);
+  font-weight: 800;
+  letter-spacing: 0.02em;
 }
 
 .brand::before {
   content: "";
-  width: 0.7rem;
-  height: 0.7rem;
-  border-radius: 2px;
-  background: var(--accent);
-  box-shadow: 0 0 0.75rem var(--glow), 0 0 0 3px var(--glow);
-  transform: rotate(45deg);
+  width: 0.85rem;
+  height: 0.85rem;
+  border-radius: 50%;
+  background: var(--band);
+  box-shadow: 0 0 0.9rem var(--accent-glow);
 }
 
 .who {
@@ -349,7 +365,7 @@ summary:focus-visible {
   overflow: auto;
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  background: var(--surface);
+  background: var(--solid);
   color: var(--text);
 }
 
@@ -401,8 +417,8 @@ summary:focus-visible {
       padding: 0 max(0.25rem, env(safe-area-inset-right)) env(safe-area-inset-bottom) max(0.25rem, env(safe-area-inset-left));
       background: var(--header);
       border-top: 1px solid var(--border);
-      -webkit-backdrop-filter: blur(14px) saturate(1.5);
-      backdrop-filter: blur(14px) saturate(1.5);
+      -webkit-backdrop-filter: blur(24px) saturate(1.5);
+      backdrop-filter: blur(24px) saturate(1.5);
     }
 
     .site-nav > ul {
@@ -456,30 +472,29 @@ summary:focus-visible {
       height: 1.4rem;
     }
 
-    /* The tab of the page that is shown: its name in the colour of the text, its drawing
-       in the accent, and a short line of light over it. */
+    /* The tab of the page that is shown: its name in the colour of the text and heavier,
+       its drawing heavier and lit, and a round patch of glass behind both. */
     .site-nav > ul > li > a[aria-current="page"],
     .site-nav .nav-more > button[aria-current] {
       color: var(--text);
-      font-weight: 600;
+      font-weight: 700;
     }
 
     .site-nav > ul > li > a[aria-current="page"] .nav-icon,
     .site-nav .nav-more > button[aria-current] .nav-icon {
       color: var(--accent);
-      filter: drop-shadow(0 0 0.4rem var(--accent-glow));
+      stroke-width: 2.4;
+      filter: drop-shadow(0 0 0.45rem var(--accent-glow));
     }
 
     .site-nav > ul > li > a[aria-current="page"]::before,
     .site-nav .nav-more > button[aria-current]::before {
       content: "";
       position: absolute;
-      inset-block-start: -1px;
-      width: 1.75rem;
-      height: 2px;
-      border-radius: 2px;
-      background: var(--accent);
-      box-shadow: 0 0 0.7rem var(--accent-glow);
+      inset: 0.3rem 0.15rem;
+      z-index: -1;
+      border-radius: 1rem;
+      background: var(--surface-2);
     }
 
     .site-nav .nav-more-list {
@@ -497,7 +512,7 @@ summary:focus-visible {
       max-block-size: calc(100dvh - 9rem);
       margin: 0 0 0.5rem;
       padding: 0.75rem 0.4rem;
-      border-radius: 1rem;
+      border-radius: var(--radius-lg);
       box-shadow: 0 -0.5rem 2.5rem rgb(0 0 0 / 0.35), 0 0 0 1px var(--glow);
     }
 
@@ -523,9 +538,9 @@ summary:focus-visible {
     }
 
     .site-nav .nav-more-list a[aria-current="page"] .nav-icon {
-      border-color: var(--accent);
-      background: var(--accent);
-      color: var(--on-accent);
+      border-color: transparent;
+      background: var(--band);
+      color: var(--on-band);
       box-shadow: 0 0 1rem var(--accent-glow);
     }
   }
@@ -610,7 +625,7 @@ p {
   color: var(--muted);
   background: var(--surface);
   border: 1px dashed var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-lg);
 }
 
 .note {
@@ -628,10 +643,11 @@ p {
 }
 
 .panel {
-  background: linear-gradient(180deg, var(--surface-hi), var(--surface) 4rem);
+  background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: var(--radius);
-  padding: 0.25rem 0.9rem 0.9rem;
+  border-radius: var(--radius-lg);
+  box-shadow: inset 0 1px 0 var(--surface-2);
+  padding: 0.25rem 1rem 1rem;
   margin: 1rem 0;
 }
 
@@ -680,7 +696,7 @@ p {
 
 .stats dd {
   margin: 0;
-  font-family: var(--mono);
+  font-family: var(--figure);
   font-size: 1.1rem;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
@@ -708,9 +724,9 @@ p {
 button {
   display: inline-block;
   font: inherit;
-  padding: 0.4rem 0.85rem;
+  padding: 0.45rem 1rem;
   border: 1px solid var(--control-border);
-  border-radius: var(--radius);
+  border-radius: 999px;
   background: var(--surface-2);
   color: var(--text);
   text-decoration: none;
@@ -732,17 +748,20 @@ button:hover {
   }
 }
 
+/* What a page is for is pressed here: the band of colours, with its light under it. The
+   edge is not drawn, and takes no room from the band. */
 .button-primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--on-accent);
-  font-weight: 600;
+  background: var(--band) border-box;
+  border-color: transparent;
+  color: var(--on-band);
+  font-weight: 700;
+  box-shadow: 0 0.6rem 1.5rem -0.6rem var(--accent-glow), inset 0 1px 0 rgb(255 255 255 / 0.3);
 }
 
 .button-primary:hover {
-  background: var(--accent);
-  border-color: var(--accent);
-  filter: brightness(1.08);
+  background: var(--band) border-box;
+  border-color: transparent;
+  filter: brightness(1.1);
 }
 
 .month-nav {
@@ -758,7 +777,7 @@ button:hover {
 }
 
 .month-nav strong {
-  font-family: var(--mono);
+  font-family: var(--figure);
   font-size: 1.15rem;
   min-width: 6rem;
   text-align: center;
@@ -778,17 +797,17 @@ button:hover {
 .spans {
   display: inline-flex;
   overflow: hidden;
-  padding: 2px;
+  padding: 3px;
   gap: 2px;
   background: var(--surface-2);
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: 999px;
 }
 
 .spans a {
-  min-width: 3rem;
-  padding: 0.4rem 0.85rem;
-  border-radius: 4px;
+  min-width: 3.5rem;
+  padding: 0.4rem 1rem;
+  border-radius: 999px;
   color: var(--muted);
   text-align: center;
   text-decoration: none;
@@ -942,7 +961,7 @@ button:hover {
   overflow-x: auto;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-lg);
   margin: 0.5rem 0 1rem;
 }
 
@@ -1028,12 +1047,11 @@ tfoot td {
   border-bottom: 0;
 }
 
-/* The figures of a table are in the fixed-width face, a little smaller: its digits are
-   wider, and a table has many beside each other. */
+/* The figures of a table are a little smaller: a table has many beside each other. */
 .num {
   text-align: right;
   white-space: nowrap;
-  font-family: var(--mono);
+  font-family: var(--figure);
   font-size: 0.92em;
   font-variant-numeric: tabular-nums;
 }
@@ -1057,13 +1075,13 @@ thead .num {
 
 .amt {
   white-space: nowrap;
-  font-family: var(--mono);
+  font-family: var(--figure);
   font-variant-numeric: tabular-nums;
 }
 
 .unit {
   color: var(--muted);
-  font-family: var(--mono);
+  font-family: var(--figure);
   font-size: 0.8em;
   letter-spacing: 0.02em;
 }
@@ -1929,16 +1947,17 @@ table.wide {
 
 /* The page of the accounts is a screen of cards: a headline of what the accounts hold, a card for
    each thing worth a look, two charts, then the accounts by kind. A card is the surface one
-   level above the page, with a hairline, corners a little round, and a faint light at its
-   top; no shadow. What a card is about is a small muted title, the figure under it is large and
+   level above the page, of glass, with a hairline, round corners and a line of light inside
+   its top edge; no shadow outside. What a card is about is a small muted title, the figure under it is large and
    in tabular figures, and what is only a note is small and muted. */
 
 .card {
   min-width: 0;
   padding: 1rem 1.1rem;
-  background: linear-gradient(180deg, var(--surface-hi), var(--surface) 4rem);
+  background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-lg);
+  box-shadow: inset 0 1px 0 var(--surface-2);
 }
 
 /* The head of a card: what it is about on the left, where it goes on to on the right. */
@@ -1981,19 +2000,18 @@ table.wide {
 /* The headline: the figure of the base currency is the largest thing on the page, and the
    other instruments are a row under it, each with its own code. A number is never broken in
    the middle: it is the code of the instrument that may go to the next line. The card has
-   an edge of the accent and a faint light of it behind the figure. */
+   a faint light of the accent behind the figure. */
 .hero {
   margin: 0.5rem 0 1rem;
   padding: 1.25rem 1.4rem 1.1rem;
   background:
     radial-gradient(42rem 12rem at 0% 0%, var(--glow), transparent 70%),
-    linear-gradient(180deg, var(--surface-hi), var(--surface) 6rem);
-  border-top-color: var(--accent);
+    var(--surface);
 }
 
 .hero-figure {
   margin: 0.2rem 0 0.15rem;
-  font-family: var(--mono);
+  font-family: var(--figure);
   font-size: clamp(1.6rem, 7.4vw, 2.6rem);
   font-weight: 700;
   line-height: 1.1;
@@ -2107,7 +2125,7 @@ table.wide {
 
 .stat-figure {
   margin: 0.1rem 0 0.2rem;
-  font-family: var(--mono);
+  font-family: var(--figure);
   font-size: 1.6rem;
   font-weight: 700;
   line-height: 1.2;
@@ -2332,7 +2350,7 @@ table.wide {
 
 /* The notices of the overview: each a card that says one thing in a sentence, the figure it
    is about, and the few lines that say where. One under the other on a phone, two beside
-   each other from 60rem, each as high as it is. The edge marks it as something said. */
+   each other from 60rem, each as high as it is. */
 .notices {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -2349,8 +2367,16 @@ table.wide {
   }
 }
 
-.heads-up {
-  border-left: 3px solid var(--accent);
+/* A notice has a point of light before what it is about. */
+.heads-up .card-title::before {
+  content: "";
+  display: inline-block;
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-inline-end: 0.5rem;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0.6rem var(--accent-glow);
 }
 
 .notice-say {
@@ -2549,6 +2575,39 @@ table.wide {
   .chip {
     border: 1px solid CanvasText;
   }
+
+  /* The line under the amount, the colour of what is chosen and the band are gone too:
+     the amount has an edge, and the ring when it is filled in; what is chosen has an edge
+     of the colour the system marks a choice with. (The rules of the amount are further
+     down and as strong: these name the form twice to be the stronger.) */
+  .entry.entry-main .amount-field input {
+    border-bottom: 2px solid CanvasText;
+  }
+
+  .entry.entry-main .amount-field input:focus {
+    outline: 3px solid Highlight;
+    outline-offset: 2px;
+  }
+
+  .cat-disc,
+  .acct-face {
+    border: 1px solid CanvasText;
+  }
+
+  .entry.entry-main .cat input:checked + .cat-disc,
+  .entry.entry-main .cat-sub input:checked + span,
+  .entry.entry-main .acct input:checked + .acct-face {
+    border: 3px solid Highlight;
+  }
+
+  /* On its own: a browser that does not know :has would drop the rule above with it. */
+  .entry.entry-main .cat-group:has(.cat-subs input:checked) .cat-disc {
+    border: 3px solid Highlight;
+  }
+
+  .acct input:checked + .acct-face::after {
+    border-color: CanvasText;
+  }
 }
 
 /* The one form that writes: an expense, filled in on a phone. A field is a label over a
@@ -2602,6 +2661,29 @@ table.wide {
 
 .entry h2 {
   margin: 0;
+}
+
+/* The field that takes a picture is a tile with a broken edge, large enough to aim at, and
+   what is pressed to choose one is in the band of colours. */
+.entry input[type="file"] {
+  min-height: 6.5rem;
+  padding: 1.6rem 1rem;
+  color: var(--muted);
+  font-size: 0.875rem;
+  border-style: dashed;
+  border-radius: var(--radius-lg);
+}
+
+.entry input[type="file"]::file-selector-button {
+  margin-inline-end: 0.75rem;
+  padding: 0.55rem 1.1rem;
+  font: inherit;
+  font-weight: 700;
+  color: var(--on-band);
+  background: var(--band);
+  border: 0;
+  border-radius: 999px;
+  cursor: pointer;
 }
 
 /* A box to tick, with what it says beside it: the box keeps its own size. */
@@ -2696,88 +2778,468 @@ table.wide {
   margin: 0.2rem 0;
 }
 
-.entry .entry-amount {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 6.5rem;
-  gap: 0.6rem;
-}
-
-.entry .entry-amount input {
-  font-size: 1.375rem;
-  font-variant-numeric: tabular-nums;
-}
-
 .entry button {
   min-height: 2.9rem;
   font-size: 1rem;
 }
 
-/* The form that notes a transaction is a panel of its own, with a line of light along its
-   top. The amount is what it is about: large figures in the fixed-width face on a line,
-   not in a box, and the currency a chip beside them. */
+/* The form that notes a transaction is laid out for a thumb: the amount first, in figures
+   as large as the screen has room for, then what it was for and what paid, each picked by
+   pressing it and not out of a list, and what is seldom changed in a few rows at the end. */
 .entry-main {
-  position: relative;
-  padding: 1.1rem 1rem 1rem;
-  background: linear-gradient(180deg, var(--surface-hi), var(--surface));
-  border: 1px solid var(--border);
-  border-radius: 1rem;
-  box-shadow: 0 1.25rem 2.5rem -1.75rem rgb(0 0 0 / 0.55);
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.15rem;
 }
 
-.entry-main::before {
-  content: "";
-  position: absolute;
-  inset-inline: 1.25rem;
-  inset-block-start: -1px;
-  height: 2px;
-  border-radius: 2px;
-  background: linear-gradient(90deg, transparent, var(--accent), transparent);
-  box-shadow: 0 0 0.9rem var(--accent-glow);
+.entry-main .entry-amount {
+  display: grid;
+  justify-items: center;
+  gap: 0.6rem;
+  padding: 0.5rem 0 0.25rem;
 }
 
-.entry-main input,
-.entry-main select {
-  background-color: var(--surface-2);
-  border-radius: 0.65rem;
+.entry-main .amount-field {
+  justify-items: center;
+  width: 100%;
 }
 
-.entry-main .entry-amount input {
-  min-height: 3.5rem;
-  padding: 0.2rem 0.1rem;
-  font-family: var(--mono);
-  font-size: 2rem;
-  font-weight: 700;
-  background: none;
+/* The amount is on a line and not in a box. Being filled in, the line is the band of
+   colours with its light under it: that is what shows where the keyboard is, in place of
+   the ring. */
+.entry-main .amount-field input {
+  min-height: 4.75rem;
+  padding: 0 0 0.35rem;
+  font-family: var(--figure);
+  font-size: clamp(2.75rem, 16vw, 4.25rem);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.03em;
+  line-height: 1;
+  text-align: center;
+  background: linear-gradient(var(--control-border), var(--control-border)) bottom / 4rem 3px no-repeat;
   border: 0;
-  border-bottom: 2px solid var(--control-border);
   border-radius: 0;
   caret-color: var(--accent);
 }
 
-/* Being filled in, the line under the amount is of the accent, with its light under it;
-   the ring that every field has is there too, and is what shows where the keyboard is. */
-.entry-main .entry-amount input:focus {
-  border-bottom-color: var(--accent);
-  box-shadow: 0 0.7rem 1rem -0.9rem var(--accent-glow);
+.entry-main .amount-field input::placeholder {
+  color: var(--muted);
+  opacity: 0.45;
 }
 
-.entry-main .entry-amount select {
-  min-height: 3.5rem;
-  font-family: var(--mono);
+.entry-main .amount-field input:focus {
+  outline: 0;
+  background: var(--band) bottom / 100% 3px no-repeat;
+  box-shadow: 0 1rem 1.25rem -1.1rem var(--accent-glow);
+}
+
+.entry-main .currency-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.entry-main .currency-field select {
+  width: auto;
+  padding-inline: 1rem 0.6rem;
+  font-family: var(--figure);
+  font-weight: 700;
+  border-radius: 999px;
+}
+
+/* A choice that is pressed: the control itself is kept, for the keyboard and for whoever
+   has the page read out, but is not seen, and what stands after it shows which is chosen
+   and where the keyboard is. */
+.pick {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.pick legend {
+  margin-bottom: 0.55rem;
+  padding: 0;
+  font-size: 0.8125rem;
   font-weight: 600;
-  border-radius: 0.9rem;
+  color: var(--muted);
+}
+
+/* The control is placed inside its label: placed by the page, one in a row that is pushed
+   sideways would be as far to the side as the row is long, and widen the page. */
+.pick label {
+  position: relative;
+}
+
+.entry .pick input[type="radio"] {
+  position: absolute;
+  width: 1px;
+  min-height: 0;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The categories: a drawing for each of the top ones, in a colour of its own, and under
+   the row of the one that is chosen those that are under it. */
+.cats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-auto-flow: row dense;
+  gap: 0.8rem 0.25rem;
+}
+
+@media (min-width: 22.5rem) {
+  .cats {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
+
+.cat-group {
+  display: contents;
+}
+
+.entry .cat {
+  justify-items: center;
+  gap: 0.35rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+  text-align: center;
+  cursor: pointer;
+}
+
+.tone-1 { --tone: #ff9a62; }
+.tone-2 { --tone: #7fb0ff; }
+.tone-3 { --tone: #ff8fd8; }
+.tone-4 { --tone: #b39bff; }
+.tone-5 { --tone: #5fe0b5; }
+.tone-6 { --tone: #ff7d93; }
+.tone-7 { --tone: #f5c451; }
+.tone-8 { --tone: #6fdcf0; }
+
+/* Not chosen, the drawing is in its colour on a wash of it (darker on a light page, where
+   the colour alone would be faint); chosen, it is dark on the colour itself, with a ring. */
+.cat-disc {
+  display: grid;
+  place-items: center;
+  width: 3.25rem;
+  height: 3.25rem;
+  border-radius: 1.1rem;
+  background: var(--surface-2);
+  background: color-mix(in srgb, var(--tone) 20%, transparent);
+  color: var(--text);
+  color: color-mix(in srgb, var(--tone) 45%, var(--text));
+  transition: background-color var(--t) var(--ease), box-shadow var(--t) var(--ease);
+}
+
+.cat-disc svg {
+  width: 1.5rem;
+  height: 1.5rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.cat input:checked + .cat-disc {
+  background: var(--tone);
+  color: #17122e;
+  box-shadow: 0 0 0 3px var(--bg), 0 0 0 5px var(--tone), 0 0.5rem 1.25rem -0.25rem var(--tone);
+}
+
+.cat input:checked ~ .cat-name {
+  color: var(--text);
+  font-weight: 700;
+}
+
+.cat input:focus-visible + .cat-disc,
+.cat-sub input:focus-visible + span,
+.acct input:focus-visible + .acct-face {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+}
+
+.cat-subs {
+  display: none;
+  grid-column: 1 / -1;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0.65rem;
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+
+.cat-group:has(input:checked) > .cat-subs {
+  display: flex;
+}
+
+/* One under it is chosen: the top one has a ring of its colour, and its name is that of
+   the text. */
+.cat-group:has(.cat-subs input:checked) .cat-disc {
+  box-shadow: 0 0 0 2px var(--tone);
+}
+
+.cat-group:has(.cat-subs input:checked) .cat-name {
+  color: var(--text);
+  font-weight: 700;
+}
+
+/* A browser that cannot tell which is chosen from outside it shows them all. */
+@supports not selector(:has(*)) {
+  .cat-subs {
+    display: flex;
+  }
+}
+
+.entry .cat-sub {
+  display: block;
+  cursor: pointer;
+}
+
+.cat-sub span {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: 0 1rem;
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  transition: background-color var(--t) var(--ease), color var(--t) var(--ease);
+}
+
+.cat-sub input:checked + span {
+  background: var(--text);
+  border-color: transparent;
+  color: var(--bg);
+  font-weight: 700;
+}
+
+/* The accounts: a row of cards that is pushed sideways, to the edges of the screen. The
+   chosen one is in the band of colours, with a tick in its corner. */
+.acct-strip {
+  display: flex;
+  gap: 0.6rem;
+  margin-inline: -1rem;
+  /* Room above and below for the ring of the card the keyboard is on: the row cuts off
+     what goes over its edge. */
+  padding: 0.45rem 1rem 0.6rem;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  scroll-padding-inline: 1rem;
+  scrollbar-width: thin;
+}
+
+/* Under a finger the row is pushed, and needs no bar; with a mouse the bar is how it is. */
+@media (pointer: coarse) {
+  .acct-strip {
+    scrollbar-width: none;
+  }
+}
+
+.entry .acct {
+  flex: none;
+  display: block;
+  cursor: pointer;
+  scroll-snap-align: start;
+}
+
+.acct-face {
+  position: relative;
+  display: grid;
+  align-content: space-between;
+  gap: 0.9rem;
+  width: 9.25rem;
+  min-height: 5.5rem;
+  padding: 0.8rem 0.9rem;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 1.1rem;
+  box-shadow: inset 0 1px 0 var(--surface-2);
+}
+
+.acct-name {
+  padding-inline-end: 1.1rem;
+  font-size: 0.875rem;
+  font-weight: 700;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.acct-kind {
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.acct input:checked + .acct-face {
+  color: var(--on-band);
+  background: var(--band) border-box;
+  border-color: transparent;
+  box-shadow: 0 0.75rem 1.5rem -0.75rem var(--accent-glow), inset 0 1px 0 rgb(255 255 255 / 0.3);
+}
+
+.acct input:checked + .acct-face .acct-kind {
+  color: var(--on-band);
+}
+
+.acct input:checked + .acct-face::after {
+  content: "";
+  position: absolute;
+  inset-block-start: 0.8rem;
+  inset-inline-end: 0.95rem;
+  width: 0.4rem;
+  height: 0.75rem;
+  border: solid var(--on-band);
+  border-width: 0 2px 2px 0;
+  rotate: 45deg;
+}
+
+/* What is seldom changed: a row each, its name at one end and what is filled at the other. */
+.entry-rows {
+  display: grid;
+  padding: 0 1rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: inset 0 1px 0 var(--surface-2);
+}
+
+.entry .entry-rows > label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  min-height: 3.4rem;
+  font-size: 0.9375rem;
+  font-weight: 500;
+}
+
+.entry-rows > label + label {
+  border-top: 1px solid var(--border);
+}
+
+.entry-rows > label > span {
+  flex: none;
+}
+
+.entry-main .entry-rows input:not([type="checkbox"]) {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+  padding-inline: 0;
+  text-align: end;
+  background: none;
+  border: 0;
+}
+
+.entry-main .entry-rows input:not([type="checkbox"]):focus {
+  box-shadow: none;
+}
+
+.entry .entry-rows > .entry-check {
+  justify-content: flex-start;
+}
+
+.entry .entry-rows > .entry-check > span {
+  flex: 1;
 }
 
 .entry-main .button-primary {
-  border-radius: 0.75rem;
-  letter-spacing: 0.08em;
-  box-shadow: 0 0.7rem 1.4rem -0.7rem var(--accent-glow);
+  min-height: 3.5rem;
+  font-size: 1.0625rem;
+  border-radius: 1.1rem;
+}
+
+/* The first of the cards of the overview is what all of it comes to: the band of colours,
+   with a ring of light in its corner, and under it the two of the month side by side. */
+.card-lead {
+  position: relative;
+  overflow: hidden;
+  color: var(--on-band);
+  background: var(--band) border-box;
+  border-color: transparent;
+  box-shadow: 0 1.25rem 2.5rem -1rem var(--accent-glow), inset 0 1px 0 rgb(255 255 255 / 0.35);
+}
+
+.card-lead::after {
+  content: "";
+  position: absolute;
+  inset-block-start: -4.5rem;
+  inset-inline-end: -3.75rem;
+  width: 13rem;
+  height: 13rem;
+  border: 2rem solid rgb(255 255 255 / 0.1);
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+.card-lead > * {
+  position: relative;
+  z-index: 1;
+}
+
+/* On the band every word is of its colour, a figure that is negative too: the sign says
+   so, and the red of one is not read on the band. */
+.card-lead .card-title,
+.card-lead .card-link,
+.card-lead .muted,
+.card-lead .unit,
+.card-lead .neg {
+  color: var(--on-band);
+}
+
+.card-lead a:focus-visible {
+  outline-color: var(--on-band);
+}
+
+.card-lead .stat-figure {
+  font-size: clamp(1.7rem, 8.5vw, 2.6rem);
+}
+
+/* A figure of these cards is never wider than its card: the code goes to the next line,
+   and a number longer than the card is broken rather than cut off. */
+.cards.lead .stat-figure {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.cards.lead .stat-figure .amt {
+  white-space: normal;
+}
+
+.cards.lead > .card-lead {
+  flex-basis: 100%;
+}
+
+.cards.lead > .card:not(.card-lead) {
+  flex-basis: 9rem;
+  padding-inline: 0.85rem;
+}
+
+.cards.lead > .card:not(.card-lead) .stat-figure {
+  font-size: clamp(1rem, 4.6vw, 1.3rem);
+}
+
+/* Two side by side on a phone are narrow: where the card goes on to is under what it is
+   about, not beside it. */
+.cards.lead > .card:not(.card-lead) .card-head {
+  flex-direction: column;
+  gap: 0.1rem;
 }
 
 .notice {
   max-width: 30rem;
   margin: 0 0 1rem;
-  padding: 0.6rem 0.85rem;
+  padding: 0.7rem 1rem;
   background: var(--surface);
   border: 1px solid var(--border);
   border-left: 3px solid var(--accent);

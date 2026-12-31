@@ -59,10 +59,14 @@ type choice struct {
 	Selected bool
 }
 
-// choiceGroup is choices of a select under a heading.
+// choiceGroup is choices of a select under a heading. Where the group is drawn, as the
+// categories of the form that notes are, Icon is the drawing that stands for it and Tone
+// which of the colours of the page it has.
 type choiceGroup struct {
 	Label   string
 	Choices []choice
+	Icon    string
+	Tone    int
 }
 
 // txRow is a transaction as a row of a list: the day, what it was, what it moved and

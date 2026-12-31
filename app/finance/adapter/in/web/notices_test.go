@@ -12,7 +12,7 @@ import (
 func totalsOf(t *testing.T, page string) []string {
 	t.Helper()
 	var said []string
-	for _, m := range regexp.MustCompile(`(?s)<div class="card"><div class="card-head"><h2 class="card-title">(.*?)</h2>.*?<p class="stat-figure">(.*?)</p>`).FindAllStringSubmatch(page, 3) {
+	for _, m := range regexp.MustCompile(`(?s)<div class="card(?: card-lead)?"><div class="card-head"><h2 class="card-title">(.*?)</h2>.*?<p class="stat-figure">(.*?)</p>`).FindAllStringSubmatch(page, 3) {
 		said = append(said, textOf(m[1])+" "+textOf(m[2]))
 	}
 	return said

@@ -148,7 +148,7 @@ func (h *handlers) rules(r *http.Request) (webserver.Page, error) {
 			v.Currencies[i].Selected = false
 		}
 	}
-	v.Categories = categoryChoices(refs, model.DirectionExpense, q.Get(fieldFeeCategory))
+	v.Categories = categoryChoices(refs, model.DirectionExpense, q.Get(fieldFeeCategory), nil)
 	v.Fee, v.FeeOff = q.Get(fieldFee), q.Get(fieldFeeOff) != ""
 	for n := 1; n <= model.MaxRewardTiers; n++ {
 		t := tierField{N: n, AboveName: fmt.Sprint(fieldAbove, n), RateName: fmt.Sprint(fieldRate, n)}

@@ -70,6 +70,7 @@ var (
 	_ usecase.GetPreviewBalances   = (*Service)(nil)
 	_ usecase.GetDealings          = (*Service)(nil)
 	_ usecase.GetRewards           = (*Service)(nil)
+	_ usecase.GetUse               = (*Service)(nil)
 	_ usecase.GetLastReconciled    = (*Service)(nil)
 	_ usecase.GetDraftSummary      = (*Service)(nil)
 	_ usecase.SetPostingDate       = (*Service)(nil)
