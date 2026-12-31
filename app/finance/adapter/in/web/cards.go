@@ -20,9 +20,6 @@ import (
 // How many closed statements the list of a card has, besides the open one.
 const closedStatements = 12
 
-// recentStatements is how many of them are seen without unfolding the rest.
-const recentStatements = 3
-
 // cardsView is the cards and their statements.
 type cardsView struct {
 	Cards []cardView
@@ -41,8 +38,8 @@ type cardView struct {
 	Archived bool
 	Closing  string
 	Due      string
-	// Recent are the open statement and the last three closed, and Older the rest, which are
-	// folded away.
+	// Recent is the newest statement alone, the open one when there is one, and Older the
+	// rest, which are folded away.
 	Recent, Older statementsTable
 }
 
@@ -55,8 +52,8 @@ type statementsTable struct {
 // statementRow is one statement of a card: the days it covers and its figures.
 type statementRow struct {
 	Href      string
+	From      string
 	ClosingOn string
-	Range     string
 	Due       string
 	// Open is whether the statement has not closed yet.
 	Open    bool
@@ -108,18 +105,15 @@ func (h *handlers) cards(r *http.Request) (webserver.Page, error) {
 func buildCard(r *refs, a usecase.Account, today time.Time, statements []usecase.CardStatementSummary) cardView {
 	v := cardView{
 		Name: a.Name, Archived: a.ArchivedAt != nil, Closing: "每月 " + strconv.Itoa(*a.ClosingDay) + " 日",
-		Recent: statementsTable{Caption: a.Name + " 的帳單：進行中的一期和最近結帳的三期"}, Older: statementsTable{Caption: a.Name + " 更早的帳單"},
+		Recent: statementsTable{Caption: a.Name + " 最近一期的帳單"}, Older: statementsTable{Caption: a.Name + " 更早的帳單"},
 	}
 	if a.PaymentDueDay != nil {
 		v.Due = "每月 " + strconv.Itoa(*a.PaymentDueDay) + " 日"
 	}
-	closed := 0
-	for _, s := range shownStatements(statements, today) {
+	for i, s := range shownStatements(statements, today) {
 		table := &v.Recent
-		if s.Closed {
-			if closed++; closed > recentStatements {
-				table = &v.Older
-			}
+		if i > 0 {
+			table = &v.Older
 		}
 		table.Rows = append(table.Rows, statementRowOf(r, a.ID, s))
 	}
@@ -148,7 +142,7 @@ func statementRowOf(r *refs, card uuid.UUID, s usecase.CardStatementSummary) sta
 	row := statementRow{
 		Href:      statementLink(card, s.ClosingOn),
 		ClosingOn: webserver.FormatDate(s.ClosingOn),
-		Range:     webserver.FormatDate(s.From) + " 至 " + webserver.FormatDate(s.ClosingOn),
+		From:      webserver.FormatDate(s.From),
 		Due:       "—",
 		Open:      !s.Closed,
 	}

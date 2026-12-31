@@ -546,14 +546,26 @@ func TestTheCards(t *testing.T) {
 			`<tr role="row" class="current">`, `<span class="badge">未結帳</span>`,
 			`href="/app/cards/`+card.String()+`?closing=2026-12-05">2026-12-05</a>`,
 			`href="/app/cards/`+card.String()+`?closing=2025-12-05">2025-12-05</a>`,
-			"2026-11-06 至 2026-12-05", "2026-12-20",
+			`<span class="nowrap">2026-11-06 至</span> <span class="nowrap">2026-12-05</span>`, "2026-12-20",
 			amount("−100.00", "TWD"), amount("2,500.00", "TWD"), amount("−10.00", "USD"),
 		)
 		wantNotIn(t, page, "2027-01-05", "closing=2025-11-05", "closing=2025-10-05")
-		if older := between(page, "<details>", "</details>"); strings.Count(older, `role="rowheader"`) != 9 || strings.Contains(older, "closing=2026-09-05") {
-			t.Error("all but the open one and the last three are folded away")
+		if older := between(page, `<details class="fold">`, "</details>"); strings.Count(older, `role="rowheader"`) != 12 || strings.Contains(older, "closing=2026-12-05") {
+			t.Error("all but the open one are folded away")
 		}
-		wantIn(t, page, "更早的 9 期")
+		wantIn(t, page, "更早的 12 期")
+	})
+	t.Run("the last closed one is seen when none is open", func(t *testing.T) {
+		all := f.statements
+		f.statements = all[2:]
+		page := f.site(t).page("/app/cards")
+		f.statements = all
+		seen, _, _ := strings.Cut(page, `<details class="fold">`)
+		if strings.Count(seen, `role="rowheader"`) != 1 {
+			t.Error("not one statement is seen")
+		}
+		wantIn(t, seen, "?closing=2026-11-05")
+		wantIn(t, page, "更早的 11 期")
 	})
 	t.Run("the days of the card", func(t *testing.T) {
 		wantIn(t, page, "結帳日：每月 5 日；繳款日：每月 20 日")
@@ -909,7 +921,9 @@ func TestTheNetWorth(t *testing.T) {
 	wantIn(t, parts, "帳戶　−5,000.00", "往來　300.00", "未到期分期　−300.00", "0.2000", "2026-11-20", "未計入", "查不到")
 	months := between(page, "每個月的淨資產與變化的原因", "</table>")
 	wantIn(t, months, "&#43;100.00", "&#43;5.00", "&#43;7.00", "−700.00", "−10.00", "&#43;5.00", "−900.00", "不含 BTC", "缺少價格，算不出來")
-	wantNotIn(t, page, "chart-columns") // below nothing
+	// Below nothing there is no chart, and the table is all there is to see.
+	wantNotIn(t, page, "chart-columns")
+	wantIn(t, page, `<details class="fold" open><summary>2 個月的數字與變化的原因</summary>`)
 	if strings.Index(months, "2026-11") > strings.Index(months, "2026-10") {
 		t.Error("the latest month is not first")
 	}
@@ -952,6 +966,9 @@ func TestWhatTheNetWorthIsMadeOf(t *testing.T) {
 	wantIn(t, kinds, "銀行戶頭", "150.0%", "往來", "20.0%", "信用卡", amount("−700.00", "TWD"), "−70.0%")
 	institutions := between(page, "淨資產依機構的價值與比例", "</table>")
 	wantIn(t, institutions, "好銀行", "80.1%", "往來", "沒有機構", amount("−0.50", "TWD"), ">—<")
+	for _, way := range []string{"依標的的種類", "依帳戶的種類", "依機構"} {
+		wantIn(t, page, `<details class="fold"><summary><span class="sr-only">`+way+`的</span>價值與比例</summary>`)
+	}
 	// Each way has a picture of its table, in which what is owed is written and has no bar.
 	if n := strings.Count(page, `class="chart `) - strings.Count(between(page, "<h2>每個月的變化</h2>", "</main>"), `class="chart `); n != 3 {
 		t.Errorf("%d charts of what the net worth is made of, want one for each of the three ways", n)
@@ -1067,12 +1084,22 @@ func TestThePricesOfTheNetWorthHaveFiguresAndItsHistoryOutlivesWhatIsHeld(t *tes
 			Lines:  []usecase.NetWorthLine{{InstrumentID: btc, Held: dec("1"), Quantity: dec("1"), Price: new(dec(price)), PriceOn: &on, Value: new(dec("1"))}},
 			Months: []usecase.NetWorthMonth{{Month: on, Total: dec("1")}},
 		}
-		wantIn(t, s.page("/app/networth"), "<span>"+want+"<", "chart-columns")
+		wantIn(t, s.page("/app/networth"), "<span>"+want+"<", "chart-columns",
+			`<details class="fold"><summary>1 個標的的數量、價格與價值</summary>`, `<details class="fold"><summary>1 個月的數字與變化的原因</summary>`)
 	}
 	f.worth.Lines = nil
 	page := s.page("/app/networth")
 	wantIn(t, page, "每個月的變化")
-	wantNotIn(t, page, "還沒有已確認的餘額", "組成")
+	wantNotIn(t, page, "還沒有已確認的餘額", "組成", "淨資產不完整")
+
+	// A month that is short of a price is told beside the chart, and not in the folded table alone.
+	f.worth.Months = []usecase.NetWorthMonth{
+		{Month: date(2026, time.September, 1), Total: dec("1"), Missing: []string{"BTC", "USD"}},
+		{Month: date(2026, time.October, 1), Total: dec("2"), Missing: []string{"BTC"}},
+		{Month: date(2026, time.November, 1), Total: dec("3")},
+	}
+	seen := between(s.page("/app/networth"), "<h2>每個月的變化</h2>", "<details")
+	wantIn(t, seen, "chart-columns", `<span class="nowrap">2026-09</span> 不含 BTC、USD；<span class="nowrap">2026-10</span> 不含 BTC。`)
 }
 
 func TestTheInvestments(t *testing.T) {
@@ -1241,6 +1268,7 @@ func TestTheTargetMixOfTheNetWorth(t *testing.T) {
 		{Class: usecase.NetWorthClassStock, Target: dec("20.5"), Value: dec("700"), Percent: new(dec("0.6")), TargetValue: new(dec("23139.8")), Move: new(dec("22439.8")), Off: true},
 	}}
 	text := between(s.page("/app/networth"), "<h2>目標配置</h2>", "<h2>每個月的變化</h2>")
+	wantNotIn(t, text, "<details") // what to move is seen
 	rows := strings.Split(text, `<tr role="row"`)
 	wantIn(t, rows[2], `class="current"`, "本位幣", "離目標 5 個百分點以上", amount("84,999.00", "TWD"), "73.5%", "50.0%", amount("57,849.50", "TWD"), amount("−27,149.50", "TWD"))
 	wantIn(t, rows[3], "外幣", "25.9%", "30.0%", amount("+4,709.70", "TWD"))

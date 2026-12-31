@@ -28,6 +28,9 @@ type netWorthView struct {
 	Unsettled bool
 	Chart     template.HTML
 	Months    []netWorthMonth
+	// Short are the months whose total leaves out what had no price: the chart does not tell
+	// them from the others, and the table that does is folded away.
+	Short []netWorthMonth
 	// Savings and Reserve are nil when there is no month that tells them.
 	Savings *savingsView
 	Reserve *reserveView
@@ -266,6 +269,9 @@ func buildNetWorth(r *refs, in usecase.GetNetWorthOutput) netWorthView {
 		month.Change = changeView(r, m.Change)
 		// The latest month is the first row: it is what is looked for.
 		v.Months = append([]netWorthMonth{month}, v.Months...)
+		if len(month.Missing) > 0 {
+			v.Short = append(v.Short, month)
+		}
 		bars = append(bars, svgchart.Bar{
 			Label: strconv.Itoa(int(m.Month.Month())) + "月", Value: m.Total, Text: month.Total.Text + " " + month.Total.Unit, Highlight: month.Current,
 		})
