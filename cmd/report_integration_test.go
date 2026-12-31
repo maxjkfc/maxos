@@ -103,6 +103,30 @@ func TestUseCountsTheTransactionsOfTheLastDaysThatAreNotVoided(t *testing.T) {
 	// category of its fee not at all; the periods of a plan are not counted, its origin is.
 	w.transfer(today, nil, "15") // from the bank to the wallet
 	w.plan(today, nil)           // food on the card
+	// A fee is no use of anything: neither of the account that pays it, be it the one an
+	// income goes into or a third one of a transfer, nor of its category.
+	pay, err := w.CreateCategory.CreateCategory(context.Background(), usecase.CreateCategoryInput{Direction: "income", Name: "Pay"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.names[pay.ID] = "Pay"
+	d = w.details(w.key())
+	d.OccurredOn = today
+	if _, err := w.RecordIncome.RecordIncome(context.Background(), usecase.RecordIncomeInput{
+		RecordDetails: d, AccountID: w.bank, InstrumentID: model.BaseCurrencyID,
+		Lines: []usecase.CategoryLine{{CategoryID: pay.ID, Amount: dec("500")}},
+		Fees:  []usecase.Fee{{AccountID: w.bank, InstrumentID: model.BaseCurrencyID, CategoryID: w.fees, Amount: dec("5")}, {AccountID: w.cash, InstrumentID: model.BaseCurrencyID, CategoryID: w.fees, Amount: dec("5")}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	d = w.details(w.key())
+	d.OccurredOn = today
+	if _, err := w.RecordTransfer.RecordTransfer(context.Background(), usecase.RecordTransferInput{
+		RecordDetails: d, FromAccountID: w.cash, ToAccountID: w.bank, InstrumentID: model.BaseCurrencyID, Amount: dec("50"),
+		Fees: []usecase.Fee{{AccountID: w.card, InstrumentID: model.BaseCurrencyID, CategoryID: w.fees, Amount: dec("1")}, {AccountID: w.bank, InstrumentID: model.BaseCurrencyID, CategoryID: w.fees, Amount: dec("1")}},
+	}); err != nil {
+		t.Fatal(err)
+	}
 
 	out, err := w.GetUse.GetUse(context.Background())
 	if err != nil {
@@ -120,11 +144,11 @@ func TestUseCountsTheTransactionsOfTheLastDaysThatAreNotVoided(t *testing.T) {
 	}
 	for _, tt := range []struct{ what, got, want string }{
 		{"the accounts that spent", said(out.Spending, before.Spending), "card 3, cash 2"},
-		{"the accounts that earned", said(out.Earning, before.Earning), ""},
-		{"the accounts transfers took from", said(out.From, before.From), "bank 1"},
-		{"the accounts transfers gave to", said(out.To, before.To), "wallet 1"},
+		{"the accounts that earned", said(out.Earning, before.Earning), "bank 1"},
+		{"the accounts transfers took from", said(out.From, before.From), "bank 1, cash 1"},
+		{"the accounts transfers gave to", said(out.To, before.To), "bank 1, wallet 1"},
 		// A category counts for itself: the form adds what is under one to it.
-		{"the categories", said(out.Categories, before.Categories), "Food 1, Fun 1, Lunch 2, Rent 1"},
+		{"the categories", said(out.Categories, before.Categories), "Food 1, Fun 1, Lunch 2, Pay 1, Rent 1"},
 	} {
 		if tt.got != tt.want {
 			t.Errorf("%s: %q, want %q", tt.what, tt.got, tt.want)

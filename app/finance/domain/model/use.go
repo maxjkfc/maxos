@@ -29,7 +29,8 @@ func NewUse() Use {
 }
 
 // Count adds the times a kind of transaction used an account (which it added to or not)
-// or a category. Of a transfer only the accounts count: a category on one is that of a fee.
+// or a category. What is counted is what the transaction was of and not its fees, which
+// whoever counts leaves out: of a transfer only the accounts count.
 func (u Use) Count(kind Kind, account, category *uuid.UUID, adds bool, times int) {
 	if category != nil && (kind == KindExpense || kind == KindIncome) {
 		u.Categories[*category] += times
