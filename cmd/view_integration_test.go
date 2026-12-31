@@ -159,8 +159,9 @@ func TestViewShowsEveryPageWithADatabaseThatRefusesToWrite(t *testing.T) {
 	read := 0
 	for _, route := range pages.Routes() {
 		path := strings.TrimSuffix(route.Pattern, "{$}")
-		// What needs an id, the redirect to the home page, and the 404 of any other path.
-		if strings.Contains(path, "{") || route.Pattern == webserver.Prefix || route.Pattern == webserver.Prefix+"/" {
+		// What needs an id, the redirect to the home page, the link that folds the column
+		// and sends back, and the 404 of any other path.
+		if strings.Contains(path, "{") || route.Pattern == webserver.Prefix || route.Pattern == webserver.Prefix+"/side" || route.Pattern == webserver.Prefix+"/" {
 			continue
 		}
 		rec := httptest.NewRecorder()

@@ -659,6 +659,65 @@ summary:focus-visible {
   }
 }
 
+/* The link that folds the column is of the column: where the menu is tabs there is
+   nothing to fold. */
+.side-fold {
+  display: none;
+}
+
+@media (min-width: 64rem) {
+  .side-fold {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    min-height: 2rem;
+    margin-bottom: 0.5rem;
+    padding: 0.2rem 0.65rem;
+    font-size: 0.8rem;
+    color: var(--muted);
+    text-decoration: none;
+    border-radius: 0.65rem;
+  }
+
+  .side-fold:hover {
+    color: var(--text);
+    background: var(--surface-2);
+  }
+
+  /* Folded, the column is as wide as a drawing: the names are not shown (they are still
+     what a link is called, and what it says when pointed at), a heading is a line
+     between two groups, and the page has the width back. */
+  .folded {
+    --side: 3.5rem;
+  }
+
+  .folded .site-header {
+    padding-inline: calc(0.4rem + env(safe-area-inset-left)) 0.4rem;
+    scrollbar-width: none;
+  }
+
+  .folded .brand,
+  .folded .who {
+    display: none;
+  }
+
+  .folded .site-nav a,
+  .folded .side-fold {
+    justify-content: center;
+    gap: 0;
+    padding-inline: 0;
+    font-size: 0;
+  }
+
+  .folded .nav-group-name {
+    height: 0;
+    margin: 0 0.5rem;
+    padding: 0;
+    overflow: hidden;
+    border-top: 1px solid var(--border);
+  }
+}
+
 /* A screen that is wide and not high, as a laptop's is: the entries are closer, so that
    the last of them is seen without the column being scrolled. */
 @media (min-width: 64rem) and (max-height: 56rem) {

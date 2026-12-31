@@ -12,7 +12,7 @@ import (
 )
 
 var (
-	navEntry = regexp.MustCompile(`<li><a href="[^"]*"(?: aria-current="page")?>(?:<svg[^>]*><use href="#i-[a-z]+"/></svg>)?([^<]+)</a></li>`)
+	navEntry = regexp.MustCompile(`<li title="[^"]*"><a href="[^"]*"(?: aria-current="page")?>(?:<svg[^>]*><use href="#i-[a-z]+"/></svg>)?([^<]+)</a></li>`)
 	iconUsed = regexp.MustCompile(`<use href="#i-([a-z]+)"/>`)
 )
 

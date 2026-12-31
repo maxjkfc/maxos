@@ -33,6 +33,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"path"
 	"slices"
 	"strconv"
@@ -180,6 +181,7 @@ func (r *Registry) build(userOf UserFunc, guard Guard, key []byte) (*Pages, erro
 	for name, contentType := range installFiles {
 		site.handle("GET", Prefix+"/static/"+name, serveInstallFile(name, contentType))
 	}
+	site.handle("GET", foldPath, fold)
 	site.handle("GET", Prefix, func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, Prefix+"/", http.StatusMovedPermanently)
 	})
@@ -386,8 +388,59 @@ type layoutData struct {
 	// again. It is written whole here: the template escaper does not take a content that
 	// is put together in the template.
 	Refresh string
+	// Folded says that the column at the side of a wide screen is folded to its drawings,
+	// and Fold is the link that folds it or opens it and comes back to this page.
+	Folded bool
+	Fold   string
 	// Data is the data of the page.
 	Data any
+}
+
+// The column at the side is folded for whoever asked for it, which a cookie remembers:
+// it is how the pages look to one browser and nothing of the ledger, so a link sets it.
+const (
+	foldPath   = Prefix + "/side"
+	foldCookie = "maxos_side"
+	folded     = "folded"
+)
+
+// fold remembers whether the column is folded, and goes back to the page it was asked
+// from: a path of the site and nothing else, so that the link leads nowhere outside it.
+func fold(w http.ResponseWriter, r *http.Request) {
+	cookie := &http.Cookie{Name: foldCookie, Value: folded, Path: Prefix, MaxAge: 365 * 24 * 60 * 60, HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode}
+	if r.URL.Query().Get("to") != folded {
+		cookie.Value, cookie.MaxAge = "", -1
+	}
+	http.SetCookie(w, cookie)
+	back := r.URL.Query().Get("back")
+	if !strings.HasPrefix(back, Prefix+"/") || strings.ContainsAny(back, "\\\r\n") || strings.HasPrefix(back, foldPath) {
+		back = Prefix + "/"
+	}
+	http.Redirect(w, r, back, http.StatusSeeOther)
+}
+
+// foldBack is the longest address the link of the fold carries back to.
+const foldBack = 512
+
+// foldOf says whether the request has the column folded, and the link that changes it,
+// which comes back to the page: with what it was asked with when the page is there and
+// that is short, and without it otherwise, since a page that refuses what it was given
+// does not repeat it and no page grows by what it was asked with.
+func foldOf(r *http.Request, status int) (bool, string) {
+	c, err := r.Cookie(foldCookie)
+	is := err == nil && c.Value == folded
+	to := folded
+	if is {
+		to = "open"
+	}
+	back := r.URL.RequestURI()
+	if status != http.StatusOK || len(back) > foldBack {
+		back = r.URL.EscapedPath()
+	}
+	if len(back) > foldBack {
+		back = Prefix + "/"
+	}
+	return is, foldPath + "?" + url.Values{"back": {back}, "to": {to}}.Encode()
 }
 
 type navView struct {
@@ -415,6 +468,7 @@ func (s *Site) render(w http.ResponseWriter, r *http.Request, status int, page P
 	}
 	user, _ := UserFrom(r.Context())
 	view := layoutData{Title: page.Title, Prefix: Prefix, Style: StylesheetPath, User: user, Token: s.token(user), Data: data}
+	view.Folded, view.Fold = foldOf(r, status)
 	if page.Refresh > 0 {
 		view.Refresh = strconv.Itoa(page.Refresh)
 		// Only to a page of the site: anything else is left out, and the page loads itself.

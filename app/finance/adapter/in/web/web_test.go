@@ -79,6 +79,7 @@ func TestTheRoutes(t *testing.T) {
 		"GET /app/recurring",
 		"GET /app/review",
 		"GET /app/rewards",
+		"GET /app/side",
 		"GET /app/spending",
 		"GET /app/static/app.css",
 		"GET /app/static/icon-180.png",
@@ -161,8 +162,11 @@ func TestEveryRouteServesAPageToASignedInUser(t *testing.T) {
 		t.Run(route.Pattern, func(t *testing.T) {
 			res := s.get(path)
 			want := http.StatusOK
-			if route.Pattern == "/app" {
+			switch route.Pattern {
+			case "/app":
 				want = http.StatusMovedPermanently
+			case "/app/side":
+				want = http.StatusSeeOther
 			}
 			if res.Code != want {
 				t.Fatalf("GET %s = %d, want %d:\n%s", path, res.Code, want, res.Body)
