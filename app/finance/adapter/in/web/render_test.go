@@ -1474,6 +1474,7 @@ func TestTheAnswersOfAChargeThatIsDue(t *testing.T) {
 		{"it was not charged", at(one, "2026-11-20") + "/skip", url.Values{}, chargeAnswers{}, "done=skipped", []string{settled(one, "2026-11-20", nil)}, 0},
 		{"it is cancelled, and is due still in this world", at(one, "2026-11-20") + "/cancel", url.Values{}, chargeAnswers{}, "done=stopped_due", []string{"stop " + one.String(), settled(one, "2026-11-20", nil)}, 0},
 		{"a day that is not due", at(one, "2026-10-20") + "/skip", url.Values{}, chargeAnswers{}, "refused=answered", nil, 0},
+		{"cancelled on a page from before the day was answered", at(one, "2026-08-20") + "/cancel", url.Values{}, chargeAnswers{}, "done=stopped_due", []string{"stop " + one.String()}, 0},
 		{"no day", at(one, "today") + "/cancel", url.Values{}, chargeAnswers{}, "refused=answered", nil, 0},
 		{"cancelled before it is due", "/app/recurring/cancel", url.Values{"charge": {seqID(3).String()}}, chargeAnswers{}, "done=stopped", []string{"stop " + seqID(3).String()}, 0},
 	} {
@@ -1492,7 +1493,12 @@ func TestTheAnswersOfAChargeThatIsDue(t *testing.T) {
 			if name, want, _ := strings.Cut(tt.next, "="); q.Get(name) != want {
 				t.Fatalf("goes to %v, want %s", next, tt.next)
 			}
-			if q.Has("refused") && q.Get("amount") != tt.form.Get("amount") {
+			if q.Get("refused") == "terms" {
+				// What was filled in was of another account or currency.
+				if q.Has("amount") {
+					t.Errorf("the amount %q of other terms comes back", q.Get("amount"))
+				}
+			} else if q.Has("refused") && q.Get("amount") != tt.form.Get("amount") {
 				t.Errorf("the amount %q comes back as %q", tt.form.Get("amount"), q.Get("amount"))
 			}
 			if !slices.Equal(a.asked, tt.asked) || len(a.confirmed) != tt.confirmed {

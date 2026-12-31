@@ -423,6 +423,29 @@ func TestAChargeIsAnsweredOnceOnThePage(t *testing.T) {
 	}
 }
 
+func TestAChargeFromAbroadHasItsFeeConfirmedWithIt(t *testing.T) {
+	b := newBooksOfAllKinds(t)
+	pages := recordPages(t, b)
+	b.ok("set_recurring_charge", chargeOf("Abroad", "2026-11-14", map[string]any{"amount": "1000", "category": "娛樂/其他"}), &struct{}{})
+	send := func(from, path string, form url.Values) string {
+		t.Helper()
+		form.Set("token", formToken.FindStringSubmatch(served(pages, servedRequest("GET", from)).Body.String())[1])
+		return served(pages, sentForm(path, form)).Header().Get("Location")
+	}
+	if next := send("/app/rules", "/app/rules", url.Values{"account": {"國泰Cube 信用卡"}, "fee": {"1.5"}, "fee_category": {"手續費"}}); !strings.Contains(next, "done=set") {
+		t.Fatalf("the rule goes to %q", next)
+	}
+	page := served(pages, servedRequest("GET", "/app/recurring")).Body.String()
+	form := url.Values{"amount": {"1000"}, "foreign": {"1"}, "terms": {regexp.MustCompile(`name="terms" value="([^"]+)"`).FindStringSubmatch(page)[1]}}
+	at := regexp.MustCompile(`action="([^"]+/charged)"`).FindStringSubmatch(page)[1]
+	if next := send("/app/recurring", at, form); !strings.Contains(next, "done=recorded") {
+		t.Fatalf("goes to %q", next)
+	}
+	if n := b.count(`SELECT count(*) FROM fin_transaction t JOIN fin_posting p ON p.transaction_id = t.id WHERE t.status = 'confirmed' AND p.book = 'expense' AND p.quantity IN (1000, 15)`); n != 2 {
+		t.Errorf("%d expenses are confirmed, want the charge and its fee", n)
+	}
+}
+
 func TestAChargeOfWhatIsNoLongerInUse(t *testing.T) {
 	b := newBooks(t)
 	b.charge("One", "2026-11-14", nil)

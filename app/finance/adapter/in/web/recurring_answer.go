@@ -57,7 +57,7 @@ var (
 		"amount":      "金額要是大於 0 的數字，例如 490 或 21.31，小數位數不能比這個幣別多。請用半形數字，小數點用句點。",
 		"answered":    "這一次已經處理過了，或那天不用扣，所以沒有變。",
 		"maybe":       "帳本裡多了可能就是它的支出，所以還沒有記。請先看這裡列出的，再回答一次。",
-		"terms":       "這個固定扣款的帳戶或幣別剛才改過，所以還沒有記。請看過現在的設定再回答一次。",
+		"terms":       "這個固定扣款的帳戶或幣別剛才改過，所以還沒有記。請看過現在的設定與金額再回答一次。",
 		"not_it":      "那筆支出已經是別的固定扣款，或已經作廢，不能連。",
 		"outdated":    "這個固定扣款的帳戶、類別或領域已經不能用了。請 AI 改好設定再記。",
 		"unavailable": "這次沒有記下來，可能是查不到匯率。請稍後再試，或請 AI 記。",
@@ -81,8 +81,9 @@ type answer func(r *http.Request, c usecase.RecurringCharge, due usecase.DueChar
 
 // answered has the charge and the day of the path answered with a. The answers are taken
 // one at a time: a form that is sent twice, or by two pages, finds the day answered by the
-// first, and leaves it as it was said then.
-func (h *handlers) answered(a answer) webserver.Action {
+// first, and leaves it as it was said then: late, when there is one, is what is made of
+// the form then.
+func (h *handlers) answered(a answer, late func(r *http.Request, charge uuid.UUID) (done string, err error)) webserver.Action {
 	return func(r *http.Request) (string, error) {
 		id, err := pathID(r.PathValue("charge"), "這個固定扣款")
 		if err != nil {
@@ -100,6 +101,13 @@ func (h *handlers) answered(a answer) webserver.Action {
 			return h.refusedCharge(r, "answered"), nil
 		}
 		j := slices.IndexFunc(all.Due, func(d usecase.DueCharge) bool { return d.ChargeID == id && d.DueOn.Equal(day) })
+		if j < 0 && late != nil {
+			done, err := late(r, id)
+			if err != nil {
+				return "", err
+			}
+			return link(recurringHref, url.Values{"done": {done}}), nil
+		}
 		if j < 0 {
 			return h.answeredBefore(r, all.Recorded, id, day)
 		}
@@ -137,11 +145,12 @@ func recordedBefore(status string) string {
 }
 
 // refusedCharge is the page again, at the charge, with the amount that was filled in: one
-// that was put right is not to be confirmed as it was before.
+// that was put right is not to be confirmed as it was before. The amount of other terms is
+// not that of these.
 func (h *handlers) refusedCharge(r *http.Request, why refusal) string {
 	charge, day := r.PathValue("charge"), r.PathValue("day")
 	back := url.Values{"refused": {string(why)}, fieldCharge: {charge}, fieldDay: {day}}
-	if amount := r.PostForm.Get(fieldAmount); len(amount) <= maxAmountLength {
+	if amount := r.PostForm.Get(fieldAmount); why != "terms" && len(amount) <= maxAmountLength {
 		back.Set(fieldAmount, amount)
 	}
 	if r.PostForm.Get(fieldForeign) != "" {
@@ -223,11 +232,12 @@ func (h *handlers) wasNotCharged(r *http.Request, _ usecase.RecurringCharge, due
 // isCancelled stops the charge and says that it was not charged on the day. It is stopped
 // first: were only that done, the day would still be there to be answered again.
 func (h *handlers) isCancelled(r *http.Request, c usecase.RecurringCharge, due usecase.DueCharge) (string, error) {
-	if _, err := h.p.StopRecurringCharge.StopRecurringCharge(r.Context(), c.ID); err != nil {
-		return "", fail(err)
+	said, err := h.stop(r, c.ID)
+	if err != nil {
+		return "", err
 	}
 	done, err := h.settle(r, due, nil, "stopped")
-	if err != nil || done != "stopped" {
+	if err != nil || done != "stopped" || said == "stopped" {
 		return done, err
 	}
 	return h.stopped(r, c.ID)
@@ -246,6 +256,14 @@ func (h *handlers) settle(r *http.Request, due usecase.DueCharge, transaction *u
 		return "", refusal("not_it")
 	}
 	return done, fail(err)
+}
+
+// stop stops the charge, and leaves what its days are said to be.
+func (h *handlers) stop(r *http.Request, id uuid.UUID) (string, error) {
+	if _, err := h.p.StopRecurringCharge.StopRecurringCharge(r.Context(), id); err != nil {
+		return "", fail(err)
+	}
+	return h.stopped(r, id)
 }
 
 // stopped is what the page says of a charge that was stopped: whether days of it that
@@ -270,10 +288,7 @@ func (h *handlers) cancelCharge(r *http.Request) (string, error) {
 	}
 	h.answering.Lock()
 	defer h.answering.Unlock()
-	if _, err := h.p.StopRecurringCharge.StopRecurringCharge(r.Context(), id); err != nil {
-		return "", fail(err)
-	}
-	done, err := h.stopped(r, id)
+	done, err := h.stop(r, id)
 	if err != nil {
 		return "", err
 	}

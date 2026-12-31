@@ -182,10 +182,10 @@ func NewRegistrar(p Ports) webserver.Registrar {
 		if site.Writes() && h.answersRecurring() {
 			h.answers = true
 			site.Post(recurringHref+"/cancel", h.cancelCharge)
-			site.Post(recurringHref+"/{charge}/{day}/charged", h.answered(h.wasCharged))
-			site.Post(recurringHref+"/{charge}/{day}/link", h.answered(h.isExpense))
-			site.Post(recurringHref+"/{charge}/{day}/skip", h.answered(h.wasNotCharged))
-			site.Post(recurringHref+"/{charge}/{day}/cancel", h.answered(h.isCancelled))
+			site.Post(recurringHref+"/{charge}/{day}/charged", h.answered(h.wasCharged, nil))
+			site.Post(recurringHref+"/{charge}/{day}/link", h.answered(h.isExpense, nil))
+			site.Post(recurringHref+"/{charge}/{day}/skip", h.answered(h.wasNotCharged, nil))
+			site.Post(recurringHref+"/{charge}/{day}/cancel", h.answered(h.isCancelled, h.stop))
 		}
 		if site.Writes() && p.SetAccountRule != nil && p.GetAccountRules != nil && p.RemoveAccountRule != nil && p.SwitchAccountFee != nil {
 			site.Nav(webserver.NavItem{Order: 42, Key: navRules, Label: "規則", Href: rulesHref, Icon: "sliders", Group: groupSources})
