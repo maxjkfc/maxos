@@ -44,8 +44,8 @@ type CountInvoicesStandingForParams struct {
 
 // How many invoices of a day, a currency and an amount stand for an expense that is or may
 // be in the ledger and is not known as theirs: those not noted because an expense like
-// them was there already, and those noted whose draft is gone, which was discarded or
-// changed into another transaction.
+// them was there already, and those noted whose draft is gone: discarded, or changed
+// into another transaction that the invoice could not be moved to.
 func (q *Queries) CountInvoicesStandingFor(ctx context.Context, arg CountInvoicesStandingForParams) (int64, error) {
 	row := q.db.QueryRow(ctx, countInvoicesStandingFor, arg.Day, arg.Currency, arg.Amount)
 	var count int64
@@ -185,11 +185,13 @@ func (q *Queries) InsertInvoiceFetch(ctx context.Context, arg InsertInvoiceFetch
 }
 
 const listInvoiceDraftsSince = `-- name: ListInvoiceDraftsSince :many
-SELECT transaction_id FROM fin_invoice
-WHERE day >= $1 AND transaction_id IS NOT NULL
+SELECT i.transaction_id FROM fin_invoice i
+JOIN fin_transaction t ON t.id = i.transaction_id
+WHERE i.day >= $1 OR t.occurred_on >= $1
 `
 
-// The transactions that invoices of a day at or after the one given were noted as.
+// The transactions that invoices were noted as, of a day at or after the one given:
+// the day of the invoice, or that of the transaction, which the owner may have changed.
 func (q *Queries) ListInvoiceDraftsSince(ctx context.Context, day time.Time) ([]uuid.NullUUID, error) {
 	rows, err := q.db.Query(ctx, listInvoiceDraftsSince, day)
 	if err != nil {
@@ -257,6 +259,7 @@ SELECT i.term, i.number, i.day, i.amount, i.currency, i.seller, i.description, i
     JOIN fin_instrument c ON c.id = p.instrument_id
     WHERE t.kind = 'expense' AND t.status <> 'void' AND t.occurred_on = i.day
       AND p.book IN ('account', 'instalment') AND c.code = i.currency AND p.quantity = -i.amount
+      AND NOT EXISTS (SELECT 1 FROM fin_invoice o WHERE o.transaction_id = t.id)
 ) AS booked
 FROM fin_invoice i
 ORDER BY i.day DESC, i.term DESC, i.number DESC
@@ -268,8 +271,10 @@ type ListRecentInvoicesRow struct {
 	Booked     bool
 }
 
-// booked is whether an expense of the day of the invoice that is not void charges an
-// account its amount in its currency, at once or in instalments, as a fetch looks for one.
+// booked is whether an expense of the day of the invoice that is not void, and that no
+// invoice is noted as, charges an account its amount in its currency, at once or in
+// instalments: what a fetch takes for an expense like it. It is no count: two invoices
+// that are alike are both told of one such expense.
 func (q *Queries) ListRecentInvoices(ctx context.Context, limit int32) ([]ListRecentInvoicesRow, error) {
 	rows, err := q.db.Query(ctx, listRecentInvoices, limit)
 	if err != nil {

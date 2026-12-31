@@ -150,7 +150,18 @@ func TestAFetchOfTheInvoicesAndWhatItDealtWithAreKept(t *testing.T) {
 	if recent[0].Booked || recent[1].Booked {
 		t.Errorf("booked with no expense like them: %v, %v", recent[0].Booked, recent[1].Booked)
 	}
-	var like uuid.UUID
+	// Nor does an expense of the amount of another day make one booked.
+	var later, like uuid.UUID
+	if err := e.inTx(func(ctx context.Context) error {
+		txn, err := e.txns.Insert(ctx, e.expenseOf(e.header("the day after", day.AddDate(0, 0, 1)), "60"))
+		later = txn.ID
+		return err
+	}); err != nil {
+		t.Fatalf("an expense of the day after: %v", err)
+	}
+	if recent, err = invoices.Recent(ctx, 2); err != nil || len(recent) != 2 || recent[0].Booked {
+		t.Fatalf("booked by an expense of the day after: %+v, %v", recent, err)
+	}
 	if err := e.inTx(func(ctx context.Context) error {
 		txn, err := e.txns.Insert(ctx, e.expenseOf(e.header("noted by hand", day), "60"))
 		like = txn.ID
@@ -158,7 +169,18 @@ func TestAFetchOfTheInvoicesAndWhatItDealtWithAreKept(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("an expense like the invoice of 60: %v", err)
 	}
-	// The draft was changed into another: the invoice goes with it, and back.
+	// Changed into one of a later day, the invoice is of that day as well as its own.
+	if err := invoices.Move(ctx, draft, later); err != nil {
+		t.Fatalf("Move to the day after: %v", err)
+	}
+	if ids, err := invoices.DraftsSince(ctx, day.AddDate(0, 0, 1)); err != nil || !reflect.DeepEqual(ids, []uuid.UUID{later}) {
+		t.Errorf("DraftsSince the day after, of an invoice noted as an expense of that day: %v, %v", ids, err)
+	}
+	if err := invoices.Move(ctx, later, draft); err != nil {
+		t.Fatalf("Move back: %v", err)
+	}
+	// The draft was changed into another: the invoice goes with it, and back. While the
+	// expense of 60 is what another invoice is noted as, it books none.
 	for _, to := range []uuid.UUID{like, draft} {
 		from := draft
 		if to == draft {
@@ -170,6 +192,9 @@ func TestAFetchOfTheInvoicesAndWhatItDealtWithAreKept(t *testing.T) {
 		recent, err = invoices.Recent(ctx, 2)
 		if err != nil || len(recent) != 2 || recent[1].TransactionID == nil || *recent[1].TransactionID != to {
 			t.Fatalf("Recent after the move to %s: %+v, %v", to, recent, err)
+		}
+		if got, want := recent[0].Booked, to == draft; got != want {
+			t.Errorf("the invoice of 60 is booked %v while the expense of 60 is another invoice's %v, want %v", got, to == like, want)
 		}
 	}
 	if !recent[0].Booked || recent[1].Booked {

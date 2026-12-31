@@ -21,7 +21,8 @@ type InvoiceFetchResult struct {
 }
 
 // RecentInvoice is an invoice that is stored, and whether an expense of its day that is
-// not void charges an account its amount in its currency: its own draft, or another.
+// not void, and that no invoice is noted as, charges an account its amount in its
+// currency. It says nothing of the transaction the invoice itself is noted as.
 type RecentInvoice struct {
 	model.Invoice
 	Booked bool
@@ -52,8 +53,8 @@ type InvoiceRepo interface {
 	Put(ctx context.Context, inv model.Invoice) error
 	// OfTerm returns the invoices of a term that are stored, by number.
 	OfTerm(ctx context.Context, term string) (map[string]model.Invoice, error)
-	// DraftsSince returns the transactions that invoices of since or a later day were
-	// noted as.
+	// DraftsSince returns the transactions that invoices were noted as, where the invoice
+	// or the transaction is of since or a later day.
 	DraftsSince(ctx context.Context, since time.Time) ([]uuid.UUID, error)
 	// StandingFor returns how many invoices of a day, a currency and an amount stand for
 	// an expense that is or may be in the ledger and is not known as theirs: those that

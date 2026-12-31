@@ -55,7 +55,7 @@ type Books struct {
 	Find    usecase.FindTransactions
 }
 
-// Service implements usecase.FetchInvoices and GetInvoices.
+// Service implements usecase.FetchInvoices, GetInvoices, GetInvoiceFetch and MoveInvoice.
 type Service struct {
 	repo     repo.InvoiceRepo
 	tx       tx.Transactor
@@ -75,6 +75,7 @@ var (
 	_ usecase.FetchInvoices   = (*Service)(nil)
 	_ usecase.GetInvoices     = (*Service)(nil)
 	_ usecase.GetInvoiceFetch = (*Service)(nil)
+	_ usecase.MoveInvoice     = (*Service)(nil)
 )
 
 // New returns the use cases. A fetch runs in a goroutine of its own.
@@ -85,8 +86,8 @@ func New(r repo.InvoiceRepo, t tx.Transactor, src invoices.Source, a advisor.Adv
 	}
 }
 
-// Module provides the use cases to the Fx graph as usecase.FetchInvoices, GetInvoices and
-// GetInvoiceFetch, backed by one Service. It needs a repo.InvoiceRepo, a tx.Transactor, an invoices.Source,
+// Module provides the use cases to the Fx graph as usecase.FetchInvoices, GetInvoices,
+// GetInvoiceFetch and MoveInvoice, backed by one Service. It needs a repo.InvoiceRepo, a tx.Transactor, an invoices.Source,
 // an advisor.Advisor, the Settings, the use cases of Books, the clock and the logger.
 func Module() fx.Option {
 	return fx.Provide(fx.Annotate(

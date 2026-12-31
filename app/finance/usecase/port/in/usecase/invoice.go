@@ -116,8 +116,8 @@ type InvoiceEntry struct {
 	// TransactionID is the draft it was noted as, or what the owner changed that into;
 	// nil when it was not noted, or when the draft was discarded since.
 	TransactionID *uuid.UUID
-	// Booked is whether an expense of its day that is not void charges an account its
-	// amount in its currency: its own, or another that is like it.
+	// Booked is whether an expense of its day that is not void, and that no invoice is
+	// noted as, charges an account its amount in its currency.
 	Booked bool
 	// Skipped is why it was not noted, and empty when it was: "twice" (an expense of the
 	// same day and amount is there already), "category", "currency", "amount", "name",

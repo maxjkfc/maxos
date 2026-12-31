@@ -88,6 +88,23 @@ const maxDescription = 200
 // discardWait is how long the draft that a change takes the place of is given to go.
 const discardWait = 10 * time.Second
 
+// moveWait is how long an invoice is given to go with the draft its draft was changed into.
+const moveWait = 5 * time.Second
+
+// moveInvoice has the invoice that was noted as from, if there is one, noted as to. It
+// is not what the change is for: one that is not moved is logged, and the page of the
+// invoices tells it as one whose draft is gone.
+func (h *handlers) moveInvoice(r *http.Request, from, to uuid.UUID) {
+	if h.p.MoveInvoice == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), moveWait)
+	defer cancel()
+	if err := h.p.MoveInvoice.MoveInvoice(ctx, from, to); err != nil {
+		slog.ErrorContext(r.Context(), "keep the invoice with the draft that its draft was changed into", "from", from, "to", to, "err", err)
+	}
+}
+
 // draftsLooked is how many noted drafts are looked through for the one that a form is a
 // change of, a page of them at a time.
 const (
@@ -894,12 +911,8 @@ func (h *handlers) note(r *http.Request, kind string, known bool) (string, error
 		// may say that it was.
 		again := done == "already"
 		// An invoice that was noted as the old draft is noted as the new one from now
-		// on. One that is not moved is told as one whose draft is gone, which is true.
-		if h.p.MoveInvoice != nil {
-			if err := h.p.MoveInvoice.MoveInvoice(context.WithoutCancel(r.Context()), old.ID, noted.Transaction.ID); err != nil {
-				slog.ErrorContext(r.Context(), "keep the invoice with the draft that its draft was changed into", "draft", old.ID, "err", err)
-			}
-		}
+		// on, before the old one goes and takes that with it.
+		h.moveInvoice(r, old.ID, noted.Transaction.ID)
 		// The new draft is there already: the one who sent the form going away does not
 		// leave the old one beside it.
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), discardWait)
@@ -907,6 +920,11 @@ func (h *handlers) note(r *http.Request, kind string, known bool) (string, error
 		cancel()
 		var notNoted *usecase.NotNotedError
 		refused := errors.As(err, &notNoted) || errors.Is(err, model.ErrNotDraft) || errors.Is(err, model.ErrPartOfPlan)
+		if refused {
+			// The old one stays, as what the invoice was noted as: it may be confirmed,
+			// and the new draft is the one the owner is told to look at.
+			h.moveInvoice(r, noted.Transaction.ID, old.ID)
+		}
 		switch {
 		case err == nil && discarded && again:
 			// The draft was left when the key noted: the change is finished now, with
