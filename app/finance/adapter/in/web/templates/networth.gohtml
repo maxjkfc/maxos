@@ -7,6 +7,7 @@
 </section>
 
 {{if .Lines}}<h2>組成</h2>
+<details class="fold"><summary>{{len .Lines}} 個標的的數量、價格與價值</summary>
 <div class="table-wrap">
 <table class="stack" role="table">
 <caption class="sr-only">各標的的數量、價格與價值</caption>
@@ -22,12 +23,14 @@
 {{end}}</tbody>
 </table>
 </div>
+</details>
 {{end}}
 {{if .Groups}}<p class="muted small">同一個淨資產的幾種分法，每一種加起來都是它。欠的錢是負的，所以有的比例會超過 100%，圖上負的沒有長條；未到期分期算在它的帳戶，往來不在任何帳戶裡，自成一列。</p>
 <div class="panels">
 {{range .Groups}}<section class="panel">
 <h3>{{.Title}}</h3>
 {{.Chart}}
+<details class="fold"><summary>價值與比例</summary>
 <table class="stack" role="table">
 <caption class="sr-only">淨資產{{.Title}}的價值與比例</caption>
 <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">{{.Column}}</th><th scope="col" role="columnheader" class="num">價值</th><th scope="col" role="columnheader" class="num">佔淨資產</th></tr></thead>
@@ -39,6 +42,7 @@
 </tr>
 {{end}}</tbody>
 </table>
+</details>
 </section>
 {{end}}</div>
 {{if .Unsettled}}<p class="muted small">依帳戶的種類、依機構與預備金這次沒有列出：讀取的當下帳本剛好有變動，數字會加不起來。重新整理就會有。</p>
@@ -60,6 +64,7 @@
 <h2>每個月的變化</h2>
 <p class="muted small">每個月底的淨資產，和它跟上個月底相差的原因。支出和收入都包含對帳找到的未記錄。投資是持有的標的漲跌和買賣的損益；匯率是外幣漲跌和換匯的匯差。其他是第一次記下的期初餘額，和對帳修正的投資數量，都不是賺來的。</p>
 {{.Chart}}
+<details class="fold"{{if not .Chart}} open{{end}}><summary>{{len .Months}} 個月的數字與變化的原因</summary>
 <div class="table-wrap">
 <table class="stack" role="table">
 <caption class="sr-only">每個月的淨資產與變化的原因</caption>
@@ -80,6 +85,7 @@
 {{end}}</tbody>
 </table>
 </div>
+</details>
 {{else}}<p class="empty">還沒有已確認的餘額。草稿確認之後，淨資產會出現在這裡。</p>
 {{with .Goal}}{{template "networth-goal" .}}{{end}}
 {{with .Mix}}{{template "networth-mix" .}}{{end}}

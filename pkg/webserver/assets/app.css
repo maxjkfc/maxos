@@ -1727,6 +1727,16 @@ table.wide {
     padding-left: 7.4rem;
   }
 
+  /* The labels of a statement are five characters at most, and its days break between the
+     two dates: neither they nor an amount pass the edge of a narrow phone. */
+  .statements td {
+    padding-left: 5.4rem;
+  }
+
+  .statements td.nowrap {
+    white-space: normal;
+  }
+
   /* A note has no label to make room for: it is a line of its own. */
   .stack td.note-cell {
     padding-left: 0;
@@ -2613,13 +2623,21 @@ main > p.small a {
   font-size: 0.8125rem;
 }
 
-.why > summary {
+.why > summary,
+.fold > summary {
   width: fit-content;
   padding: 0.35rem 0;
-  cursor: pointer;
 }
 
-.why > summary:hover {
+/* The tables that a page is long for are folded away under the figure or the chart that says
+   the same in short. */
+.fold > .table-wrap,
+.fold > table {
+  margin-top: 0.35rem;
+}
+
+.why > summary:hover,
+.fold > summary:hover {
   color: var(--text);
 }
 

@@ -4,7 +4,7 @@
 <h2>{{.Name}}{{if .Archived}} <span class="badge">已封存</span>{{end}}</h2>
 <p class="muted small">結帳日：{{.Closing}}{{if .Due}}；繳款日：{{.Due}}{{end}}</p>
 {{template "statements" .Recent}}
-{{if .Older.Rows}}<details>
+{{if .Older.Rows}}<details class="fold">
 <summary>更早的 {{len .Older.Rows}} 期</summary>
 {{template "statements" .Older}}
 </details>
