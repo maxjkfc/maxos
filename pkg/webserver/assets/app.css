@@ -20,6 +20,11 @@
   color-scheme: light dark;
   /* How wide the column of the menu is at the side of a wide screen. */
   --side: clamp(13rem, 17vw, 16rem);
+  /* How high what is pressed is, and the button that sends a form; and the smallest
+     type of the pages. */
+  --press: 2.5rem;
+  --send: 3rem;
+  --least: 0.75rem;
   --bg: #f3f2fb;
   /* A surface is glass: what is behind it is seen through it. What lies over the page
      itself (a sheet, the link that skips) is --solid, and hides it. */
@@ -857,7 +862,7 @@ p {
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   box-shadow: inset 0 1px 0 var(--surface-2);
-  padding: 0.25rem 1rem 1rem;
+  padding: 1rem 1.1rem;
   margin: 1rem 0;
 }
 
@@ -869,7 +874,7 @@ p {
 
 .panel > h2:first-child,
 .panel > h3:first-child {
-  margin-top: 0.8rem;
+  margin-top: 0;
 }
 
 /* Panels side by side where there is room for two of them. */
@@ -930,11 +935,19 @@ p {
 
 /* Links that look like buttons, and the filter form */
 
+/* Every button is of one height, whatever it holds and whether it is a link or a button:
+   its words are in its middle, and on one line. The button that sends a form is the one
+   that is higher (--send). */
 .button,
 button {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--press);
   font: inherit;
-  padding: 0.45rem 1rem;
+  line-height: 1.2;
+  padding: 0 1rem;
+  white-space: nowrap;
   border: 1px solid var(--control-border);
   border-radius: 999px;
   background: var(--surface-2);
@@ -955,6 +968,13 @@ button:hover {
   .button:active,
   button:active {
     transform: scale(0.98);
+  }
+}
+
+/* Under a finger what is pressed is a little higher. */
+@media (pointer: coarse) {
+  :root {
+    --press: 2.75rem;
   }
 }
 
@@ -980,10 +1000,6 @@ button:hover {
   align-items: center;
   gap: 0.5rem 0.6rem;
   margin: 0.25rem 0 1rem;
-}
-
-.month-nav .button {
-  padding: 0.4rem 1rem;
 }
 
 .month-nav strong {
@@ -1015,8 +1031,13 @@ button:hover {
 }
 
 .spans a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   min-width: 3.5rem;
-  padding: 0.4rem 1rem;
+  /* With the 3px of the control around it, the control is as high as a button. */
+  min-height: calc(var(--press) - 8px);
+  padding: 0 1rem;
   border-radius: 999px;
   color: var(--muted);
   text-align: center;
@@ -1080,10 +1101,10 @@ button:hover {
   align-items: end;
   gap: 0.75rem;
   margin: 0 0 1rem;
-  padding: 0.85rem 1rem;
+  padding: 1rem 1.1rem;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: var(--radius);
+  border-radius: var(--radius-lg);
 }
 
 .filters label {
@@ -1129,9 +1150,7 @@ button:hover {
 }
 
 .filters .button-primary {
-  min-height: 2.5rem;
-  padding: 0.5rem 1.25rem;
-  border-radius: var(--radius);
+  padding-inline: 1.25rem;
 }
 
 .filter-actions {
@@ -1147,10 +1166,6 @@ button:hover {
   align-items: center;
   justify-content: center;
   margin: 1rem 0;
-}
-
-.pager .button {
-  padding: 0.4rem 1rem;
 }
 
 @container main (min-width: 46rem) {
@@ -1293,10 +1308,12 @@ thead .num {
   font-variant-numeric: tabular-nums;
 }
 
+/* The code of what an amount is of is smaller than the amount, and never smaller than
+   the smallest type of the pages (--least): beside a small figure it is as large as it. */
 .unit {
   color: var(--muted);
   font-family: var(--figure);
-  font-size: 0.8em;
+  font-size: max(0.8em, var(--least));
   letter-spacing: 0.02em;
 }
 
@@ -1648,7 +1665,7 @@ table.wide {
   }
 
   .month-nav .button {
-    padding: 0.4rem 0.8rem;
+    padding-inline: 0.8rem;
   }
 
   .month-nav strong {
@@ -1836,7 +1853,6 @@ table.wide {
 
 .tx-wrap {
   max-width: none;
-  border-radius: var(--radius);
 }
 
 .tx {
@@ -2259,7 +2275,7 @@ table.wide {
 
 .hero-figure .unit {
   margin-left: 0.1em;
-  font-size: 0.4em;
+  font-size: max(0.4em, var(--least));
   font-weight: 600;
   letter-spacing: 0.02em;
 }
@@ -2282,7 +2298,7 @@ table.wide {
 }
 
 .hero-sub .unit {
-  font-size: 0.85em;
+  font-size: max(0.85em, var(--least));
 }
 
 /* On a phone a part of such a line may be longer than the card is wide. Each part is a box
@@ -2368,7 +2384,7 @@ table.wide {
 
 .stat-figure .unit {
   margin-left: 0.1em;
-  font-size: 0.5em;
+  font-size: max(0.5em, var(--least));
   font-weight: 600;
 }
 
@@ -2564,7 +2580,10 @@ table.wide {
 .stat-sub a,
 .card-details th a,
 .zero-accounts li a,
-.in-card .balances th a {
+.in-card .balances th a,
+table th a,
+.notice-more a,
+main > p.small a {
   display: inline-block;
   padding: 0.3rem 0.35rem;
   margin: -0.3rem -0.35rem;
@@ -3066,7 +3085,7 @@ table.wide {
 }
 
 .entry button {
-  min-height: 2.9rem;
+  min-height: var(--send);
   font-size: 1rem;
 }
 
@@ -3645,7 +3664,7 @@ html:has(.entry-main .entry-submit) {
 }
 
 .entry-main .entry-submit button {
-  min-height: 3rem;
+  min-height: var(--send);
   font-size: 1rem;
   border-radius: var(--tile);
 }
@@ -3659,7 +3678,7 @@ html:has(.entry-main .entry-submit) {
 .confirm-all > summary {
   display: inline-flex;
   align-items: center;
-  min-height: 2.75rem;
+  min-height: var(--press);
   padding: 0 1rem;
   border: 1px solid var(--control-border);
   border-radius: 999px;
@@ -3794,8 +3813,11 @@ html:has(.entry-main .entry-submit) {
   gap: 0.75rem;
 }
 
+/* The buttons of a draft or a rule share the width of its card, and go on to a next line
+   where the card is too narrow for their words. */
 .noted-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.5rem;
 }
 
@@ -3805,13 +3827,8 @@ html:has(.entry-main .entry-submit) {
 
 .noted-actions button {
   width: 100%;
-  min-height: 2.5rem;
 }
 
 .noted-actions a.button {
   flex: 1;
-  min-height: 2.5rem;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
 }
