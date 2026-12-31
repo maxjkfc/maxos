@@ -367,8 +367,10 @@ summary:focus-visible {
     inset: auto;
     left: max(0.5rem, env(safe-area-inset-left));
     right: max(0.5rem, env(safe-area-inset-right));
+    /* Over the button where the browser can say so; a little above the bottom where it
+       cannot, and where the button is not there, the screen having been turned wide. */
     inset-block-end: calc(4.25rem + env(safe-area-inset-bottom));
-    inset-block-end: anchor(--nav-more top);
+    inset-block-end: anchor(--nav-more top, calc(4.25rem + env(safe-area-inset-bottom)));
     width: auto;
     max-width: 24rem;
     max-block-size: calc(100dvh - 9rem);
@@ -413,6 +415,10 @@ summary:focus-visible {
     color: var(--text);
     font-size: 0.75rem;
     text-align: center;
+  }
+
+  .site-nav .nav-more-list:popover-open a:hover {
+    background: var(--hover);
   }
 
   .site-nav .nav-more-list:popover-open .nav-icon {
@@ -1745,7 +1751,7 @@ table.wide {
 /* The list of transactions: for each row what a brokerage app shows for a trade, what
    it was (the title) over what it was of (the details, which are a cell of their own so
    that the title alone is the header of its row), and the amount, big, on the right.
-   A row is a grid whose cells are put in it by name: a card up to 60rem, whose whole
+   A row is a grid whose cells are put in it by name: a card while the page is under 58rem, whose whole
    face is the link, and from there on the columns of a table, the headings of which
    are seen. Whatever the width, Chinese is not broken into one character a line: a
    title, which is free text, wraps as Chinese does in a cell that is never narrow, and
@@ -2482,7 +2488,7 @@ table.wide {
 
 /* The notices of the overview: each a card that says one thing in a sentence, the figure it
    is about, and the few lines that say where. One under the other on a phone, two beside
-   each other from 60rem, each as high as it is. */
+   each other where the page is 58rem or wider, each as high as it is. */
 .notices {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -2567,7 +2573,8 @@ table.wide {
 }
 
 /* The accounts, a card for each kind: the name of the kind with what its accounts add up to,
-   and under it the rows. Two columns from 60rem, the cards falling where there is room. */
+   and under it the rows. Two columns where the page is 58rem or wider, the cards falling
+   where there is room. */
 .groups {
   margin: 0.5rem 0 1rem;
   column-gap: 1rem;
@@ -2642,7 +2649,7 @@ table.wide {
 }
 
 /* The figures of a group's head are read from the left on a phone, under the name of the kind;
-   from 40rem they are at the right, as the figures of the rows are, beside the name or, when
+   where the page is 38rem or wider they are at the right, as the figures of the rows are, beside the name or, when
    they do not fit there, under it, above the column of the figures of the rows. */
 @container main (min-width: 38rem) {
   .group-head .tiles {
@@ -2685,9 +2692,11 @@ table.wide {
   }
 }
 
+/* Two parts side by side share the width of the page, the first never narrower than a
+   chart or a table of three columns is read at. */
 @container main (min-width: 50rem) {
   .split {
-    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    grid-template-columns: minmax(24rem, 2fr) minmax(0, 3fr);
     align-items: start;
   }
 
