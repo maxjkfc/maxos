@@ -163,7 +163,7 @@ func TestWhatTheMuxAnswersIsAnsweredToWhoIsSignedInWithTheHeaders(t *testing.T) 
 			}
 			cacheControl := "no-store"
 			if tt.path == "/app/static/app.css" {
-				cacheControl = "no-cache" // asked for without its version
+				cacheControl = "private, no-cache" // asked for without its version
 			}
 			wantHeaders(t, "GET "+tt.path+" signed in", rec.Header(), cacheControl)
 		})

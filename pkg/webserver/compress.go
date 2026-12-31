@@ -17,21 +17,24 @@ var gzipWriters = sync.Pool{New: func() any { return gzip.NewWriter(io.Discard) 
 
 // compress answers a GET that asks for gzip with the response of next compressed, when it
 // is text of at least compressFrom bytes that next has not encoded itself. A HEAD has no
-// body, and what a POST is answered is left as it is, its writer too: http.MaxBytesReader
-// tells the server's writer of a body that is too long, and no wrapper passes that on.
+// body; it says no length where its GET would be compressed. What a POST is answered is
+// left as it is, its writer too: http.MaxBytesReader tells the server's writer of a body
+// that is too long, and no wrapper passes that on.
 //
-// A request that a browser says another site made is not compressed: the pages show what
-// they were asked with beside what the ledger has, and another site that can have them
-// asked for, and can see how long the answers are, could guess the one from the other
-// (BREACH).
+// Only what a browser says a page of this site asked for, or its user did (Sec-Fetch-Site
+// same-origin or none), is compressed: the pages show what they were asked with beside
+// what the ledger has, and another site that can have them asked for, and can see how long
+// the answers are, could guess the one from the other (BREACH). One that says nothing of
+// where the request came from is not compressed either.
 func compress(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			next.ServeHTTP(w, r)
 			return
 		}
-		from := r.Header.Get("Sec-Fetch-Site")
-		cw := &compressWriter{ResponseWriter: w, accepts: from != "cross-site" && from != "same-site" && acceptsGzip(r.Header)}
+		from := r.Header.Values("Sec-Fetch-Site")
+		ours := len(from) == 1 && (from[0] == "same-origin" || from[0] == "none")
+		cw := &compressWriter{ResponseWriter: w, accepts: ours && acceptsGzip(r.Header), head: r.Method == http.MethodHead}
 		next.ServeHTTP(cw, r)
 		cw.finish()
 	})
@@ -74,6 +77,10 @@ func varyByEncoding(h http.Header) {
 type compressWriter struct {
 	http.ResponseWriter
 	accepts bool
+	head    bool
+	// bodiless is a HEAD whose GET would be compressed: what is written is dropped, so
+	// that net/http does not take its length for that of the response.
+	bodiless bool
 	// status is what the handler gave, or 200 once it wrote; 0 before either.
 	status int
 	// held is what was written before the headers went out.
@@ -104,7 +111,10 @@ func (w *compressWriter) Write(p []byte) (int, error) {
 			return 0, err
 		}
 	}
-	if w.gz != nil {
+	switch {
+	case w.bodiless:
+		return len(p), nil
+	case w.gz != nil:
 		return w.gz.Write(p)
 	}
 	return w.ResponseWriter.Write(p)
@@ -118,14 +128,18 @@ func (w *compressWriter) commit(long bool) error {
 	if w.compressible() {
 		varyByEncoding(h)
 		if long && w.accepts {
-			h.Set("Content-Encoding", "gzip")
 			h.Del("Content-Length")
-			w.gz = gzipWriters.Get().(*gzip.Writer)
-			w.gz.Reset(w.ResponseWriter)
+			if w.head {
+				w.bodiless = true
+			} else {
+				h.Set("Content-Encoding", "gzip")
+				w.gz = gzipWriters.Get().(*gzip.Writer)
+				w.gz.Reset(w.ResponseWriter)
+			}
 		}
 	}
 	w.ResponseWriter.WriteHeader(w.status)
-	if len(w.held) == 0 {
+	if len(w.held) == 0 || w.bodiless {
 		return nil
 	}
 	var err error

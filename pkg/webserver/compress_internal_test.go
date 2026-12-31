@@ -65,6 +65,7 @@ func TestCompress(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodGet, "/", nil)
 			req.Header.Set("Accept-Encoding", "gzip")
+			req.Header.Set("Sec-Fetch-Site", "same-origin")
 			rec := httptest.NewRecorder()
 			compress(tt.handler).ServeHTTP(rec, req)
 
@@ -85,5 +86,19 @@ func TestCompress(t *testing.T) {
 				t.Errorf("body of %d bytes, %v, want %d bytes", len(got), err, len(tt.body))
 			}
 		})
+	}
+}
+
+// A POST keeps the server's own writer: http.MaxBytesReader tells it, and no wrapper, of a
+// body that is too long.
+func TestCompressLeavesTheWriterOfAPost(t *testing.T) {
+	req := httptest.NewRequest(http.MethodPost, "/", nil)
+	req.Header.Set("Accept-Encoding", "gzip")
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	rec := httptest.NewRecorder()
+	var got http.ResponseWriter
+	compress(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { got = w })).ServeHTTP(rec, req)
+	if got != http.ResponseWriter(rec) {
+		t.Errorf("a POST is given a %T, not the writer of the server", got)
 	}
 }

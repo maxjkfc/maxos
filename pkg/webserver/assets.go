@@ -28,7 +28,7 @@ var stylesheet []byte
 var (
 	styleVersion = digest(stylesheet)
 	styleLink    = StylesheetPath + "?v=" + styleVersion
-	styleTag     = `"` + styleVersion + `"`
+	styleTag     = `W/"` + styleVersion + `"` // weak: the compressed copy has it too
 	styleGzipped = gzipped(stylesheet)
 )
 
@@ -106,7 +106,7 @@ func serveStylesheet(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Query().Get("v") == styleVersion {
 		h.Set("Cache-Control", "private, max-age=31536000, immutable")
 	} else {
-		h.Set("Cache-Control", "no-cache")
+		h.Set("Cache-Control", "private, no-cache")
 	}
 	h.Set("ETag", styleTag)
 	varyByEncoding(h)
@@ -124,9 +124,10 @@ func serveStylesheet(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(body)
 }
 
-// matchesTag reports whether If-None-Match has the tag. The comparison is the weak one: a
-// proxy that changes a response on its way marks its tag as weak (W/).
+// matchesTag reports whether If-None-Match has the tag. The comparison is the weak one,
+// which does not look at the mark of a weak tag (W/).
 func matchesTag(h http.Header, tag string) bool {
+	tag = strings.TrimPrefix(tag, "W/")
 	for _, value := range h.Values("If-None-Match") {
 		for held := range strings.SplitSeq(value, ",") {
 			held = strings.TrimPrefix(strings.TrimSpace(held), "W/")

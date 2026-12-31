@@ -173,7 +173,7 @@ func TestViewShowsEveryPageWithADatabaseThatRefusesToWrite(t *testing.T) {
 		// version, as here, it is to be checked again each time.
 		cacheControl := "no-store"
 		if path == webserver.StylesheetPath {
-			cacheControl = "no-cache"
+			cacheControl = "private, no-cache"
 		}
 		wantHeaders(t, "GET "+path, rec.Header(), cacheControl)
 		read++

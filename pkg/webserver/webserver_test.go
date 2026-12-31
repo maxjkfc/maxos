@@ -462,7 +462,7 @@ func TestTheServerRoutes(t *testing.T) {
 	if css.Code != http.StatusOK || !strings.HasPrefix(css.Header().Get("Content-Type"), "text/css") {
 		t.Fatalf("stylesheet: status %d, type %q", css.Code, css.Header().Get("Content-Type"))
 	}
-	if got := css.Header().Get("Cache-Control"); got != "no-cache" {
+	if got := css.Header().Get("Cache-Control"); got != "private, no-cache" {
 		t.Errorf("stylesheet without a version: Cache-Control = %q", got)
 	}
 	if !strings.Contains(body(css), "prefers-color-scheme") {
