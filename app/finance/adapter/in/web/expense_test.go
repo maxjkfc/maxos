@@ -37,6 +37,8 @@ type notes struct {
 	// were not there any more.
 	discarded []uuid.UUID
 	gone      bool
+	// confirmed are the drafts that each call asked to be confirmed.
+	confirmed [][]uuid.UUID
 	// notedAs is the transaction that a note answers with.
 	notedAs uuid.UUID
 	drafts  []usecase.NamedTransaction
@@ -94,7 +96,8 @@ func (n *notes) ListNotedDrafts(_ context.Context, in usecase.ListNotedDraftsInp
 	return usecase.ListNotedDraftsOutput{Drafts: n.drafts[from:to], HasMore: to < len(n.drafts)}, nil
 }
 
-func (n *notes) ConfirmNotedDrafts(context.Context, []uuid.UUID) (usecase.ConfirmNotedDraftsOutput, error) {
+func (n *notes) ConfirmNotedDrafts(_ context.Context, ids []uuid.UUID) (usecase.ConfirmNotedDraftsOutput, error) {
+	n.confirmed = append(n.confirmed, ids)
 	return usecase.ConfirmNotedDraftsOutput{}, n.draftErr
 }
 

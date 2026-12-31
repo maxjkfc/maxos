@@ -164,6 +164,7 @@ func NewRegistrar(p Ports) webserver.Registrar {
 			site.Get(notedHref, h.noted)
 			h.notedAt = notedHref
 			site.Post("/app/expenses", h.noteEntry)
+			site.Post("/app/expenses/confirm", h.confirmListed)
 			site.Post("/app/expenses/{id}/confirm", h.confirmNoted)
 			site.Post("/app/expenses/{id}/discard", h.discardNoted)
 		}

@@ -1,3 +1,14 @@
+{{define "acct-cards"}}{{$field := .Field}}{{$required := .Required}}{{range .Cards}}<label class="acct">{{if .Currency}}<input type="hidden" name="usual" value="{{.Currency}}|{{.Value}}">{{end}}<input type="radio" name="{{$field}}" value="{{.Value}}"{{if $required}} required{{end}}{{if .Selected}} checked{{end}}><span class="acct-face"><span class="acct-name">{{.Label}}</span><span class="acct-kind">{{.Kind}}{{if .Currency}}・{{.Currency}}{{end}}</span></span></label>
+{{end}}{{end}}
+{{define "acct-row"}}<div class="acct-pane">
+<div class="acct-strip">
+{{template "acct-cards" .Seen}}</div>
+{{if .More}}<details class="acct-more">
+<summary>其他帳戶（{{len .More}}）</summary>
+<div class="acct-strip">
+{{template "acct-cards" .Others}}</div>
+</details>
+{{end}}</div>{{end}}
 {{define "content"}}{{with .Data}}
 {{if not .Replaces}}<nav class="spans" aria-label="切換要記的種類">{{range .Kinds}}<a href="{{.Href}}"{{if .Selected}} aria-current="true"{{end}}>{{.Label}}</a>{{end}}</nav>
 {{end}}{{with .Gone}}<p class="notice notice-refused" role="alert">{{.}}</p>
@@ -20,14 +31,10 @@
 {{end}}</select></label>
 </div>
 {{if eq .Kind "transfer"}}<fieldset class="pick pick-paying"><legend>轉出帳戶</legend>
-<div class="acct-strip">
-{{range .Accounts}}<label class="acct"><input type="hidden" name="usual" value="{{.Currency}}|{{.Value}}"><input type="radio" name="account" value="{{.Value}}" required{{if .Selected}} checked{{end}}><span class="acct-face"><span class="acct-name">{{.Label}}</span><span class="acct-kind">{{.Kind}}・{{.Currency}}</span></span></label>
-{{end}}</div>
+{{template "acct-row" .Accounts}}
 </fieldset>
 <fieldset class="pick"><legend>轉入帳戶</legend>
-<div class="acct-strip">
-{{range .ToAccounts}}<label class="acct"><input type="radio" name="to" value="{{.Value}}" required{{if .Selected}} checked{{end}}><span class="acct-face"><span class="acct-name">{{.Label}}</span><span class="acct-kind">{{.Kind}}</span></span></label>
-{{end}}</div>
+{{template "acct-row" .ToAccounts}}
 </fieldset>
 {{else}}<fieldset class="pick"><legend>類別</legend>
 <div class="cats">
@@ -40,16 +47,18 @@
 {{end}}</div>
 </fieldset>
 <fieldset class="pick pick-paying"><legend>帳戶</legend>
-<div class="acct-strip">
-{{range .Accounts}}<label class="acct"><input type="hidden" name="usual" value="{{.Currency}}|{{.Value}}"><input type="radio" name="account" value="{{.Value}}" required{{if .Selected}} checked{{end}}><span class="acct-face"><span class="acct-name">{{.Label}}</span><span class="acct-kind">{{.Kind}}・{{.Currency}}</span></span></label>
-{{end}}</div>
+{{template "acct-row" .Accounts}}
 </fieldset>
 {{end}}<div class="entry-rows">
 <label><span>日期</span><input type="date" name="date" value="{{.Day}}" required></label>
 <label><span>說明</span><input type="text" name="description" value="{{.Description}}" maxlength="200" autocomplete="off" enterkeyhint="done"></label>
 {{if .AsksForeign}}<label class="entry-check"><input type="checkbox" name="foreign" value="1"{{if .Foreign}} checked{{end}}><span>國外交易（帳戶的規則有開手續費時，多記一筆手續費）</span></label>
 {{end}}</div>
-<button class="button-primary" type="submit">{{if .Replaces}}改好了，記成草稿{{else}}記成草稿{{end}}</button>
+<div class="entry-submit">
+{{if .Replaces}}<button class="button-primary" type="submit">改好了，記成草稿</button>
+{{else}}<button type="submit">記成草稿</button>
+<button class="button-primary" type="submit" name="then" value="confirm">記帳並確認</button>
+{{end}}</div>
 </form>
 
 {{if .Waiting}}<p class="ask-note"><a class="button" href="/app/expenses/drafts">有 {{.Waiting}}草稿等著確認</a></p>
