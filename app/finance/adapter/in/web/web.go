@@ -110,6 +110,9 @@ type handlers struct {
 	// fitting lets one picture at a time be made fit to send: it takes memory by the
 	// pixels of the picture.
 	fitting chan struct{}
+	// notedAt is the page that the noted drafts are confirmed on, and empty on a site
+	// that has none: one that does not write.
+	notedAt string
 }
 
 // NewRegistrar returns the registrar that adds the pages of the finance context to
@@ -137,14 +140,12 @@ func NewRegistrar(p Ports) webserver.Registrar {
 		site.Nav(webserver.NavItem{Order: 31, Key: navBudgets, Label: "預算", Href: "/app/budgets", Icon: "target", Group: groupBills})
 		site.Nav(webserver.NavItem{Order: 32, Key: navRecurring, Label: "固定扣款", Href: "/app/recurring", Icon: "repeat", Group: groupBills})
 		site.Nav(webserver.NavItem{Order: 33, Key: navRewards, Label: "回饋", Href: "/app/rewards", Icon: "gift", Group: groupBills})
-		site.Nav(webserver.NavItem{Order: 41, Key: navDrafts, Label: "草稿", Href: "/app/drafts", Icon: "file", Group: groupSources})
 
 		site.Get("/app/{$}", h.overview)
 		site.Get(accountsHref, h.accounts)
 		site.Get(dashboardHref, h.dashboard)
 		site.Get("/app/transactions", h.transactions)
 		site.Get("/app/transactions/{id}", h.transaction)
-		site.Get("/app/drafts", h.drafts)
 		site.Get("/app/cards", h.cards)
 		site.Get("/app/cards/{account}", h.card)
 		site.Get("/app/budgets", h.budgets)
@@ -161,6 +162,7 @@ func NewRegistrar(p Ports) webserver.Registrar {
 			site.Nav(webserver.NavItem{Order: 3, Key: navNoted, Label: "確認草稿", Href: notedHref, Icon: "check"})
 			site.Get(expenseHref, h.expenseForm)
 			site.Get(notedHref, h.noted)
+			h.notedAt = notedHref
 			site.Post("/app/expenses", h.noteEntry)
 			site.Post("/app/expenses/{id}/confirm", h.confirmNoted)
 			site.Post("/app/expenses/{id}/discard", h.discardNoted)
@@ -207,7 +209,6 @@ const (
 	navOverview     = "overview"
 	navAccounts     = "accounts"
 	navTransactions = "transactions"
-	navDrafts       = "drafts"
 	navCards        = "cards"
 	navBudgets      = "budgets"
 	navSpending     = "spending"

@@ -126,7 +126,7 @@ func (h *handlers) overview(r *http.Request) (webserver.Page, error) {
 	for _, n := range []*notice{
 		invoices,
 		dueNotice(names, today, cards),
-		draftsNotice(drafts),
+		draftsNotice(names, drafts),
 		spendingNotice(names, report),
 		savedNotice(names, worth.Savings),
 		worthNotice(names, worth),
@@ -163,13 +163,13 @@ func dueNotice(r *refs, today time.Time, cards []cardStatements) *notice {
 }
 
 // draftsNotice says how many drafts wait, when any does.
-func draftsNotice(drafts usecase.GetDraftSummaryOutput) *notice {
+func draftsNotice(r *refs, drafts usecase.GetDraftSummaryOutput) *notice {
 	if drafts.Count == 0 {
 		return nil
 	}
 	return &notice{
 		Topic: "草稿", Say: "有 " + countText(drafts.Count) + " 筆草稿等著確認，確認之後才算進餘額與支出。",
-		Href: draftsHref, Link: "查看草稿",
+		Href: r.draftsHref(), Link: "查看草稿",
 	}
 }
 

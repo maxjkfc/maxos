@@ -157,7 +157,6 @@ type dealingLine struct {
 const (
 	unbilledLabel = "未到期分期"
 	dealingLabel  = "往來"
-	draftsHref    = "/app/drafts"
 	spendingHref  = "/app/spending"
 	cardsHref     = "/app/cards"
 )
@@ -275,7 +274,7 @@ func buildOverview(r *refs, a overviewAnswers) overviewView {
 	v.Preview = previewView{
 		Count:     a.preview.DraftCount,
 		Text:      countText(a.preview.DraftCount),
-		Href:      draftsHref,
+		Href:      r.draftsHref(),
 		AllDrafts: a.preview.DraftCount > 0 && !a.preview.HasConfirmed && v.Hero.Main != nil,
 	}
 	v.Groups, v.ZeroAccounts = accountGroups(r, a.preview, a.reconciled)

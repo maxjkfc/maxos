@@ -1844,6 +1844,17 @@ table.wide {
   grid-area: status;
 }
 
+/* The link of a draft to where it is confirmed: over the link of the title, which covers
+   the whole card of a row on a phone, and a finger wide. */
+.tx .tx-status a {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  margin-inline-start: 0.5rem;
+}
+
 .tx .tx-amount {
   grid-area: amount;
   text-align: right;

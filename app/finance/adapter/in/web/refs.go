@@ -39,6 +39,22 @@ type refs struct {
 	categories   map[uuid.UUID]usecase.Category
 	names        map[uuid.UUID]string // areas, projects, parties, tags and institutions, by id
 	accountByID  map[uuid.UUID]usecase.Account
+	// notedAt is the page that the noted drafts are confirmed on, and empty when the
+	// site has none.
+	notedAt string
+}
+
+// draftsListHref lists the drafts of this month, a plan by its origin as the drafts
+// are counted: all that a site that confirms nothing has to show of them.
+const draftsListHref = "/app/transactions?periods=none&status=draft"
+
+// draftsHref is where a page sends whoever wants to see the drafts that wait: the page
+// that confirms them, and the list of them on a site that has none.
+func (r *refs) draftsHref() string {
+	if r.notedAt != "" {
+		return r.notedAt
+	}
+	return draftsListHref
 }
 
 // loadRefs reads the lists the page needs, and the instruments.
@@ -48,6 +64,7 @@ func (h *handlers) loadRefs(ctx context.Context, which need) (*refs, error) {
 		categories:  make(map[uuid.UUID]usecase.Category),
 		names:       make(map[uuid.UUID]string),
 		accountByID: make(map[uuid.UUID]usecase.Account),
+		notedAt:     h.notedAt,
 	}
 	instruments, err := h.p.ListInstruments.ListInstruments(ctx, usecase.ListInstrumentsInput{IncludeArchived: true})
 	if err != nil {
@@ -203,13 +220,6 @@ func (r *refs) signed(instrument uuid.UUID, quantity decimal.Decimal) amountView
 func (r *refs) changed(instrument uuid.UUID, quantity decimal.Decimal) amountView {
 	i, decimals := r.instrument(instrument)
 	return amountView{Text: webserver.FormatSigned(quantity, decimals), Unit: unitOf(i)}
-}
-
-// taken writes a quantity that is taken out of a total: with a minus sign, which says
-// what is done with it and not that it is a loss, so it has no colour for one.
-func (r *refs) taken(instrument uuid.UUID, quantity decimal.Decimal) amountView {
-	i, decimals := r.instrument(instrument)
-	return amountView{Text: webserver.FormatAmount(quantity.Neg(), decimals), Unit: unitOf(i)}
 }
 
 // plain writes a quantity with its minus sign when it is negative and no colour for a loss.

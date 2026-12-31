@@ -47,7 +47,7 @@ func spendingCardOf(r *refs, today time.Time, spent usecase.GetSpendingOutput, m
 		Href:       spendingHref,
 		Drafts:     drafts,
 		DraftsText: countText(drafts),
-		DraftsHref: draftsHref,
+		DraftsHref: r.draftsHref(),
 	}
 	// The months of the trend end with this one: the one before it is the one before.
 	if n := len(months); n >= 2 && !months[n-2].Total.IsZero() {
@@ -72,7 +72,7 @@ type draftsCard struct {
 }
 
 func draftsCardOf(r *refs, drafts usecase.GetDraftSummaryOutput) draftsCard {
-	c := draftsCard{Count: drafts.Count, Text: countText(drafts.Count), Href: draftsHref}
+	c := draftsCard{Count: drafts.Count, Text: countText(drafts.Count), Href: r.draftsHref()}
 	for _, a := range drafts.Amounts {
 		if !a.Net.IsZero() {
 			c.Nets = append(c.Nets, r.changed(a.InstrumentID, a.Net))

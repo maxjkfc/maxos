@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/shopspring/decimal"
 
 	catalogusecase "github.com/maxjkfc/maxos/app/catalog/usecase/port/in/usecase"
 	"github.com/maxjkfc/maxos/app/finance/domain/model"
@@ -306,7 +305,7 @@ func TestThePeriodsOfPlansAreLeftOutOnlyByTheParameterThatSaysSo(t *testing.T) {
 		t.Errorf("asked %+v, want the drafts, the periods of plans left out", in)
 	}
 	wantIn(t, page,
-		"這份清單只列分期計畫的起點，各期不另外列，筆數和草稿頁一樣。",
+		"這份清單只列分期計畫的起點，各期不另外列，和等著確認的草稿筆數一樣。",
 		`<a href="/app/transactions?month=2026-12&amp;status=draft">連各期一起列</a>`,
 		`<input type="hidden" name="periods" value="none">`,
 		`href="/app/transactions?month=2026-11&amp;periods=none&amp;status=draft" rel="prev"`,
@@ -506,153 +505,6 @@ func TestAnInstalmentPlanAndItsOtherTransactions(t *testing.T) {
 	}
 }
 
-var (
-	// draftCell is a cell of a table of drafts that holds the amounts of one of the three
-	// columns, and draftAmountInCell an amount in it: the number, then the instrument.
-	draftCell         = regexp.MustCompile(`(?s)<td role="cell" data-label="(流出|流入|淨額)" class="num">(.*?)</td>`)
-	draftAmountInCell = regexp.MustCompile(`<span class="amt[^"]*">([^<]*)<span class="unit"> ([^<]*)</span></span>`)
-)
-
-// draftColumns adds up the amounts of the cells of the markup that are of the columns of
-// the amounts, for each column and each instrument ("流出 TWD"), as a reader adds up a
-// column of the table.
-func draftColumns(t *testing.T, markup string) map[string]decimal.Decimal {
-	t.Helper()
-	sums := map[string]decimal.Decimal{}
-	for _, cell := range draftCell.FindAllStringSubmatch(markup, -1) {
-		for _, a := range draftAmountInCell.FindAllStringSubmatch(cell[2], -1) {
-			text := strings.NewReplacer("−", "-", "&#43;", "", "+", "", ",", "").Replace(a[1])
-			n, err := decimal.NewFromString(text)
-			if err != nil {
-				t.Fatalf("the amount %q of the column %s is not a number: %v", a[1], cell[1], err)
-			}
-			key := cell[1] + " " + a[2]
-			sums[key] = sums[key].Add(n)
-		}
-	}
-	return sums
-}
-
-func TestTheDraftsByMonthAndAccount(t *testing.T) {
-	f := newFake()
-	noAccount := (*uuid.UUID)(nil)
-	// The month has 7 drafts, of which one moves money from the checking account to the cash
-	// (1,000): the legs are in the rows of the accounts, which are of their balances, and the
-	// month leaves them out, as the use case says, and has the money they move in a line of its
-	// own. Nothing here is the sum of anything: the page writes the numbers it is given.
-	f.drafts = usecase.GetDraftSummaryOutput{
-		Count:              9,
-		OwnTransfers:       1,
-		OwnTransferAmounts: []usecase.DraftAmount{{InstrumentID: twd, Outflow: dec("1000"), Inflow: dec("1000"), Net: dec("0")}},
-		Amounts: []usecase.DraftAmount{
-			{InstrumentID: twd, Outflow: dec("205"), Inflow: dec("50000"), Net: dec("49795")},
-			{InstrumentID: usd, Outflow: dec("10"), Inflow: dec("0"), Net: dec("-10")},
-		},
-		Months: []usecase.DraftMonth{
-			{
-				Month: date(2026, time.November, 1), Count: 7, OwnTransfers: 1,
-				OwnTransferAmounts: []usecase.DraftAmount{{InstrumentID: twd, Outflow: dec("1000"), Inflow: dec("1000"), Net: dec("0")}},
-				Amounts: []usecase.DraftAmount{
-					{InstrumentID: twd, Outflow: dec("200"), Inflow: dec("50000"), Net: dec("49800")},
-					{InstrumentID: usd, Outflow: dec("10"), Inflow: dec("0"), Net: dec("-10")},
-				},
-				Accounts: []usecase.DraftAccount{
-					{AccountID: &checking, Count: 4, Amounts: []usecase.DraftAmount{
-						{InstrumentID: twd, Outflow: dec("1000"), Inflow: dec("50000"), Net: dec("49000")},
-						{InstrumentID: usd, Outflow: dec("10"), Inflow: dec("0"), Net: dec("-10")},
-					}},
-					{AccountID: &cash, Count: 2, Amounts: []usecase.DraftAmount{{InstrumentID: twd, Outflow: dec("200"), Inflow: dec("1000"), Net: dec("800")}}},
-					{AccountID: noAccount, Count: 1},
-				},
-			},
-			{
-				Month: date(2026, time.October, 1), Count: 2,
-				Amounts:  []usecase.DraftAmount{{InstrumentID: twd, Outflow: dec("5"), Net: dec("-5")}},
-				Accounts: []usecase.DraftAccount{{AccountID: &cash, Count: 2, Amounts: []usecase.DraftAmount{{InstrumentID: twd, Outflow: dec("5"), Net: dec("-5")}}}},
-			},
-		},
-	}
-	page := f.site(t).page("/app/drafts")
-	november := between(page, "<h2>2026-11 ", "</section>")
-	october := between(page, "<h2>2026-10 ", "</section>")
-
-	t.Run("the count, and what the amounts are", func(t *testing.T) {
-		wantIn(t, page,
-			"共有 <strong>9</strong> 筆草稿等著確認",
-			"分期計畫算一筆（它的起點），各期不另外算。",
-			"流出、流入和淨額是如果這些草稿今天全部確認，帳戶的餘額今天會有的變動。",
-			"還沒到期的分期各期要到扣款日才會影響餘額",
-		)
-	})
-	t.Run("a month, and the links of its accounts, which list the drafts that are counted", func(t *testing.T) {
-		wantIn(t, page,
-			`<h2>2026-11 <span class="muted small">7 筆</span> <a class="small" href="/app/transactions?month=2026-11&amp;periods=none&amp;status=draft">查看這個月的草稿</a></h2>`,
-			`<a href="/app/transactions?account=`+checking.String()+`&amp;month=2026-11&amp;periods=none&amp;status=draft">活期戶頭</a>`,
-			// The drafts that are of no account are listed by the filter that says so, not by
-			// all the drafts of the month; and a plan is listed by its origin, as it is counted.
-			`<a href="/app/transactions?account=none&amp;month=2026-11&amp;periods=none&amp;status=draft">沒有帳戶的草稿</a>`,
-			"<h2>2026-10 ",
-		)
-		if strings.Index(page, "2026-11 <span") > strings.Index(page, "2026-10 <span") {
-			t.Error("the newest month is not first")
-		}
-		// The accounts are in the order the use case gave them: by name, none last.
-		if strings.Index(page, ">活期戶頭<") > strings.Index(page, ">現金<") || strings.Index(page, ">現金<") > strings.Index(page, "沒有帳戶的草稿") {
-			t.Error("the accounts of a month are not in the order they were given in")
-		}
-	})
-	t.Run("the rows of the accounts have the legs of a transfer, the month does not", func(t *testing.T) {
-		wantIn(t, november,
-			amount("49,000.00", "TWD"), amount("−10.00", "USD"), amount("1,000.00", "TWD"), // the accounts
-			"沒有帳戶的變動", "這個月合計",
-			amount("50,000.00", "TWD"), amount("49,800.00", "TWD"), // the month
-		)
-		// The month is not the rows of the accounts added up: that would have the transfer
-		// twice, as an outflow of 1,200 and an inflow of 51,000.
-		wantNotIn(t, november, amount("1,200.00", "TWD"), amount("51,000.00", "TWD"))
-	})
-	t.Run("the transfers between my own accounts are a line that takes them out of the rows", func(t *testing.T) {
-		wantIn(t, november,
-			`<th scope="row" role="rowheader">自己帳戶之間的轉帳</th>`,
-			`<td role="cell" data-label="筆數" class="num">1</td>`,
-			// What the rows have twice, with a minus sign and not in the colour of a loss.
-			`<td role="cell" data-label="流出" class="num"><span class="line"><span class="amt">`+amount("−1,000.00", "TWD"),
-			`<td role="cell" data-label="流入" class="num"><span class="line"><span class="amt">`+amount("−1,000.00", "TWD"),
-			"所以每一欄的各列加上它，剛好是「這個月合計」",
-		)
-		wantNotIn(t, october, "自己帳戶之間的轉帳")
-	})
-	// What the page says is what it adds up to: in each column, for each instrument, the rows
-	// of the accounts and the line of the transfers between them are the total of the month.
-	// A reader does that sum, and a page that has it come out wrong has told the reader that
-	// it is wrong.
-	t.Run("the rows and the line of the transfers add up to the total of the month", func(t *testing.T) {
-		tbody := between(november, "<tbody", "</tbody>")
-		ownRow, totalRow, _ := strings.Cut(between(november, "<tfoot", "</tfoot>"), "這個月合計")
-		rows, own, total := draftColumns(t, tbody), draftColumns(t, ownRow), draftColumns(t, totalRow)
-		if len(rows) == 0 || len(own) == 0 || len(total) == 0 {
-			t.Fatalf("the sums are of nothing: %v of the rows, %v of the line, %v of the total", rows, own, total)
-		}
-		keys := map[string]bool{}
-		for _, sums := range []map[string]decimal.Decimal{rows, own, total} {
-			for key := range sums {
-				keys[key] = true
-			}
-		}
-		for key := range keys {
-			if got := rows[key].Add(own[key]); !got.Equal(total[key]) {
-				t.Errorf("%s: the rows %s and the transfers between my own accounts %s make %s, and the total of the month is %s", key, rows[key], own[key], got, total[key])
-			}
-		}
-	})
-}
-
-func TestNoDrafts(t *testing.T) {
-	page := newFake().site(t).page("/app/drafts")
-	wantIn(t, page, "沒有等著確認的草稿。")
-	wantNotIn(t, page, "<table")
-}
-
 func TestTheCards(t *testing.T) {
 	f := newFake()
 	// Twenty statements, the newest first, the third of them being the one that is open
@@ -781,7 +633,7 @@ func TestAStatement(t *testing.T) {
 		wantIn(t, page, `<td role="cell" data-label="發生日" class="nowrap">2026-11-04</td>`)
 	})
 	t.Run("the drafts that would change it", func(t *testing.T) {
-		wantIn(t, page, "還有 <strong>3</strong> 筆草稿沒有確認", `<a href="/app/drafts">查看草稿</a>`)
+		wantIn(t, page, "還有 <strong>3</strong> 筆草稿沒有確認", `<a href="/app/transactions?periods=none&amp;status=draft">查看草稿</a>`)
 	})
 	t.Run("the charges by top-level category: a chart and the same numbers in a table", func(t *testing.T) {
 		wantIn(t, page,

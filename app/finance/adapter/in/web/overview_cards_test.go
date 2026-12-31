@@ -328,7 +328,7 @@ func TestTheSpendingCardOfAMonthInWhichNothingIsConfirmed(t *testing.T) {
 	page := f.site(t).page("/app/accounts")
 	spending := cardOf(t, page, "spending-title")
 
-	wantIn(t, spending, "還沒有已確認的支出", `<a class="nowrap" href="/app/drafts">查看草稿</a>`)
+	wantIn(t, spending, "還沒有已確認的支出", `<a class="nowrap" href="/app/transactions?periods=none&amp;status=draft">查看草稿</a>`)
 	wantIn(t, spending, "12 筆草稿")
 	wantNotIn(t, spending, `class="stat-figure"`, "0.00")
 
@@ -336,7 +336,7 @@ func TestTheSpendingCardOfAMonthInWhichNothingIsConfirmed(t *testing.T) {
 	f.drafts = usecase.GetDraftSummaryOutput{}
 	spending = cardOf(t, f.site(t).page("/app/accounts"), "spending-title")
 	wantIn(t, spending, "還沒有已確認的支出")
-	wantNotIn(t, spending, `href="/app/drafts"`, "筆草稿")
+	wantNotIn(t, spending, `href="/app/transactions?periods=none&amp;status=draft"`, "筆草稿")
 
 	// A month with nothing in it that follows a month with something says what that was.
 	f.trend = monthsEndingNow("0", "0", "0", "0", "0", "0", "0", "0", "0", "0", "39600", "0")
@@ -360,7 +360,7 @@ func TestTheDraftsCardSaysHowManyWaitAndWhatConfirmingThemWouldChange(t *testing
 	// the colour of a loss, for nothing of it has happened.
 	wantAmounts(t, drafts, "−2,270,345.50 TWD", "−300.00 USD", "+0.50000000 BTC")
 	wantNotIn(t, drafts, `class="amt neg"`)
-	wantIn(t, drafts, `<a class="card-link" href="/app/drafts">查看草稿</a>`, `<span class="nowrap">「未到期分期」</span>`)
+	wantIn(t, drafts, `<a class="card-link" href="/app/transactions?periods=none&amp;status=draft">查看草稿</a>`, `<span class="nowrap">「未到期分期」</span>`)
 	wantNotIn(t, drafts, "<table")
 }
 
@@ -374,7 +374,7 @@ func TestTheDraftsCardWhenTheyWouldChangeNothingToday(t *testing.T) {
 		t.Errorf("the card says %q, want how many wait", got)
 	}
 	wantNotIn(t, drafts, `class="stat-nets"`, "<table")
-	wantIn(t, drafts, `href="/app/drafts"`)
+	wantIn(t, drafts, `href="/app/transactions?periods=none&amp;status=draft"`)
 }
 
 // An instrument that the drafts change nothing of, as money that goes between my own accounts is, is not written as a change of
@@ -399,7 +399,7 @@ func TestTheDraftsCardWhenNoneWait(t *testing.T) {
 	drafts := cardOf(t, newFake().site(t).page("/app/accounts"), "drafts-title")
 
 	wantIn(t, drafts, "沒有等著確認的草稿")
-	wantNotIn(t, drafts, `class="stat-figure"`, `href="/app/drafts"`)
+	wantNotIn(t, drafts, `class="stat-figure"`, `href="/app/transactions?periods=none&amp;status=draft"`)
 }
 
 // A reader works out what the drafts change from the accounts: what each would hold less what is confirmed of it. For each

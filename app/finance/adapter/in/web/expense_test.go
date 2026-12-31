@@ -119,6 +119,32 @@ func (f *fake) writingSite(t *testing.T, n *notes) *site {
 	return &site{t: t, pages: pages, access: access}
 }
 
+// A site that confirms sends whoever asks for the drafts to the page that confirms them,
+// and a draft in the list of the transactions has a link to itself there: only a draft,
+// and only one that was noted, which is all that page confirms.
+func TestADraftIsALinkAwayFromWhereItIsConfirmed(t *testing.T) {
+	f := newFake()
+	item := seqID(900)
+	noted := lunchTransaction(1, date(2026, 11, 14), cash, "120")
+	noted.Status, noted.InboxItemID = string(model.StatusDraft), &item
+	imported := lunchTransaction(2, date(2026, 11, 13), cash, "80")
+	imported.Status = string(model.StatusDraft)
+	confirmed := lunchTransaction(3, date(2026, 11, 12), cash, "60")
+	confirmed.InboxItemID = &item
+	f.listed = []usecase.Transaction{noted, imported, confirmed}
+	f.drafts = usecase.GetDraftSummaryOutput{Count: 2}
+
+	writing := f.writingSite(t, &notes{})
+	list := writing.page("/app/transactions?month=2026-11")
+	wantIn(t, rowOf(list, noted), `href="/app/expenses/drafts#d-`+noted.ID.String()+`">去確認`)
+	wantNotIn(t, rowOf(list, imported), "去確認")
+	wantNotIn(t, rowOf(list, confirmed), "去確認")
+	wantIn(t, writing.page("/app/"), `href="/app/expenses/drafts">查看草稿</a>`)
+
+	// A site that confirms nothing has no such page to send anyone to.
+	wantNotIn(t, f.site(t).page("/app/transactions?month=2026-11"), "去確認", "/app/expenses/drafts")
+}
+
 var tokenOfForm = regexp.MustCompile(`name="token" value="([^"]+)"`)
 
 // send sends a form of the page that notes an expense, with the token of that page.

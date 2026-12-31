@@ -70,7 +70,7 @@ func TestTheTabsOfAPhoneAreTheFiveThatWereAskedFor(t *testing.T) {
 		`nav-group-0">報表 儀表板 月回顧 支出 分析`,
 		`nav-group-1">帳戶與投資 帳戶 淨資產 現金流 投資`,
 		`nav-group-2">帳單與預算 信用卡帳單 預算 固定扣款 回饋`,
-		`nav-group-3">資料與規則 發票 草稿`,
+		`nav-group-3">資料與規則 發票`,
 	}; !slices.Equal(got, want) {
 		t.Errorf("the rest of the menu is\n%q, want\n%q", got, want)
 	}

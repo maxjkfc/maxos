@@ -94,10 +94,13 @@ type txRow struct {
 
 	Status    string
 	StatusKey string
-	Class     string
-	Movements []movement
-	Area      string
-	Project   string
+	// ConfirmHref is where a draft that was noted is confirmed, on a site that confirms;
+	// empty for every other row.
+	ConfirmHref string
+	Class       string
+	Movements   []movement
+	Area        string
+	Project     string
 }
 
 // movement is what a transaction moved on one account, or in one party's dealing,
@@ -330,6 +333,9 @@ func buildRow(r *refs, t usecase.Transaction, loc *time.Location) txRow {
 		Area:      r.optionalName(t.AreaID),
 		Project:   r.optionalName(t.ProjectID),
 		Accounts:  accountNames(r, t),
+	}
+	if r.notedAt != "" && t.InboxItemID != nil && t.Status == string(model.StatusDraft) {
+		row.ConfirmHref = r.notedAt + "#d-" + t.ID.String()
 	}
 	if t.OccurredAt != nil {
 		row.Time = webserver.FormatTime(*t.OccurredAt, loc)
