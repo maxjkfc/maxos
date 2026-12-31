@@ -1,185 +1,18 @@
 package web
 
 import (
-	"html/template"
 	"slices"
 	"strconv"
 	"time"
 
 	"github.com/google/uuid"
 
-	"github.com/maxjkfc/maxos/app/finance/domain/model"
 	"github.com/maxjkfc/maxos/app/finance/usecase/port/in/usecase"
-	"github.com/maxjkfc/maxos/pkg/svgchart"
 	"github.com/maxjkfc/maxos/pkg/webserver"
 )
 
-// The cards of the page of the accounts and its two charts. Every number in them is a use case's: the
-// page writes it, and says nothing of what it does not have.
-
-// topCategories is how many of the categories of the month the page of the accounts draws, the largest
-// first as the use case lists them; the page of the spending has them all.
-const topCategories = 5
-
-// spendingCard is what was spent this month: the confirmed spending, which is all that
-// GetSpending counts, so a month of which nothing is confirmed has none to say and says so.
-type spendingCard struct {
-	// Month is the month it is of, which is the one today is in.
-	Month string
-	// Spent is whether anything is spent in it.
-	Spent bool
-	Total amountView
-	// Last is what was spent in the month before, when that is not nothing.
-	Last *amountView
-	Href string
-	// Drafts is how many drafts wait (Text is how it is written): a month in which nothing
-	// is confirmed says where the rest may be.
-	Drafts     int
-	DraftsText string
-	DraftsHref string
-}
-
-func spendingCardOf(r *refs, today time.Time, spent usecase.GetSpendingOutput, months []usecase.MonthSpending, drafts int) spendingCard {
-	c := spendingCard{
-		Month:      webserver.FormatMonth(today),
-		Spent:      !spent.Total.IsZero(),
-		Total:      r.base(spent.Total),
-		Href:       spendingHref,
-		Drafts:     drafts,
-		DraftsText: countText(drafts),
-		DraftsHref: r.draftsHref(),
-	}
-	// The months of the trend end with this one: the one before it is the one before.
-	if n := len(months); n >= 2 && !months[n-2].Total.IsZero() {
-		c.Last = new(r.base(months[n-2].Total))
-	}
-	return c
-}
-
-// draftsCard is the drafts that wait and what confirming them today would change of what
-// the accounts hold: for all of them together, which is the net of GetDraftSummary and does
-// not count money that only moves between my own accounts. What the drafts would change is
-// no loss, so it has no colour for one.
-type draftsCard struct {
-	Count int
-	Text  string
-	Href  string
-	// Nets is what they would change, an instrument at a time; none when they would
-	// change nothing today (those dated later, those of no account), and an instrument
-	// they change nothing of, being the net of money that moves between my own accounts
-	// or of what is spent and taken back, is not written as a change of nothing.
-	Nets []amountView
-}
-
-func draftsCardOf(r *refs, drafts usecase.GetDraftSummaryOutput) draftsCard {
-	c := draftsCard{Count: drafts.Count, Text: countText(drafts.Count), Href: r.draftsHref()}
-	for _, a := range drafts.Amounts {
-		if !a.Net.IsZero() {
-			c.Nets = append(c.Nets, r.changed(a.InstrumentID, a.Net))
-		}
-	}
-	return c
-}
-
-// trendCard is what was spent in each of the last twelve months, as columns, with the
-// numbers in a table that is folded under them. There is nothing to draw when nothing is
-// spent in any of them: the card says so, and does not draw twelve empty columns. The
-// columns do not write their numbers over themselves, where one is taken for the number of
-// the column next to it: the month that is not over is told apart by its colour, and Current
-// says in words beside the chart what it is and what has been spent in it; the largest month
-// is the one the dashed line across the top is of. No column is a link: the table has the
-// links, and a link on each column is twelve places to stop for a reader with a keyboard.
-type trendCard struct {
-	Title string
-	// Current is what has been spent so far this month, which is not over; nil when nothing has.
-	Current *amountView
-	// Chart is drawn for a wide screen and Narrow for a phone: the stylesheet shows the one
-	// that fits.
-	Chart  template.HTML
-	Narrow template.HTML
-	Rows   []trendRow
-	Href   string
-}
-
-// narrowChartWidth is the width of the canvas of the charts that are drawn for a phone: with
-// the text at 12 units, it is as big as the text of the page on the screen of a phone.
-const narrowChartWidth = 240
-
-func trendCardOf(r *refs, today time.Time, months []usecase.MonthSpending) trendCard {
-	c := trendCard{Title: lastTwelveMonths, Href: spendingHref}
-	if !slices.ContainsFunc(months, func(m usecase.MonthSpending) bool { return !m.Total.IsZero() }) {
-		return c
-	}
-	current := model.MonthOf(today)
-	c.Rows, _ = trendBars(r, months, current)
-	if i := slices.IndexFunc(months, func(m usecase.MonthSpending) bool { return m.Month.Equal(current) }); i >= 0 && !months[i].Total.IsZero() {
-		c.Current = new(r.base(months[i].Total))
-	}
-	chart := svgchart.Chart{ID: "overview-trend", Title: lastTwelveMonths, MarkMax: true, NumbersApart: true}
-	c.Chart = svgchart.Columns(chart, trendColumns(r, months, current, false))
-	chart.ID, chart.Width = "overview-trend-narrow", narrowChartWidth
-	c.Narrow = svgchart.Columns(chart, trendColumns(r, months, current, true))
-	return c
-}
-
-// trendColumns is the months as the columns of a chart, with no link on them. The labels of the
-// chart drawn for a phone are the numbers of the months alone, which are what the columns of
-// that width have room for.
-func trendColumns(r *refs, months []usecase.MonthSpending, current time.Time, narrow bool) []svgchart.Bar {
-	years := yearMarks(months)
-	bars := make([]svgchart.Bar, len(months))
-	for i, m := range months {
-		total := r.base(m.Total)
-		label := strconv.Itoa(int(m.Month.Month()))
-		if !narrow {
-			label += "月"
-		}
-		bars[i] = svgchart.Bar{Label: label, Value: m.Total, Text: total.Text + " " + total.Unit, Highlight: m.Month.Equal(current)}
-		if years[i] {
-			bars[i].Sub = strconv.Itoa(m.Month.Year())
-		}
-	}
-	return bars
-}
-
-// yearMarks is whether the year of a month is written under its label: under the first month,
-// and under each January, which is where the year changes. The first is left without when the
-// second is a January, for the two years would stand side by side, and the January says it.
-func yearMarks(months []usecase.MonthSpending) []bool {
-	marks := make([]bool, len(months))
-	for i, m := range months {
-		marks[i] = m.Month.Month() == time.January
-	}
-	if len(months) > 0 && (len(months) == 1 || !marks[1]) {
-		marks[0] = true
-	}
-	return marks
-}
-
-// topCard is the categories this month's spending went to, the largest first, as bars, with no
-// link on them: the heading of the card has the one, to the page that has all of them. It is
-// drawn for a wide screen and for a phone.
-type topCard struct {
-	Chart  template.HTML
-	Narrow template.HTML
-	// More is whether there are categories that are not drawn.
-	More bool
-	Href string
-}
-
-func topCardOf(r *refs, spent usecase.GetSpendingOutput) topCard {
-	c := topCard{Href: spendingHref, More: len(spent.TopLevel) > topCategories}
-	bars := make([]svgchart.Bar, 0, topCategories)
-	for _, t := range spent.TopLevel[:min(len(spent.TopLevel), topCategories)] {
-		total := r.base(t.Total)
-		bars = append(bars, svgchart.Bar{Label: r.categoryName(t.CategoryID), Value: t.Total, Text: total.Text + " " + total.Unit})
-	}
-	chart := svgchart.Chart{ID: "overview-top", Title: "本月支出最多的類別"}
-	c.Chart = svgchart.HBars(chart, bars)
-	chart.ID, chart.Width = "overview-top-narrow", narrowChartWidth
-	c.Narrow = svgchart.HBars(chart, bars)
-	return c
-}
+// The card of the page of the accounts for the cards that are to be paid. Every number in it is a
+// use case's: the page writes it, and says nothing of what it does not have.
 
 // paymentsCard is the cards that are to be paid, with the page of all the statements. There is a
 // card for them when a card that is in use and has a closing day has something to say: a day to

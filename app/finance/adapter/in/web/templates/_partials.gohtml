@@ -13,7 +13,7 @@
 {{define "balance-lines"}}{{range .}}<span class="line">{{if .Label}}<span class="muted small">{{.Label}}　</span>{{end}}{{template "amount" .Amount}}</span>{{if .Confirmed}}<span class="line muted small">已確認 {{template "amount" .Confirmed}}</span>{{else if .Unconfirmed}}<span class="line muted small">尚未確認</span>{{end}}{{end}}{{end}}
 
 {{/* The rows of the table that has the numbers of the months of a trend: each month a link to its spending page, the selected one marked. */}}
-{{define "trend-rows"}}{{range .}}<tr{{if .Selected}} class="current" aria-current="true"{{end}}><th scope="row"><a href="{{.Href}}">{{.Month}}</a></th><td class="num">{{template "amount" .Total}}</td></tr>
+{{define "trend-rows"}}{{range .}}<tr{{if .Selected}} class="current" aria-current="true"{{end}}><th scope="row"><a href="{{.Href}}">{{.Month}}</a>{{if .Partial}} <span class="muted small">未滿</span>{{end}}</th><td class="num">{{template "amount" .Total}}</td></tr>
 {{end}}{{end}}
 
 {{/* The codes of what has no price, in a row. */}}

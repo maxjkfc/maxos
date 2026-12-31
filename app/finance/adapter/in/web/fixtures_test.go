@@ -60,3 +60,29 @@ func lunchTransaction(n int, on time.Time, account uuid.UUID, amount string) use
 	t.Description = fmt.Sprintf("午餐 %d", n)
 	return t
 }
+
+// monthsEndingNow is the twelve months that end with November 2026 (the month of the fake's today), each
+// with what was spent in it as the use case would say it.
+func monthsEndingNow(totals ...string) usecase.GetSpendingTrendOutput {
+	var months []usecase.MonthSpending
+	for i, total := range totals {
+		months = append(months, usecase.MonthSpending{Month: date(2025, time.December, 1).AddDate(0, i, 0), Total: dec(total)})
+	}
+	return usecase.GetSpendingTrendOutput{Months: months}
+}
+
+// A year of spending, the last month being this one.
+var aYear = []string{"31200", "28400", "35100", "29800", "41500", "38200", "33900", "36700", "30100", "44800", "39600", "42350"}
+
+// spentThisMonth is what was spent this month as GetSpending says it: the largest category first, and the
+// total the categories add up to.
+func spentThisMonth() usecase.GetSpendingOutput {
+	return usecase.GetSpendingOutput{
+		Total: dec("42350"),
+		TopLevel: []usecase.TopLevelSpending{
+			{CategoryID: rent, Total: dec("22000"), Own: dec("22000")},
+			{CategoryID: food, Total: dec("15200"), Own: dec("12000"), Children: []usecase.CategorySpending{{CategoryID: lunch, Amount: dec("3200")}}},
+			{CategoryID: fees, Total: dec("5150"), Own: dec("5150")},
+		},
+	}
+}

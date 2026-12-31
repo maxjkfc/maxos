@@ -2186,8 +2186,8 @@ table.wide {
   }
 }
 
-/* The page of the accounts is a screen of cards: a headline of what the accounts hold, a card for
-   each thing worth a look, two charts, then the accounts by kind. A card is the surface one
+/* The page of the accounts is a screen of cards: a headline of what the accounts hold, what
+   is owed between me and the parties, the cards to be paid, then the accounts by kind. A card is the surface one
    level above the page, of glass, with a hairline, round corners and a line of light inside
    its top edge; no shadow outside. What a card is about is a small muted title, the figure under it is large and
    in tabular figures, and what is only a note is small and muted. */
@@ -2380,12 +2380,6 @@ table.wide {
   font-weight: 600;
 }
 
-.stat-unit {
-  font-size: 0.55em;
-  font-weight: 600;
-  color: var(--muted);
-}
-
 .stat-empty {
   margin: 0.15rem 0 0.4rem;
   color: var(--muted);
@@ -2393,14 +2387,6 @@ table.wide {
 
 .stat-sub {
   margin: 0.2rem 0;
-}
-
-.stat-nets {
-  margin: 0.1rem 0 0.3rem;
-  padding: 0;
-  list-style: none;
-  font-size: 1.0625rem;
-  font-weight: 600;
 }
 
 .stat-rows {
@@ -2437,9 +2423,8 @@ table.wide {
   font-variant-numeric: tabular-nums;
 }
 
-/* The cards that are to be paid are a card of their own under the row of the others, as wide as
-   the page: there is one for each card, and with a few of them in a column the row would be as
-   tall as the list. Each is a tile, with its name, a line for the statement that is to be paid
+/* The cards that are to be paid are a card of their own, as wide as the page: there is one for
+   each card. Each is a tile, with its name, a line for the statement that is to be paid
    and one for the one that is open, what each is on the left and the figure on the right, in as
    many columns as fit. */
 .payments {
@@ -2504,31 +2489,7 @@ table.wide {
   margin: 0.25rem 0 0.5rem;
 }
 
-/* What is told apart on the chart of the months, and what it is: the key is the colour of the month
-   that is not over, with what has been spent in it, said in words beside the chart. The line along
-   zero is seen, and the dashed one is the height that the largest month reaches. */
-.chart-key {
-  margin: 0 0 0.25rem;
-  font-size: 0.875rem;
-  color: var(--muted);
-}
-
-.chart-key strong {
-  margin-left: 0.4rem;
-  color: var(--text);
-  font-variant-numeric: tabular-nums;
-}
-
-.key-swatch {
-  display: inline-block;
-  width: 0.7rem;
-  height: 0.7rem;
-  margin-right: 0.4rem;
-  border-radius: 2px;
-  background: var(--bar-hl);
-  vertical-align: -0.05em;
-}
-
+/* The line along zero is seen, and the dashed one is the height that the largest column reaches. */
 .chart .chart-axis {
   stroke: var(--muted);
   stroke-width: 1;
@@ -2540,8 +2501,7 @@ table.wide {
   stroke-dasharray: 3 3;
 }
 
-.chart text.chart-scale,
-.chart text.chart-sub {
+.chart text.chart-scale {
   fill: var(--muted);
   font-size: 11px;
 }
@@ -2771,38 +2731,21 @@ main > p.small a {
   }
 }
 
+/* The dashboard has four cards of charts, two by two, or one, which takes the whole row. */
 @container main (min-width: 50rem) {
   .charts {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
-  /* A card that stands beside two others, one above the other: it is as high as both, and
-     after them it would be alone in a row with half of it empty. */
-  .charts > .card-beside {
-    grid-column: 2;
-    grid-row: 1 / span 2;
+  .charts > .card:only-child {
+    grid-column: 1 / -1;
   }
 }
 
-/* A chart is a drawing of one size. The five cards of the dashboard are three beside
-   each other on a wide page, the one that is as high as two in the middle, and all in a
-   row on the widest, where none is as high as two. Two cards stay two. */
-@supports selector(:has(*)) {
-  @container main (min-width: 92rem) {
-    .charts:has(> .card-beside) {
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-    }
-  }
-
-  @container main (min-width: 154rem) {
-    .charts:has(> .card-beside) {
-      grid-template-columns: repeat(5, minmax(0, 1fr));
-    }
-
-    .charts > .card-beside {
-      grid-column: auto;
-      grid-row: auto;
-    }
+/* A chart is a drawing of one size: on a wide page the four are in one row. */
+@container main (min-width: 100rem) {
+  .charts {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
 

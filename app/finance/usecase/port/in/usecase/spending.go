@@ -23,20 +23,24 @@ import (
 // MaxSpendingTrendMonths is the most months GetSpendingTrend takes in one range.
 const MaxSpendingTrendMonths = 120
 
-// GetSpending returns what was spent in a month, by category. Only the days of the
-// month up to today count: a month that has not begun has none, and the current one
-// has what is made by today.
+// GetSpending returns what was spent in a month, or in a range of days, by
+// category. Only the days up to today count: a month or a range that has not begun
+// has none, and the current one has what is made by today.
 //
-// A month that is not given is model.ErrMonthRequired.
+// A request with neither a month nor days is model.ErrMonthRequired; days that
+// lack an end are model.ErrDateRangeRequired, and days that end before they start
+// model.ErrDateRangeReversed.
 type GetSpending interface {
 	GetSpending(ctx context.Context, in GetSpendingInput) (GetSpendingOutput, error)
 }
 
-// GetSpendingInput is the month to read.
+// GetSpendingInput is the month, or the days, to read.
 type GetSpendingInput struct {
-	// Month is required. Only the month it falls on counts, as its own location
-	// reads it: any day of the month will do.
+	// Month is required when Days is nil. Only the month it falls on counts, as its
+	// own location reads it: any day of the month will do.
 	Month time.Time
+	// Days, when it is set, is read instead of a month, and Month is not looked at.
+	Days *DayRange
 }
 
 // CategorySpending is what was spent on one subcategory in a month.
@@ -64,11 +68,12 @@ type TopLevelSpending struct {
 	Children []CategorySpending
 }
 
-// GetSpendingOutput holds what was spent in the month.
+// GetSpendingOutput holds what was spent in the month, or in the days.
 type GetSpendingOutput struct {
-	// Month is the first day of the month, as a date at midnight UTC.
+	// Month is the first day of the month, as a date at midnight UTC; zero when
+	// days were asked for.
 	Month time.Time
-	// Total is all that was spent in the month: the Total of every top-level
+	// Total is all that was spent: the Total of every top-level
 	// category added up, whether the expense belongs to an area, a project, both or
 	// neither.
 	Total decimal.Decimal

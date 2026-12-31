@@ -5,7 +5,6 @@ import (
 	"html/template"
 	"net/http"
 	"net/url"
-	"slices"
 	"strconv"
 
 	"github.com/shopspring/decimal"
@@ -19,21 +18,17 @@ import (
 const (
 	dashboardHref    = "/app/dashboard"
 	transactionsHref = "/app/transactions"
-	// latestRows is how many transactions the dashboard lists; the list has them all.
-	latestRows = 20
 	// dashboardBars is how many categories are drawn; the table has them all.
 	dashboardBars = 8
 	narrowChart   = 240
 )
 
-// dashboardView is how a period went: what was earned and spent, step by step and by category,
-// and its latest transactions.
+// dashboardView is how a period went: what was earned and spent, step by step and by category.
+// The net worth and the transactions themselves have pages of their own.
 type dashboardView struct {
 	Nav periodNav
 	// Begun is false for a period to come.
 	Begun bool
-	// UnderWay tells that days of it are still to come, of which nothing is listed.
-	UnderWay bool
 	// Before is the days it is compared with, which are only a part of the period before when
 	// Partial.
 	Before  string
@@ -44,24 +39,11 @@ type dashboardView struct {
 	Chart, ChartNarrow             template.HTML
 	IncomeChart, IncomeChartNarrow template.HTML
 	SavedChart, SavedChartNarrow   template.HTML
-	// Worth is the net worth at the end of each of the last months, whatever the period is,
-	// and WorthNow what it is today; WorthHref is the page that says what it is made of.
-	Worth, WorthNarrow template.HTML
-	WorthNow           *amountView
-	WorthHref          string
-	// WorthMissing are the codes of what has no price today, which WorthNow is without, and
-	// WorthGaps tells that an earlier month is without something too.
-	WorthMissing []string
-	WorthGaps    bool
-	StepLabel    string
-	Steps        []dashboardStep
+	StepLabel                      string
+	Steps                          []dashboardStep
 
 	Bars       template.HTML
 	Categories []dashboardCategory
-
-	Rows    []txRow
-	HasMore bool
-	List    string
 }
 
 type dashboardFigure struct{ Amount, Before, Since amountView }
@@ -77,7 +59,7 @@ type dashboardCategory struct {
 	Amount, Since     amountView
 }
 
-// dashboard reads the report of the period and its latest transactions.
+// dashboard reads the report of the period.
 func (h *handlers) dashboard(r *http.Request) (webserver.Page, error) {
 	ctx := r.Context()
 	q, err := queryOf(r, periodParams...)
@@ -96,17 +78,13 @@ func (h *handlers) dashboard(r *http.Request) (webserver.Page, error) {
 	if err != nil {
 		return webserver.Page{}, fail(err)
 	}
-	// The latest are those that happened: the periods of instalment plans to come are in the
-	// list of the transactions.
+	// The figures are of what has happened, and so are the lists that they link to: the periods
+	// of instalment plans to come are not in them.
 	counted := p
 	if p.Days.Contains(today) && today.Before(p.Days.To) {
 		counted = period{Days: model.Days{From: p.Days.From, To: today}}
 	}
-	listed, err := h.p.ListTransactions.ListTransactions(ctx, usecase.ListTransactionsInput{From: &counted.Days.From, To: &counted.Days.To, Limit: latestRows})
-	if err != nil {
-		return webserver.Page{}, fail(err)
-	}
-	names, err := h.loadRefs(ctx, needAccounts|needCategories|needAreas|needProjects|needParties)
+	names, err := h.loadRefs(ctx, needCategories)
 	if err != nil {
 		return webserver.Page{}, fail(err)
 	}
@@ -121,26 +99,6 @@ func (h *handlers) dashboard(r *http.Request) (webserver.Page, error) {
 	v.Chart, v.ChartNarrow = stepCharts(names, p, report, v.Steps, "dashboard-expense", "支出", func(s usecase.PeriodStep) decimal.Decimal { return s.Expense })
 	v.IncomeChart, v.IncomeChartNarrow = stepCharts(names, p, report, v.Steps, "dashboard-income", "收入", func(s usecase.PeriodStep) decimal.Decimal { return s.Income })
 	v.SavedChart, v.SavedChartNarrow = savedCharts(names, p, report, v.Steps)
-	v.WorthHref = webserver.Prefix + "/networth"
-	// The net worth asks for prices, which may be waited for: a period to come shows none of it.
-	if report.Begun {
-		worth, err := h.p.GetNetWorth.GetNetWorth(ctx, usecase.GetNetWorthInput{})
-		if err != nil {
-			return webserver.Page{}, fail(err)
-		}
-		v.Worth, v.WorthNarrow = worthCharts(names, worth.Months)
-		if n := len(worth.Months); n > 0 {
-			// It is an amount, not a change: it has a sign only when it is below nothing.
-			v.WorthNow = new(names.base(worth.Total))
-			v.WorthMissing = worth.Months[n-1].Missing
-			v.WorthGaps = slices.ContainsFunc(worth.Months[:n-1], func(m usecase.NetWorthMonth) bool { return len(m.Missing) > 0 })
-		}
-	}
-	for _, t := range listed.Transactions {
-		v.Rows = append(v.Rows, buildRow(names, t, h.location()))
-	}
-	v.UnderWay = counted != p
-	v.HasMore, v.List = listed.HasMore, p.link(transactionsHref, nil)
 	return webserver.Page{Name: "dashboard", Title: "儀表板", Nav: navDashboard, Data: v}, nil
 }
 
@@ -241,37 +199,6 @@ func savedCharts(r *refs, p period, in usecase.PeriodReport, steps []dashboardSt
 	wide = svgchart.SignedColumns(chart, bars)
 	chart.ID, chart.Width = "dashboard-saved-narrow", narrowChart
 	return wide, svgchart.SignedColumns(chart, bars)
-}
-
-// worthCharts draws the net worth at the end of each month, the one today is in last, for a
-// wide screen and for a phone. A month that is without what had no price says so in what
-// is read of its column, in a word: that text is written on the chart too when the column
-// is the largest, where a list of codes would run off it; the codes are beside today's
-// figure and on the page of the net worth. When a month is below nothing the columns hang
-// from the line along zero.
-func worthCharts(r *refs, months []usecase.NetWorthMonth) (wide, narrow template.HTML) {
-	if len(months) == 0 {
-		return "", ""
-	}
-	below := false
-	bars := make([]svgchart.Bar, len(months))
-	for i, m := range months {
-		below = below || m.Total.IsNegative()
-		total := r.base(m.Total)
-		text := total.Text + " " + total.Unit
-		if len(m.Missing) > 0 {
-			text += "（不完整）"
-		}
-		bars[i] = svgchart.Bar{Label: strconv.Itoa(int(m.Month.Month())) + "月", Value: m.Total, Text: text, Highlight: i == len(months)-1}
-	}
-	draw := svgchart.Columns
-	if below {
-		draw = svgchart.SignedColumns
-	}
-	chart := svgchart.Chart{ID: "dashboard-worth", Title: "每個月底的淨資產", MarkMax: true, NumbersApart: true}
-	wide = draw(chart, bars)
-	chart.ID, chart.Width = "dashboard-worth-narrow", narrowChart
-	return wide, draw(chart, bars)
 }
 
 // stepLabel is what is written under a column: not under every one when there are too many for

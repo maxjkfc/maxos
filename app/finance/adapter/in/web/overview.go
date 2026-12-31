@@ -21,11 +21,11 @@ import (
 // overviewView is the page of the accounts, which was the overview until that became the
 // notices (notices.go), and keeps the names it had: what the accounts hold
 // (or would, once the drafts that wait are confirmed: see Preview) as one headline
-// figure for each instrument, a card for each of the things worth a look (what was
-// spent this month, the drafts that wait, what the parties owe me and I them, the
-// cards that are to be paid), the charts of what was spent, then the accounts by kind
-// and the instalments that are not yet due. There is no figure for the net worth: it
-// needs the prices of what is held, and no instrument is converted to another here.
+// figure for each instrument, what the parties owe me and I them, the cards that are
+// to be paid, then the accounts by kind and the instalments that are not yet due.
+// There is no figure for the net worth: it needs the prices of what is held, and no
+// instrument is converted to another here. What was spent and the drafts that wait
+// have pages of their own.
 type overviewView struct {
 	Today string
 	// Preview is what the page says of the balances being what the accounts would hold
@@ -33,14 +33,10 @@ type overviewView struct {
 	// waits, and then the balances are what the accounts hold, as they always were.
 	Preview previewView
 	Hero    heroView
-	// The cards: what was spent this month, the drafts that wait, the dealings (a card
-	// only when something is owed), and the cards to be paid (when there are any).
-	Spending spendingCard
-	Drafts   draftsCard
+	// The cards: the dealings (a card only when something is owed), and the cards to be
+	// paid (when there are any).
 	Dealings dealingsCard
 	Payments paymentsCard
-	Trend    trendCard
-	Top      topCard
 	// Groups are the balances of the accounts by kind of account; ZeroAccounts are the
 	// accounts in use that hold nothing at all, which are not worth a row each.
 	Groups       []accountGroup
@@ -157,7 +153,6 @@ type dealingLine struct {
 const (
 	unbilledLabel = "未到期分期"
 	dealingLabel  = "往來"
-	spendingHref  = "/app/spending"
 	cardsHref     = "/app/cards"
 )
 
@@ -189,25 +184,18 @@ type overviewAnswers struct {
 	reconciled []usecase.ReconciledOn
 	dealings   []usecase.Dealing
 	plans      []usecase.InstalmentPlanSummary
-	drafts     usecase.GetDraftSummaryOutput
-	// spent is what was spent this month, and trend the months of the last year.
-	spent usecase.GetSpendingOutput
-	trend []usecase.MonthSpending
 	// cards are the statements of each card that has a closing day.
 	cards []cardStatements
 }
 
 // accounts reads the balances with the drafts that wait counted in, the dealings, the
-// plans that still have something to charge, the summary of the drafts, what was spent
-// this month and in the months of the last year, the statements of each card that has
-// a closing day, and the lists that name them. The number of calls is fixed but for the
+// plans that still have something to charge, the statements of each card that has a
+// closing day, and the lists that name them. The number of calls is fixed but for the
 // cards, which have one call each: that is the number of cards, and not of
 // transactions.
 func (h *handlers) accounts(r *http.Request) (webserver.Page, error) {
 	ctx := r.Context()
 	today := h.today()
-	month := model.MonthOf(today)
-	from, to := trendWindow(month, month)
 
 	preview, err := h.p.GetPreviewBalances.GetPreviewBalances(ctx, usecase.GetPreviewBalancesInput{})
 	if err != nil {
@@ -225,19 +213,7 @@ func (h *handlers) accounts(r *http.Request) (webserver.Page, error) {
 	if err != nil {
 		return webserver.Page{}, fail(err)
 	}
-	drafts, err := h.p.GetDraftSummary.GetDraftSummary(ctx, usecase.GetDraftSummaryInput{})
-	if err != nil {
-		return webserver.Page{}, fail(err)
-	}
-	spent, err := h.p.GetSpending.GetSpending(ctx, usecase.GetSpendingInput{Month: month})
-	if err != nil {
-		return webserver.Page{}, fail(err)
-	}
-	trend, err := h.p.GetSpendingTrend.GetSpendingTrend(ctx, usecase.GetSpendingTrendInput{From: from, To: to})
-	if err != nil {
-		return webserver.Page{}, fail(err)
-	}
-	names, err := h.loadRefs(ctx, needAccounts|needInstitutions|needParties|needCategories)
+	names, err := h.loadRefs(ctx, needAccounts|needInstitutions|needParties)
 	if err != nil {
 		return webserver.Page{}, fail(err)
 	}
@@ -250,8 +226,7 @@ func (h *handlers) accounts(r *http.Request) (webserver.Page, error) {
 		Title: "帳戶",
 		Nav:   navAccounts,
 		Data: buildOverview(names, overviewAnswers{
-			today: today, preview: preview, reconciled: reconciled, dealings: dealings.Dealings, plans: plans.Plans, drafts: drafts,
-			spent: spent, trend: trend.Months, cards: cards,
+			today: today, preview: preview, reconciled: reconciled, dealings: dealings.Dealings, plans: plans.Plans, cards: cards,
 		}),
 	}, nil
 }
@@ -264,12 +239,8 @@ func buildOverview(r *refs, a overviewAnswers) overviewView {
 	v := overviewView{
 		Today:    webserver.FormatDate(a.today),
 		Hero:     heroOf(r, a.preview.Totals),
-		Spending: spendingCardOf(r, a.today, a.spent, a.trend, a.drafts.Count),
-		Drafts:   draftsCardOf(r, a.drafts),
 		Dealings: dealingsCardOf(r, a.dealings),
 		Payments: paymentsCardOf(r, a.today, a.cards),
-		Trend:    trendCardOf(r, a.today, a.trend),
-		Top:      topCardOf(r, a.spent),
 	}
 	v.Preview = previewView{
 		Count:     a.preview.DraftCount,
