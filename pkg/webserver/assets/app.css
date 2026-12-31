@@ -2925,7 +2925,6 @@ table.wide {
   padding: 0 0.4rem 0 0.85rem;
   font-size: var(--pill-text);
   font-weight: 600;
-  border-color: var(--border);
   border-radius: 999px;
 }
 
