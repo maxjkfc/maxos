@@ -34,7 +34,7 @@
 <tbody role="rowgroup">
 {{range .Rows}}<tr role="row"{{if .Open}} class="current"{{end}}>
 <th scope="row" role="rowheader" class="nowrap"><a href="{{.Href}}">{{.ClosingOn}}</a>{{if .Open}} <span class="badge">未結帳</span>{{end}}</th>
-<td role="cell" data-label="期間" class="nowrap small">{{.Range}}</td>
+<td role="cell" data-label="期間" class="nowrap small"><span class="nowrap">{{.From}} 至</span> <span class="nowrap">{{.ClosingOn}}</span></td>
 <td role="cell" data-label="繳款日期" class="nowrap">{{.Due}}</td>
 {{if .Figures}}<td role="cell" data-label="上期餘額" class="num">{{range .Figures}}<span class="line">{{template "amount" .Previous}}</span>{{end}}</td>
 <td role="cell" data-label="本期消費" class="num">{{range .Figures}}<span class="line">{{template "amount" .Charges}}</span>{{end}}</td>

@@ -52,8 +52,8 @@ type statementsTable struct {
 // statementRow is one statement of a card: the days it covers and its figures.
 type statementRow struct {
 	Href      string
+	From      string
 	ClosingOn string
-	Range     string
 	Due       string
 	// Open is whether the statement has not closed yet.
 	Open    bool
@@ -142,7 +142,7 @@ func statementRowOf(r *refs, card uuid.UUID, s usecase.CardStatementSummary) sta
 	row := statementRow{
 		Href:      statementLink(card, s.ClosingOn),
 		ClosingOn: webserver.FormatDate(s.ClosingOn),
-		Range:     webserver.FormatDate(s.From) + " 至 " + webserver.FormatDate(s.ClosingOn),
+		From:      webserver.FormatDate(s.From),
 		Due:       "—",
 		Open:      !s.Closed,
 	}

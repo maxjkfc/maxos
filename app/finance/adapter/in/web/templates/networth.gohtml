@@ -30,7 +30,7 @@
 {{range .Groups}}<section class="panel">
 <h3>{{.Title}}</h3>
 {{.Chart}}
-<details class="fold"><summary>價值與比例</summary>
+<details class="fold"><summary><span class="sr-only">{{.Title}}的</span>價值與比例</summary>
 <table class="stack" role="table">
 <caption class="sr-only">淨資產{{.Title}}的價值與比例</caption>
 <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">{{.Column}}</th><th scope="col" role="columnheader" class="num">價值</th><th scope="col" role="columnheader" class="num">佔淨資產</th></tr></thead>
@@ -64,7 +64,8 @@
 <h2>每個月的變化</h2>
 <p class="muted small">每個月底的淨資產，和它跟上個月底相差的原因。支出和收入都包含對帳找到的未記錄。投資是持有的標的漲跌和買賣的損益；匯率是外幣漲跌和換匯的匯差。其他是第一次記下的期初餘額，和對帳修正的投資數量，都不是賺來的。</p>
 {{.Chart}}
-<details class="fold"{{if not .Chart}} open{{end}}><summary>{{len .Months}} 個月的數字與變化的原因</summary>
+{{if and .Chart .Short}}<p class="muted small">圖上有月份的淨資產不完整，查不到價格的沒有算進去：{{range $i, $m := .Short}}{{if $i}}；{{end}}<span class="nowrap">{{$m.Month}}</span> 不含 {{template "missing" $m.Missing}}{{end}}。</p>
+{{end}}<details class="fold"{{if not .Chart}} open{{end}}><summary>{{len .Months}} 個月的數字與變化的原因</summary>
 <div class="table-wrap">
 <table class="stack" role="table">
 <caption class="sr-only">每個月的淨資產與變化的原因</caption>

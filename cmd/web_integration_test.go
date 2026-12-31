@@ -374,7 +374,7 @@ func TestThePagesShowTheLedgerThroughTheRealWiring(t *testing.T) {
 
 	t.Run("the statements of the card", func(t *testing.T) {
 		wantIn("the cards", page("/app/cards"),
-			"好銀行信用卡", "結帳日：每月 5 日；繳款日：每月 20 日", "?closing=2026-11-05", "2026-10-06 至 2026-11-05", "2026-11-20",
+			"好銀行信用卡", "結帳日：每月 5 日；繳款日：每月 20 日", "?closing=2026-11-05", `2026-10-06 至</span> <span class="nowrap">2026-11-05`, "2026-11-20",
 			money("3,300.00", "TWD"), money("−3,300.00", "TWD"),
 		)
 		statement := page("/app/cards/" + card.String() + "?closing=2026-11-05")
