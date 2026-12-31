@@ -153,9 +153,12 @@ var doneMessages = map[string]string{
 	"confirmed": "已確認。",
 	"discarded": "已丟掉那筆草稿。",
 	// What the form says when it was asked to confirm what it notes at once.
-	"recorded":    "已記帳並確認，已經算進餘額。",
+	"recorded":    "已記帳並確認。",
 	"unconfirmed": "已記成草稿，但確認沒有成功，還沒算進餘額。請到「確認草稿」頁確認。",
-	"all":         "已全部確認。",
+	"held":        "已記成草稿，沒有確認：照這個帳戶的規則該多記的回饋或手續費沒有記成。請到「確認草稿」頁看那筆草稿，缺的補記之後再確認。",
+	"waiting":     "這張表單先前已經送過，這次沒有再記一筆，也沒有確認：先前記下的那筆還是草稿，內容可能和這次填的不同。請到「確認草稿」頁看過再確認。",
+	"all":         "剛才列出的草稿都確認了。",
+	"moved":       "清單已經變了（有草稿在別處被確認、丟掉或修改），這次一筆都沒有確認。下面是現在的草稿，請再按一次。",
 }
 
 // fieldThen is the field of the button that sent the form, and thenConfirm its value
@@ -1106,7 +1109,17 @@ func (h *handlers) note(r *http.Request, kind string, known bool) (string, error
 	// now is: what a key noted before may not be what the form says this time. The draft
 	// is there already, so the one who sent the form going away does not leave it half
 	// done; one that is not confirmed stays a draft, and the page says so.
-	if f.Get(fieldThen) == thenConfirm && done == "noted" {
+	// What the rule of the account should have noted with it and could not is noted when
+	// the key comes back, as long as the expense is a draft: so that one is left a draft
+	// too. And of a key that noted a draft before, the page says that the draft waits.
+	switch asked := f.Get(fieldThen) == thenConfirm; {
+	case !asked:
+	case done == "already":
+		done = "waiting"
+	case done != "noted":
+	case noted.FollowErr != nil:
+		done, also = "held", ""
+	default:
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), confirmWait)
 		_, err := h.p.ConfirmNotedDrafts.ConfirmNotedDrafts(ctx, []uuid.UUID{noted.Transaction.ID})
 		cancel()
@@ -1201,6 +1214,11 @@ func (h *handlers) confirmListed(r *http.Request) (string, error) {
 		ids = append(ids, id)
 	}
 	if _, err := h.p.ConfirmNotedDrafts.ConfirmNotedDrafts(r.Context(), ids); err != nil {
+		// One of them is gone or is no draft any more: it was dealt with elsewhere since
+		// the page listed it. None was confirmed, and the page lists what is there now.
+		if errors.Is(err, model.ErrNotFound) || errors.Is(err, model.ErrNotDraft) {
+			return link(notedHref, url.Values{"done": {"moved"}}), nil
+		}
 		return "", draftRefused(err)
 	}
 	return link(notedHref, url.Values{"done": {"all"}}), nil

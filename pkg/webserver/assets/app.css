@@ -3598,6 +3598,17 @@ table.wide {
   color: var(--text);
 }
 
+/* Closed over the account that is chosen, the line says that one of them is: its card
+   is not seen. */
+.acct-more:not([open]):has(input:checked) > summary {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.acct-more:not([open]):has(input:checked) > summary::after {
+  content: "：選了其中一個";
+}
+
 /* The two buttons that send the form, side by side: the one that leaves a draft, and the
    one that confirms what is noted at once, which is the one in the band. In one column
    they stay in sight above the bar of the tabs while the form is gone down, over a
@@ -3612,6 +3623,21 @@ table.wide {
   margin-inline: -1rem;
   padding: 0.6rem 1rem;
   background: linear-gradient(transparent, var(--bg) 0.6rem);
+  /* The ground goes on under the bar of the tabs, which is a little lower than --tabs. */
+  box-shadow: 0 1rem 0 var(--bg);
+}
+
+/* What the keyboard goes to on this page is scrolled clear of the buttons too. */
+html:has(.entry-main .entry-submit) {
+  scroll-padding-bottom: calc(var(--tabs, 0px) + 4.75rem);
+}
+
+/* The system's colours take the gradient away: the ground is the system's then. */
+@media (forced-colors: active) {
+  .entry-main .entry-submit {
+    background: Canvas;
+    box-shadow: none;
+  }
 }
 
 .entry-main .entry-submit > :only-child {

@@ -33,17 +33,20 @@ func TestAFormConfirmsWhatItNotesWhenAskedTo(t *testing.T) {
 		duplicate bool
 		status    string
 		draftErr  error
+		followErr error
 		confirms  int
 		want      string
 	}{
-		{"the button that leaves a draft confirms nothing", "", false, "", nil, 0, "noted"},
-		{"the other confirms what was noted", thenConfirm, false, "", nil, 1, "recorded"},
-		{"what a key noted before is not confirmed: the form may say something else now", thenConfirm, true, "", nil, 0, "already"},
-		{"nor what is no draft any more", thenConfirm, true, string(model.StatusConfirmed), nil, 0, "counted"},
-		{"one that is not confirmed stays a draft, and the page says so", thenConfirm, false, "", errors.New("the store is away"), 1, "unconfirmed"},
-		{"a value that is none of the button's leaves a draft", "yes", false, "", nil, 0, "noted"},
+		{"the button that leaves a draft confirms nothing", "", false, "", nil, nil, 0, "noted"},
+		{"the other confirms what was noted", thenConfirm, false, "", nil, nil, 1, "recorded"},
+		{"what a key noted before is not confirmed, the form may say something else now, and the page says that it waits", thenConfirm, true, "", nil, nil, 0, "waiting"},
+		{"sent again by the button that leaves a draft, it says what it always did", "", true, "", nil, nil, 0, "already"},
+		{"nor what is no draft any more", thenConfirm, true, string(model.StatusConfirmed), nil, nil, 0, "counted"},
+		{"one that is not confirmed stays a draft, and the page says so", thenConfirm, false, "", errors.New("the store is away"), nil, 1, "unconfirmed"},
+		{"one that lacks what its rule gives stays a draft, so that sending the key again can note it", thenConfirm, false, "", nil, errors.New("no rate"), 0, "held"},
+		{"a value that is none of the button's leaves a draft", "yes", false, "", nil, nil, 0, "noted"},
 	} {
-		n := &notes{notedAs: seqID(9), duplicate: tt.duplicate, status: tt.status, draftErr: tt.draftErr}
+		n := &notes{notedAs: seqID(9), duplicate: tt.duplicate, status: tt.status, draftErr: tt.draftErr, followErr: tt.followErr}
 		s := populated().writingSite(t, n)
 		got := doneOf(s.send("/app/expenses", anExpense(fieldThen, tt.then)))
 		if got != tt.want || len(n.confirmed) != tt.confirms {
@@ -65,7 +68,33 @@ func TestAFormConfirmsWhatItNotesWhenAskedTo(t *testing.T) {
 		t.Error("the button that confirms is before the one that leaves a draft")
 	}
 	wantIn(t, s.page(expenseHref+"?done=recorded&also=reward"), "已記帳並確認", "一起確認了")
-	wantNotIn(t, s.page(expenseHref+"?done=recorded&also=reward"), "會跟著這筆一起確認或丟掉")
+	// A day to come is confirmed and is in no balance yet: the page does not say that it is.
+	wantNotIn(t, s.page(expenseHref+"?done=recorded&also=reward"), "會跟著這筆一起確認或丟掉", "算進餘額")
+}
+
+// The page writes the cards that are seen and the others apart, with the same field: an
+// account that is a press away is sent as any other, with the currency its card says.
+func TestThePageHasTheOtherAccountsUnderALineThatOpens(t *testing.T) {
+	f := populated()
+	f.use = usecase.GetUseOutput{Spending: map[uuid.UUID]int{cash: 6}}
+	page := f.writingSite(t, &notes{}).page(expenseHref)
+	seen, others, found := strings.Cut(page, `<details class="acct-more">`)
+	if !found {
+		t.Fatalf("the page has no line that opens the other accounts:\n%s", page)
+	}
+	others, _, _ = strings.Cut(others, `</details>`)
+	wantIn(t, seen, `<input type="radio" name="account" value="現金" required checked>`)
+	wantIn(t, others, "其他帳戶（", `name="account" value="備用卡"`, `name="usual" value="TWD|備用卡"`)
+	wantNotIn(t, others, " required", " checked")
+	if strings.Contains(seen, `name="account" value="備用卡"`) {
+		t.Error("an account that was not used of late is among the cards that are seen")
+	}
+	// One of them chosen, as by a form that comes back, is seen.
+	chosen := f.writingSite(t, &notes{}).page(expenseHref + "?account=" + url.QueryEscape("備用卡"))
+	seen, _, _ = strings.Cut(chosen, `<details class="acct-more">`)
+	wantIn(t, seen, `<input type="radio" name="account" value="備用卡" required checked>`)
+	// With nothing used of late there is no such line.
+	wantNotIn(t, populated().writingSite(t, &notes{}).page(expenseHref), `class="acct-more"`)
 }
 
 // The accounts that the kind of the form used of late are the cards that are seen, with
@@ -125,7 +154,27 @@ func TestTheDraftsThatAreListedAreConfirmedTogether(t *testing.T) {
 	if len(n.confirmed) != 1 || !slices.Equal(n.confirmed[0], []uuid.UUID{seqID(1), seqID(2)}) {
 		t.Errorf("confirmed %v, want the two that were listed in one call", n.confirmed)
 	}
-	wantIn(t, s.page(notedHref+"?done=all"), "已全部確認")
+	wantIn(t, s.page(notedHref+"?done=all"), "剛才列出的草稿都確認了")
+
+	// One that was dealt with elsewhere since: none is confirmed, and the page that lists
+	// what is there now says so. Anything else is refused as for one draft.
+	for _, tt := range []struct {
+		name string
+		err  error
+		code int
+		to   string
+	}{
+		{"one is gone", model.ErrNotFound, http.StatusSeeOther, notedHref + "?done=moved"},
+		{"one is no draft any more", model.ErrNotDraft, http.StatusSeeOther, notedHref + "?done=moved"},
+		{"one is a part of a plan", model.ErrPartOfPlan, http.StatusBadRequest, ""},
+	} {
+		s := populated().writingSite(t, &notes{drafts: []usecase.NamedTransaction{draft(1), draft(2)}, draftErr: tt.err})
+		res := s.send("/app/expenses/confirm", url.Values{"id": {seqID(1).String(), seqID(2).String()}})
+		if res.Code != tt.code || res.Header.Get("Location") != tt.to {
+			t.Errorf("%s: answered %d and goes to %q, want %d and %q", tt.name, res.Code, res.Header.Get("Location"), tt.code, tt.to)
+		}
+	}
+	wantIn(t, s.page(notedHref+"?done=moved"), "這次一筆都沒有確認")
 
 	// One draft needs no such form: its own button is as many presses.
 	one := populated().writingSite(t, &notes{drafts: []usecase.NamedTransaction{draft(1)}})
