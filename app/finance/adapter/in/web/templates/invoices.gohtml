@@ -27,7 +27,7 @@
 <ul class="noted">
 {{range .Skipped}}<li class="card">
 {{template "invoicerow" .}}
-<div class="small neg">{{.Why}}</div>
+<div class="small {{if .Fine}}muted{{else}}neg{{end}}">{{.Why}}</div>
 </li>
 {{end}}</ul>
 {{end}}

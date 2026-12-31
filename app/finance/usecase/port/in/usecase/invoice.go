@@ -66,6 +66,13 @@ type GetInvoices interface {
 	GetInvoices(ctx context.Context) (Invoices, error)
 }
 
+// MoveInvoice has the invoice that was noted as the draft from noted as the transaction
+// to, which the owner changed the draft into. It does nothing when no invoice was noted
+// as from.
+type MoveInvoice interface {
+	MoveInvoice(ctx context.Context, from, to uuid.UUID) error
+}
+
 // GetInvoiceFetch returns the fetch that was asked for last, as GetInvoices has it, and
 // nothing else; nil when there was none.
 type GetInvoiceFetch interface {
@@ -106,9 +113,12 @@ type InvoiceFetch struct {
 // InvoiceEntry is an invoice that was dealt with.
 type InvoiceEntry struct {
 	Number string
-	// TransactionID is the draft it was noted as; nil when it was not, or when the draft
-	// was discarded since.
+	// TransactionID is the draft it was noted as, or what the owner changed that into;
+	// nil when it was not noted, or when the draft was discarded since.
 	TransactionID *uuid.UUID
+	// Booked is whether an expense of its day that is not void charges an account its
+	// amount in its currency: its own, or another that is like it.
+	Booked bool
 	// Skipped is why it was not noted, and empty when it was: "twice" (an expense of the
 	// same day and amount is there already), "category", "currency", "amount", "name",
 	// "rate" (no exchange rate of its day, for as long as it waited), "other", or

@@ -893,6 +893,13 @@ func (h *handlers) note(r *http.Request, kind string, known bool) (string, error
 		// again is whether the key noted before: nothing was noted now, and no outcome
 		// may say that it was.
 		again := done == "already"
+		// An invoice that was noted as the old draft is noted as the new one from now
+		// on. One that is not moved is told as one whose draft is gone, which is true.
+		if h.p.MoveInvoice != nil {
+			if err := h.p.MoveInvoice.MoveInvoice(context.WithoutCancel(r.Context()), old.ID, noted.Transaction.ID); err != nil {
+				slog.ErrorContext(r.Context(), "keep the invoice with the draft that its draft was changed into", "draft", old.ID, "err", err)
+			}
+		}
 		// The new draft is there already: the one who sent the form going away does not
 		// leave the old one beside it.
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), discardWait)

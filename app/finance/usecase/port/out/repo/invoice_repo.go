@@ -20,6 +20,13 @@ type InvoiceFetchResult struct {
 	OutputTokens int
 }
 
+// RecentInvoice is an invoice that is stored, and whether an expense of its day that is
+// not void charges an account its amount in its currency: its own draft, or another.
+type RecentInvoice struct {
+	model.Invoice
+	Booked bool
+}
+
 // InvoiceRepo stores the fetches of the owner's invoices and the invoices they dealt with.
 type InvoiceRepo interface {
 	// Lock lets one caller at a time through until its database transaction ends, as
@@ -55,5 +62,8 @@ type InvoiceRepo interface {
 	// later invoice like them is not told as there by those expenses again.
 	StandingFor(ctx context.Context, day time.Time, currency string, amount decimal.Decimal) (int, error)
 	// Recent returns the invoices of the latest days, the latest first, at most limit.
-	Recent(ctx context.Context, limit int) ([]model.Invoice, error)
+	Recent(ctx context.Context, limit int) ([]RecentInvoice, error)
+	// Move makes the invoice that was noted as the transaction from noted as to: the
+	// draft was changed into it. It does nothing when from is the draft of no invoice.
+	Move(ctx context.Context, from, to uuid.UUID) error
 }

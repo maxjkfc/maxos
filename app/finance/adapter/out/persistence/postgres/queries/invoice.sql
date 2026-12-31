@@ -66,7 +66,19 @@ WHERE day = $1 AND currency = $2 AND amount = $3
   AND (skipped = 'twice' OR (skipped = '' AND transaction_id IS NULL));
 
 -- name: ListRecentInvoices :many
-SELECT term, number, day, amount, currency, seller, description, category, transaction_id, skipped, attempts, fetch_id, first_seen_at
-FROM fin_invoice
-ORDER BY day DESC, term DESC, number DESC
+-- booked is whether an expense of the day of the invoice that is not void charges an
+-- account its amount in its currency, at once or in instalments, as a fetch looks for one.
+SELECT sqlc.embed(i), EXISTS (
+    SELECT 1 FROM fin_transaction t
+    JOIN fin_posting p ON p.transaction_id = t.id
+    JOIN fin_instrument c ON c.id = p.instrument_id
+    WHERE t.kind = 'expense' AND t.status <> 'void' AND t.occurred_on = i.day
+      AND p.book IN ('account', 'instalment') AND c.code = i.currency AND p.quantity = -i.amount
+) AS booked
+FROM fin_invoice i
+ORDER BY i.day DESC, i.term DESC, i.number DESC
 LIMIT $1;
+
+-- name: MoveInvoice :exec
+-- The invoice that was noted as one transaction is noted as another from now on.
+UPDATE fin_invoice SET transaction_id = sqlc.arg(to_id)::uuid WHERE transaction_id = sqlc.arg(from_id)::uuid;

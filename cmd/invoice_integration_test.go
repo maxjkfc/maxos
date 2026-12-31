@@ -148,6 +148,27 @@ func TestTheInvoicesFetchedOnThePagesBecomeDrafts(t *testing.T) {
 		t.Errorf("%d transactions after the second fetch, want 1", n)
 	}
 
+	// Changed where drafts are changed, it is another draft, and the invoice goes with it.
+	edit := served(pages, servedRequest("GET", "/app/expenses/new?replaces="+id[1])).Body.String()
+	rec := served(pages, sentForm("/app/expenses", url.Values{
+		"token": {formToken.FindStringSubmatch(edit)[1]}, "key": {formKey.FindStringSubmatch(edit)[1]}, "replaces": {id[1]}, "amount": {"135"}, "currency": {"TWD"},
+		"category": {"飲食/午餐"}, "account": {"國泰Cube 信用卡"}, "date": {"2026-11-13"}, "description": {"池上便當 午餐"},
+	}))
+	if next, err := url.Parse(rec.Header().Get("Location")); err != nil || next.Query().Get("done") != "replaced" {
+		t.Fatalf("the change goes to %q", rec.Header().Get("Location"))
+	}
+	old := id[1]
+	id = draftForm.FindStringSubmatch(served(pages, servedRequest("GET", "/app/expenses/drafts")).Body.String())
+	if id == nil || id[1] == old {
+		t.Fatalf("the draft after the change is %v, was %s", id, old)
+	}
+	if n := b.count(`SELECT count(*) FROM fin_invoice WHERE number = 'AB00000001' AND transaction_id = '` + id[1] + `'`); n != 1 {
+		t.Errorf("%d invoices point at the draft theirs was changed into, want 1", n)
+	}
+	if got := served(pages, servedRequest("GET", "/app/invoices")).Body.String(); !strings.Contains(got, `<a href="/app/transactions/`+id[1]+`">看這一筆</a>`) || !strings.Contains(got, "<h2>沒有記的（1 張）</h2>") {
+		t.Errorf("the page of the invoices after the change:\n%s", got)
+	}
+
 	// Confirmed where drafts are confirmed, it charges the card.
 	if rec := served(pages, sentForm("/app/expenses/"+id[1]+"/confirm", url.Values{"token": {token[1]}})); rec.Code != http.StatusSeeOther {
 		t.Fatalf("confirm the draft: %d\n%s", rec.Code, rec.Body)

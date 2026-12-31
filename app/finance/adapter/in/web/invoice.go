@@ -44,6 +44,14 @@ var invoiceSkipped = map[string]string{
 	"name":     "帳戶或類別已經不能用了",
 }
 
+// invoiceBooked and invoiceGone are what the page says of an invoice that was noted and
+// whose draft was discarded since: with an expense of its day and amount in the ledger,
+// and with none, which is for the owner to look at.
+const (
+	invoiceBooked = "原本的草稿不在了；帳本裡有同一天、同金額的支出"
+	invoiceGone   = "原本的草稿不在了，帳本裡也沒有同一天、同金額的支出。用別的幣別或別的日期記了就不用管；沒記的話請自己補一筆"
+)
+
 // invoiceSkippedOther is what the page says of an invoice that was skipped for a reason it
 // has no words for.
 const invoiceSkippedOther = "沒有記成，原因在伺服器的 log 裡"
@@ -76,6 +84,8 @@ type invoiceRow struct {
 	Day, Amount, Category, Description string
 	Number                             string
 	Why                                string
+	// Fine is that it was not noted and nothing is left for the owner to do.
+	Fine bool
 }
 
 // invoiceFailure is why a fetch failed, as a sentence.
@@ -126,9 +136,12 @@ func (h *handlers) invoices(r *http.Request) (webserver.Page, error) {
 		case e.TransactionID != nil:
 			row.Href = "/app/transactions/" + e.TransactionID.String()
 			v.Noted = append(v.Noted, row)
+		case e.Skipped == "" && e.Booked:
+			// It was noted, the draft is no longer there, and an expense like it is.
+			row.Why, row.Fine = invoiceBooked, true
+			v.Skipped = append(v.Skipped, row)
 		case e.Skipped == "":
-			// It was noted, and the draft is no longer there.
-			row.Why = "記成過草稿，那筆草稿後來丟掉或改過了"
+			row.Why = invoiceGone
 			v.Skipped = append(v.Skipped, row)
 		default:
 			if row.Why = invoiceSkipped[e.Skipped]; row.Why == "" {

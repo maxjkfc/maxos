@@ -100,6 +100,7 @@ func Module() fx.Option {
 		fx.As(new(usecase.FetchInvoices)),
 		fx.As(new(usecase.GetInvoices)),
 		fx.As(new(usecase.GetInvoiceFetch)),
+		fx.As(new(usecase.MoveInvoice)),
 	))
 }
 
@@ -240,9 +241,18 @@ func (s *Service) GetInvoices(ctx context.Context) (usecase.Invoices, error) {
 		out.Entries[i] = usecase.InvoiceEntry{
 			Number: inv.Number, TransactionID: inv.TransactionID, Skipped: string(inv.Skipped),
 			Day: inv.Day, Amount: inv.Amount, Currency: inv.Currency, Category: inv.Category, Description: inv.Description,
+			Booked: inv.Booked,
 		}
 	}
 	return out, nil
+}
+
+// MoveInvoice implements usecase.MoveInvoice.
+func (s *Service) MoveInvoice(ctx context.Context, from, to uuid.UUID) error {
+	if err := s.repo.Move(ctx, from, to); err != nil {
+		return fmt.Errorf("move the invoice of a draft that was changed: %w", err)
+	}
+	return nil
 }
 
 // startOfDay is when the day of now began, where now is.
