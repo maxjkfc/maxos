@@ -317,21 +317,26 @@ func (h *handlers) expenseForm(r *http.Request) (webserver.Page, error) {
 		Currencies: currencyChoices(names, q.Get(fieldCurrency)),
 		Waiting:    waiting,
 	}
-	// What was used most of late is offered first.
+	// What was used most of late is offered first: the accounts by what the kind of the form
+	// used them for, since the card that pays the most is not where a salary goes.
 	use, err := h.p.GetUse.GetUse(ctx)
 	if err != nil {
 		return webserver.Page{}, fail(err)
 	}
-	used := make(map[string]int, len(use.Accounts))
-	for id, times := range use.Accounts {
-		used[names.accountName(id)] = times
+	byName := func(times map[uuid.UUID]int) map[string]int {
+		out := make(map[string]int, len(times))
+		for id, n := range times {
+			out[names.accountName(id)] = n
+		}
+		return out
 	}
+	used := map[string]map[uuid.UUID]int{entryExpense: use.Spending, entryIncome: use.Earning, entryTransfer: use.From}[kind]
 	// The account that pays is the first one offered unless the form came back with one,
 	// as a list of options would have it; where a transfer goes to is always asked.
-	v.Accounts = accountCards(accountChoices(names, entryAccountKinds[kind], q.Get(fieldAccount)), used, q.Get(fieldAccount) == "")
+	v.Accounts = accountCards(accountChoices(names, entryAccountKinds[kind], q.Get(fieldAccount)), byName(used), q.Get(fieldAccount) == "")
 	switch kind {
 	case entryTransfer:
-		v.ToAccounts = accountCards(accountChoices(names, entryAccountKinds[kind], q.Get(fieldTo)), used, false)
+		v.ToAccounts = accountCards(accountChoices(names, entryAccountKinds[kind], q.Get(fieldTo)), byName(use.To), false)
 	case entryIncome:
 		v.Categories = categoryChoices(names, model.DirectionIncome, q.Get(fieldCategory), use.Categories)
 	default:

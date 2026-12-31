@@ -891,5 +891,5 @@ func (f *fakeProjects) ResolveProjectDefaults(_ context.Context, in cataloguseca
 }
 
 func (f *fakeTransactions) Use(context.Context, time.Time, time.Time) (model.Use, error) {
-	return model.Use{}, nil
+	return model.NewUse(), nil
 }

@@ -1239,12 +1239,16 @@ func (q *Queries) ListTransactionTags(ctx context.Context, transactionIds []uuid
 }
 
 const listUse = `-- name: ListUse :many
-SELECT p.account_id, p.category_id, count(DISTINCT p.transaction_id)::int AS times
+SELECT t.kind, p.account_id, p.category_id, (p.quantity > 0)::bool AS adds,
+       count(DISTINCT p.transaction_id)::int AS times
 FROM fin_posting p
 JOIN fin_transaction t ON t.id = p.transaction_id
-WHERE t.status <> 'void' AND t.occurred_on >= $1 AND t.occurred_on <= $2
+WHERE t.status <> 'void' AND t.kind IN ('expense', 'income', 'transfer')
+  AND t.occurred_on >= $1 AND t.occurred_on <= $2
   AND (p.account_id IS NOT NULL OR p.category_id IS NOT NULL)
-GROUP BY p.account_id, p.category_id
+  AND (t.plan_seq IS NULL OR t.plan_seq = 0)
+  AND NOT EXISTS (SELECT 1 FROM fin_follow_on f WHERE f.transaction_id = t.id)
+GROUP BY t.kind, p.account_id, p.category_id, (p.quantity > 0)
 `
 
 type ListUseParams struct {
@@ -1253,14 +1257,19 @@ type ListUseParams struct {
 }
 
 type ListUseRow struct {
+	Kind       string
 	AccountID  uuid.NullUUID
 	CategoryID uuid.NullUUID
+	Adds       bool
 	Times      int32
 }
 
-// How many transactions of the days from since to day, the voided ones left out, move each
-// account and are of each category. A posting names an account or a category and never
-// both, so a row is of one of the two.
+// How many expenses, incomes and transfers of the days from since to day move each account
+// and are of each category. A posting names an account or a category and never both, so a
+// row is of one of the two; adds says whether the account was given something, which is
+// how the two sides of a transfer are told apart. Left out: what is voided, what a rule
+// added after another transaction (a reward, a fee), and the periods of a plan, since
+// nobody chose an account or a category for those.
 func (q *Queries) ListUse(ctx context.Context, arg ListUseParams) ([]ListUseRow, error) {
 	rows, err := q.db.Query(ctx, listUse, arg.Since, arg.Day)
 	if err != nil {
@@ -1270,7 +1279,13 @@ func (q *Queries) ListUse(ctx context.Context, arg ListUseParams) ([]ListUseRow,
 	var items []ListUseRow
 	for rows.Next() {
 		var i ListUseRow
-		if err := rows.Scan(&i.AccountID, &i.CategoryID, &i.Times); err != nil {
+		if err := rows.Scan(
+			&i.Kind,
+			&i.AccountID,
+			&i.CategoryID,
+			&i.Adds,
+			&i.Times,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

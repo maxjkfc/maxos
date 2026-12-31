@@ -9,9 +9,11 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
+	financepg "github.com/maxjkfc/maxos/app/finance/adapter/out/persistence/postgres"
 	"github.com/maxjkfc/maxos/app/finance/domain/model"
 	"github.com/maxjkfc/maxos/app/finance/usecase/port/in/usecase"
 )
@@ -161,6 +163,19 @@ func TestTheRuleOfAnAccountNotesTheRewardAndTheFeeWithAnExpense(t *testing.T) {
 	want := []string{"reward: account(國泰Cube 信用卡) 30 TWD, reward() -30 TWD =-30", "fee: account(國泰Cube 信用卡) -15 TWD, expense(手續費) 15 TWD =15"}
 	if got := first.with(); !slices.Equal(got, want) || first.NotAlso != "" {
 		t.Errorf("with an expense abroad:\n got %q\nwant %q (%s)", got, want, first.NotAlso)
+	}
+	// What the rule added is no use of the card, nor of the category of the fee: the two
+	// expenses are, and the category they were of.
+	use, failed := financepg.NewTransactionRepo(b.pool).Use(ctx, dateOn(2000, time.January, 1), dateOn(2100, time.January, 1))
+	if failed != nil {
+		t.Fatal(failed)
+	}
+	spent := 0
+	for _, times := range use.Spending {
+		spent += times
+	}
+	if spent != 2 || len(use.Spending) != 1 || len(use.Categories) != 1 {
+		t.Errorf("the use after an expense with a reward and a fee: accounts %v, categories %v; want one account twice and one category", use.Spending, use.Categories)
 	}
 	// Recorded again with its key, nothing more is.
 	if again := expense("abroad-00001", "1000", map[string]any{"foreign": true}); !again.Duplicate || len(again.Also) != 2 || count("true") != before+3 {

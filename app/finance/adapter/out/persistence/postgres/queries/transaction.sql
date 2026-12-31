@@ -394,12 +394,19 @@ WHERE observed_on <= @day
 GROUP BY account_id, instrument_id;
 
 -- name: ListUse :many
--- How many transactions of the days from since to day, the voided ones left out, move each
--- account and are of each category. A posting names an account or a category and never
--- both, so a row is of one of the two.
-SELECT p.account_id, p.category_id, count(DISTINCT p.transaction_id)::int AS times
+-- How many expenses, incomes and transfers of the days from since to day move each account
+-- and are of each category. A posting names an account or a category and never both, so a
+-- row is of one of the two; adds says whether the account was given something, which is
+-- how the two sides of a transfer are told apart. Left out: what is voided, what a rule
+-- added after another transaction (a reward, a fee), and the periods of a plan, since
+-- nobody chose an account or a category for those.
+SELECT t.kind, p.account_id, p.category_id, (p.quantity > 0)::bool AS adds,
+       count(DISTINCT p.transaction_id)::int AS times
 FROM fin_posting p
 JOIN fin_transaction t ON t.id = p.transaction_id
-WHERE t.status <> 'void' AND t.occurred_on >= @since AND t.occurred_on <= @day
+WHERE t.status <> 'void' AND t.kind IN ('expense', 'income', 'transfer')
+  AND t.occurred_on >= @since AND t.occurred_on <= @day
   AND (p.account_id IS NOT NULL OR p.category_id IS NOT NULL)
-GROUP BY p.account_id, p.category_id;
+  AND (t.plan_seq IS NULL OR t.plan_seq = 0)
+  AND NOT EXISTS (SELECT 1 FROM fin_follow_on f WHERE f.transaction_id = t.id)
+GROUP BY t.kind, p.account_id, p.category_id, (p.quantity > 0);

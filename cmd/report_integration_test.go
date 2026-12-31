@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -89,27 +90,45 @@ func TestUseCountsTheTransactionsOfTheLastDaysThatAreNotVoided(t *testing.T) {
 	if _, err := w.VoidTransaction.VoidTransaction(context.Background(), gone.ID); err != nil {
 		t.Fatal(err)
 	}
+	// An expense of two lines of one category is one use of it.
+	d := w.details(w.key())
+	d.OccurredOn = today
+	if _, err := w.RecordExpense.RecordExpense(context.Background(), usecase.RecordExpenseInput{
+		RecordDetails: d, AccountID: &w.cash, InstrumentID: model.BaseCurrencyID,
+		Lines: []usecase.CategoryLine{{CategoryID: w.fun, Amount: dec("10")}, {CategoryID: w.fun, Amount: dec("20")}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// A transfer counts the account it takes from and the one it gives to apart, and the
+	// category of its fee not at all; the periods of a plan are not counted, its origin is.
+	w.transfer(today, nil, "15") // from the bank to the wallet
+	w.plan(today, nil)           // food on the card
 
 	out, err := w.GetUse.GetUse(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	said := func(m map[uuid.UUID]int) []string {
+	said := func(m, was map[uuid.UUID]int) string {
 		var lines []string
 		for id, times := range m {
-			if added := times - before.Accounts[id] - before.Categories[id]; added != 0 {
+			if added := times - was[id]; added != 0 {
 				lines = append(lines, fmt.Sprintf("%s %d", w.names[id], added))
 			}
 		}
 		slices.Sort(lines)
-		return lines
+		return strings.Join(lines, ", ")
 	}
-	if got, want := said(out.Accounts), []string{"card 2", "cash 1"}; !slices.Equal(got, want) {
-		t.Errorf("accounts %q, want %q", got, want)
-	}
-	// A category counts for itself: the form adds what is under one to it.
-	if got, want := said(out.Categories), []string{"Lunch 2", "Rent 1"}; !slices.Equal(got, want) {
-		t.Errorf("categories %q, want %q", got, want)
+	for _, tt := range []struct{ what, got, want string }{
+		{"the accounts that spent", said(out.Spending, before.Spending), "card 3, cash 2"},
+		{"the accounts that earned", said(out.Earning, before.Earning), ""},
+		{"the accounts transfers took from", said(out.From, before.From), "bank 1"},
+		{"the accounts transfers gave to", said(out.To, before.To), "wallet 1"},
+		// A category counts for itself: the form adds what is under one to it.
+		{"the categories", said(out.Categories, before.Categories), "Food 1, Fun 1, Lunch 2, Rent 1"},
+	} {
+		if tt.got != tt.want {
+			t.Errorf("%s: %q, want %q", tt.what, tt.got, tt.want)
+		}
 	}
 }
 

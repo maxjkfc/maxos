@@ -15,5 +15,5 @@ func (s *Service) GetUse(ctx context.Context) (usecase.GetUseOutput, error) {
 	if err != nil {
 		return usecase.GetUseOutput{}, fmt.Errorf("get the use: %w", err)
 	}
-	return usecase.GetUseOutput{Accounts: use.Accounts, Categories: use.Categories}, nil
+	return usecase.GetUseOutput(use), nil
 }

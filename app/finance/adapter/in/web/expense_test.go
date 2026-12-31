@@ -194,19 +194,29 @@ func TestTheFormOffersFirstWhatWasUsedTheMostTimes(t *testing.T) {
 		return regexp.MustCompile(`<label class="cat (tone-\d+)"><input type="radio" name="category" value="` + name + `"`).FindStringSubmatch(page)[1]
 	}
 	f := populated()
+	f.categories = append(f.categories, usecase.Category{ID: seqID(90), Direction: "expense", ParentID: &food, Name: "便當"})
 	plain := f.writingSite(t, &notes{}).page(expenseHref)
 	if got, want := order(plain, "飲食", "房租", "手續費", "利息"), []string{"利息", "房租", "手續費", "飲食"}; !slices.Equal(got, want) {
 		t.Errorf("with nothing used the categories are %q, want them by name: %q", got, want)
+	}
+	if got, want := order(plain, "飲食/午餐", "飲食/便當"), []string{"飲食/便當", "飲食/午餐"}; !slices.Equal(got, want) {
+		t.Errorf("with nothing used those under a category are %q, want them by name: %q", got, want)
 	}
 
 	// Rent itself three times; food once and lunch, which is under it, four times.
 	f.use = usecase.GetUseOutput{
 		Categories: map[uuid.UUID]int{rent: 3, food: 1, lunch: 4},
-		Accounts:   map[uuid.UUID]int{cash: 6, spareCard: 2, oldSaving: 9},
+		Spending:   map[uuid.UUID]int{cash: 6, spareCard: 2, oldSaving: 9},
+		Earning:    map[uuid.UUID]int{checking: 2},
+		From:       map[uuid.UUID]int{cash: 3},
+		To:         map[uuid.UUID]int{checking: 5},
 	}
 	page := f.writingSite(t, &notes{}).page(expenseHref)
 	if got, want := order(page, "飲食", "房租", "手續費", "利息"), []string{"飲食", "房租", "利息", "手續費"}; !slices.Equal(got, want) {
 		t.Errorf("the categories are %q, want %q", got, want)
+	}
+	if got, want := order(page, "飲食/午餐", "飲食/便當"), []string{"飲食/午餐", "飲食/便當"}; !slices.Equal(got, want) {
+		t.Errorf("those under a category are %q, want %q", got, want)
 	}
 	for _, name := range []string{"飲食", "房租", "手續費", "利息"} {
 		if before, after := tone(plain, name), tone(page, name); before != after {
@@ -221,6 +231,23 @@ func TestTheFormOffersFirstWhatWasUsedTheMostTimes(t *testing.T) {
 	wantIn(t, page, `name="account" value="現金" required checked>`)
 	if strings.Contains(page, "舊存摺") {
 		t.Error("an archived account is offered")
+	}
+
+	// An account is first for what the form does with it: what pays the most is not where
+	// an income goes, nor what a transfer takes from.
+	income := f.writingSite(t, &notes{}).page(expenseHref + "?kind=income")
+	wantIn(t, income, `name="account" value="活期戶頭" required checked>`)
+	if got, want := order(income, "活期戶頭", "空帳戶", "現金", "備用卡"), []string{"活期戶頭", "空帳戶", "現金", "備用卡"}; !slices.Equal(got, want) {
+		t.Errorf("the accounts of an income are %q, want %q", got, want)
+	}
+	transfer := f.writingSite(t, &notes{}).page(expenseHref + "?kind=transfer")
+	wantIn(t, transfer, `name="account" value="現金" required checked>`)
+	to := transfer[strings.Index(transfer, `name="to"`):]
+	if got, want := order(to, "活期戶頭", "現金"), []string{"活期戶頭", "現金"}; !slices.Equal(got, want) {
+		t.Errorf("where a transfer goes to: %q, want %q", got, want)
+	}
+	if strings.Contains(to, "checked") {
+		t.Error("where a transfer goes to is chosen for the reader")
 	}
 }
 

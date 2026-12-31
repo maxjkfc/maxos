@@ -742,21 +742,16 @@ func (r *TransactionRepo) LastReconciled(ctx context.Context, day time.Time) ([]
 	return days, nil
 }
 
-// Use counts the transactions from since to day that are not voided, by the accounts they
-// move and the categories they are of.
+// Use counts the expenses, incomes and transfers from since to day by the accounts and the
+// categories they used.
 func (r *TransactionRepo) Use(ctx context.Context, since, day time.Time) (model.Use, error) {
 	rows, err := r.q.ListUse(ctx, dbgen.ListUseParams{Since: since, Day: day})
 	if err != nil {
 		return model.Use{}, err
 	}
-	use := model.Use{Accounts: make(map[uuid.UUID]int), Categories: make(map[uuid.UUID]int)}
+	use := model.NewUse()
 	for _, row := range rows {
-		if row.AccountID.Valid {
-			use.Accounts[row.AccountID.UUID] += int(row.Times)
-		}
-		if row.CategoryID.Valid {
-			use.Categories[row.CategoryID.UUID] += int(row.Times)
-		}
+		use.Count(model.Kind(row.Kind), optionalUUID(row.AccountID), optionalUUID(row.CategoryID), row.Adds, int(row.Times))
 	}
 	return use, nil
 }
