@@ -1369,17 +1369,26 @@ type chargeAnswers struct {
 	asked     []string
 	recordErr error
 	settleErr error
-	again     bool
+	// again is the status of what was recorded before, and before what the day was.
+	again  string
+	before *usecase.Transaction
 }
 
 func (a *chargeAnswers) RecordCharge(_ context.Context, in usecase.RecordChargeInput) (usecase.NoteOutput, error) {
-	a.asked = append(a.asked, fmt.Sprintf("record %s %s %s %v", in.Name, in.DueOn.Format(time.DateOnly), in.Amount, in.NotRecorded))
-	return usecase.NoteOutput{Transaction: usecase.NamedTransaction{ID: seqID(70)}, Duplicate: a.again, FollowErr: a.followErr}, a.recordErr
+	a.asked = append(a.asked, fmt.Sprintf("record %s %s %s seen %d foreign %v", in.Name, in.DueOn.Format(time.DateOnly), in.Amount, len(in.Seen), in.Foreign))
+	if in.NotRecorded {
+		a.asked = append(a.asked, "whatever may be it")
+	}
+	return usecase.NoteOutput{Transaction: usecase.NamedTransaction{ID: seqID(70), Status: a.again}, Duplicate: a.again != "", FollowErr: a.followErr}, a.recordErr
 }
 
 func (a *chargeAnswers) SettleRecurringCharge(_ context.Context, in usecase.SettleRecurringChargeInput) (*usecase.Transaction, error) {
 	a.asked = append(a.asked, fmt.Sprintf("settle %s %s %v", in.ChargeID, in.DueOn.Format(time.DateOnly), in.TransactionID))
-	return nil, a.settleErr
+	return a.before, a.settleErr
+}
+
+func (a *chargeAnswers) GetAccountRules(context.Context) ([]usecase.NamedAccountRule, error) {
+	return []usecase.NamedAccountRule{{AccountID: card, FeePct: new(dec("1.5"))}, {AccountID: cash, FeePct: new(dec("1")), FeeOff: true}}, nil
 }
 
 func (a *chargeAnswers) StopRecurringCharge(_ context.Context, id uuid.UUID) (usecase.RecurringCharge, error) {
@@ -1392,6 +1401,15 @@ func TestTheAnswersOfAChargeThatIsDue(t *testing.T) {
 	one, two := seqID(1), seqID(2)
 	at := func(id uuid.UUID, day string) string { return "/app/recurring/" + id.String() + "/" + day }
 	maybe := lunchTransaction(9, date(2026, 11, 12), cash, "488")
+	drafted := lunchTransaction(8, date(2026, 9, 20), cash, "480")
+	drafted.Status = string(model.StatusDraft)
+	charged := func(account uuid.UUID, amount string, more ...string) url.Values {
+		form := url.Values{"amount": {amount}, "terms": {account.String() + "|" + twd.String()}}
+		for i := 0; i+1 < len(more); i += 2 {
+			form.Add(more[i], more[i+1])
+		}
+		return form
+	}
 	world := func(a *chargeAnswers) *site {
 		f := newFake()
 		f.recurring = usecase.GetRecurringChargesOutput{
@@ -1400,16 +1418,32 @@ func TestTheAnswersOfAChargeThatIsDue(t *testing.T) {
 				{ID: two, Name: "網路費", AccountID: cash, InstrumentID: twd, EveryMonths: 2, NextDue: &next},
 			},
 			Due: []usecase.DueCharge{{ChargeID: one, DueOn: date(2026, 11, 20)}, {ChargeID: two, DueOn: date(2026, 11, 21), Maybe: []usecase.Transaction{maybe}}},
+			Recorded: []usecase.RecordedCharge{
+				{ChargeID: one, DueOn: date(2026, 9, 20), TransactionID: &drafted.ID}, {ChargeID: one, DueOn: date(2026, 8, 20), TransactionID: &maybe.ID}, {ChargeID: one, DueOn: date(2026, 7, 20)},
+			},
 		}
-		return f.writingSite(t, a.notes, func(p *Ports) { p.RecordCharge, p.SettleRecurringCharge, p.StopRecurringCharge = a, a, a })
+		f.byID[drafted.ID], f.byID[maybe.ID] = drafted, maybe
+		return f.writingSite(t, a.notes, func(p *Ports) {
+			p.RecordCharge, p.SettleRecurringCharge, p.StopRecurringCharge, p.GetAccountRules = a, a, a, a
+		})
 	}
 
 	s := world(&chargeAnswers{notes: &notes{}})
 	page := s.page("/app/recurring")
 	wantIn(t, page, at(one, "2026-11-20")+"/charged", `name="amount" value="490"`, ">有扣款<", ">這次沒扣<", ">已取消<",
-		at(two, "2026-11-21")+"/link", `name="transaction" value="`+maybe.ID.String()+`"`, "就是這筆", "都不是，有扣款", `name="seen" value="1"`, `name="amount" value=""`,
+		at(two, "2026-11-21")+"/link", `name="transaction" value="`+maybe.ID.String()+`"`, "就是這筆", "都不是，有扣款", `name="seen" value="`+maybe.ID.String()+`"`, `name="amount" value=""`,
 		`<option value="`+one.String()+`">Apple One</option>`)
 	wantNotIn(t, page, "請 AI 記成草稿")
+	// Only the account whose fee is on asks whether it was bought abroad.
+	if n := strings.Count(page, `name="foreign"`); n != 1 {
+		t.Errorf("%d charges ask whether they were bought abroad, want the one on the card", n)
+	}
+	// An answer that was refused is told in its card, which keeps what was filled in.
+	back := s.page("/app/recurring?refused=maybe&foreign=1&amount=520&charge=" + one.String() + "&day=2026-11-20")
+	wantIn(t, between(back, `id="due-`+one.String()+`-2026-11-20">`, "</li>"), "帳本裡多了可能就是它的支出", `name="amount" value="520"`, `name="foreign" value="1" checked`)
+	if n := strings.Count(back, `role="alert"`); n != 1 {
+		t.Errorf("it is told %d times, want once", n)
+	}
 	wantIn(t, s.page("/app/"), "有 2 筆固定扣款到期了，扣了嗎？", "Apple One（2026-11-20）、網路費（2026-11-21），帳本裡還找不到。", `href="/app/recurring">去回答</a>`)
 
 	settled := func(id uuid.UUID, day string, as any) string { return fmt.Sprintf("settle %s %s %v", id, day, as) }
@@ -1421,21 +1455,27 @@ func TestTheAnswersOfAChargeThatIsDue(t *testing.T) {
 		asked      []string
 		confirmed  int
 	}{
-		{"it was charged", at(one, "2026-11-20") + "/charged", url.Values{"amount": {"1,490.5"}}, chargeAnswers{}, "done=recorded", []string{"record Apple One 2026-11-20 1490.5 false"}, 1},
-		{"none of what may be it is", at(two, "2026-11-21") + "/charged", url.Values{"amount": {"900"}, "seen": {"1"}}, chargeAnswers{}, "done=recorded", []string{"record 網路費 2026-11-21 900 true"}, 1},
-		{"no amount", at(two, "2026-11-21") + "/charged", url.Values{"amount": {""}}, chargeAnswers{}, "refused=amount", nil, 0},
-		{"an expense came since that may be it", at(one, "2026-11-20") + "/charged", url.Values{"amount": {"490"}}, chargeAnswers{recordErr: usecase.ErrChargeMaybeRecorded}, "refused=maybe", []string{"record Apple One 2026-11-20 490 false"}, 0},
-		{"no rate", at(one, "2026-11-20") + "/charged", url.Values{"amount": {"490"}}, chargeAnswers{recordErr: &usecase.RateUnavailableError{}}, "refused=unavailable", []string{"record Apple One 2026-11-20 490 false"}, 0},
-		{"recorded a moment ago", at(one, "2026-11-20") + "/charged", url.Values{"amount": {"490"}}, chargeAnswers{again: true}, "done=already", []string{"record Apple One 2026-11-20 490 false"}, 0},
-		{"the reward was not noted", at(one, "2026-11-20") + "/charged", url.Values{"amount": {"490"}}, chargeAnswers{notes: &notes{followErr: errors.New("x")}}, "done=held", []string{"record Apple One 2026-11-20 490 false"}, 0},
-		{"not confirmed", at(one, "2026-11-20") + "/charged", url.Values{"amount": {"490"}}, chargeAnswers{notes: &notes{draftErr: errors.New("x")}}, "done=unconfirmed", []string{"record Apple One 2026-11-20 490 false"}, 1},
+		{"it was charged", at(one, "2026-11-20") + "/charged", charged(card, "1,490.5", "foreign", "1"), chargeAnswers{}, "done=recorded", []string{"record Apple One 2026-11-20 1490.5 seen 0 foreign true"}, 1},
+		{"none of what may be it is", at(two, "2026-11-21") + "/charged", charged(cash, "900", "seen", maybe.ID.String()), chargeAnswers{}, "done=recorded", []string{"record 網路費 2026-11-21 900 seen 1 foreign false"}, 1},
+		{"no amount", at(two, "2026-11-21") + "/charged", charged(cash, ""), chargeAnswers{}, "refused=amount", nil, 0},
+		{"it is charged to another account now", at(one, "2026-11-20") + "/charged", charged(cash, "490"), chargeAnswers{}, "refused=terms", nil, 0},
+		{"an expense came since that may be it", at(one, "2026-11-20") + "/charged", charged(card, "520"), chargeAnswers{recordErr: usecase.ErrChargeMaybeRecorded}, "refused=maybe", []string{"record Apple One 2026-11-20 520 seen 0 foreign false"}, 0},
+		{"no rate", at(one, "2026-11-20") + "/charged", charged(card, "490"), chargeAnswers{recordErr: &usecase.RateUnavailableError{}}, "refused=unavailable", []string{"record Apple One 2026-11-20 490 seen 0 foreign false"}, 0},
+		{"recorded a moment ago", at(one, "2026-11-20") + "/charged", charged(card, "490"), chargeAnswers{again: "confirmed"}, "done=already", []string{"record Apple One 2026-11-20 490 seen 0 foreign false"}, 0},
+		{"a draft since a moment ago", at(one, "2026-11-20") + "/charged", charged(card, "490"), chargeAnswers{again: "draft"}, "done=waiting", []string{"record Apple One 2026-11-20 490 seen 0 foreign false"}, 0},
+		{"a day that a draft is of", at(one, "2026-09-20") + "/charged", charged(card, "490"), chargeAnswers{}, "done=waiting", nil, 0},
+		{"a day that is recorded", at(one, "2026-08-20") + "/skip", url.Values{}, chargeAnswers{}, "done=already", nil, 0},
+		{"a day that was skipped", at(one, "2026-07-20") + "/charged", charged(card, "490"), chargeAnswers{}, "refused=answered", nil, 0},
+		{"the reward was not noted", at(one, "2026-11-20") + "/charged", charged(card, "490"), chargeAnswers{notes: &notes{followErr: errors.New("x")}}, "done=held", []string{"record Apple One 2026-11-20 490 seen 0 foreign false"}, 0},
+		{"not confirmed", at(one, "2026-11-20") + "/charged", charged(card, "490"), chargeAnswers{notes: &notes{draftErr: errors.New("x")}}, "done=unconfirmed", []string{"record Apple One 2026-11-20 490 seen 0 foreign false"}, 1},
+		{"not charged, and the AI noted it meanwhile", at(one, "2026-11-20") + "/skip", url.Values{}, chargeAnswers{before: &maybe}, "done=skipped_still", []string{settled(one, "2026-11-20", nil)}, 0},
 		{"it is that one", at(two, "2026-11-21") + "/link", url.Values{"transaction": {maybe.ID.String()}}, chargeAnswers{}, "done=linked", []string{settled(two, "2026-11-21", maybe.ID)}, 0},
 		{"that one is another", at(two, "2026-11-21") + "/link", url.Values{"transaction": {maybe.ID.String()}}, chargeAnswers{settleErr: usecase.ErrNotTheExpense}, "refused=not_it", []string{settled(two, "2026-11-21", maybe.ID)}, 0},
 		{"it was not charged", at(one, "2026-11-20") + "/skip", url.Values{}, chargeAnswers{}, "done=skipped", []string{settled(one, "2026-11-20", nil)}, 0},
-		{"it is cancelled", at(one, "2026-11-20") + "/cancel", url.Values{}, chargeAnswers{}, "done=stopped", []string{"stop " + one.String(), settled(one, "2026-11-20", nil)}, 0},
+		{"it is cancelled, and is due still in this world", at(one, "2026-11-20") + "/cancel", url.Values{}, chargeAnswers{}, "done=stopped_due", []string{"stop " + one.String(), settled(one, "2026-11-20", nil)}, 0},
 		{"a day that is not due", at(one, "2026-10-20") + "/skip", url.Values{}, chargeAnswers{}, "refused=answered", nil, 0},
 		{"no day", at(one, "today") + "/cancel", url.Values{}, chargeAnswers{}, "refused=answered", nil, 0},
-		{"cancelled before it is due", "/app/recurring/cancel", url.Values{"charge": {two.String()}}, chargeAnswers{}, "done=stopped", []string{"stop " + two.String()}, 0},
+		{"cancelled before it is due", "/app/recurring/cancel", url.Values{"charge": {seqID(3).String()}}, chargeAnswers{}, "done=stopped", []string{"stop " + seqID(3).String()}, 0},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			a := tt.answers
@@ -1444,8 +1484,16 @@ func TestTheAnswersOfAChargeThatIsDue(t *testing.T) {
 			}
 			s := world(&a)
 			res := s.send(tt.path, tt.form)
-			if got := res.Header.Get("Location"); res.Code != http.StatusSeeOther || got != "/app/recurring?"+tt.next {
-				t.Fatalf("goes to %q (%d), want %s", got, res.Code, tt.next)
+			next, err := url.Parse(res.Header.Get("Location"))
+			if err != nil || res.Code != http.StatusSeeOther || next.Path != "/app/recurring" {
+				t.Fatalf("goes to %v (%d): %v", next, res.Code, err)
+			}
+			q := next.Query()
+			if name, want, _ := strings.Cut(tt.next, "="); q.Get(name) != want {
+				t.Fatalf("goes to %v, want %s", next, tt.next)
+			}
+			if q.Has("refused") && q.Get("amount") != tt.form.Get("amount") {
+				t.Errorf("the amount %q comes back as %q", tt.form.Get("amount"), q.Get("amount"))
 			}
 			if !slices.Equal(a.asked, tt.asked) || len(a.confirmed) != tt.confirmed {
 				t.Errorf("asked %q and confirmed %d times, want %q and %d", a.asked, len(a.confirmed), tt.asked, tt.confirmed)
@@ -1473,6 +1521,8 @@ func TestTheRecurringCharges(t *testing.T) {
 		PerMonth: []usecase.InstrumentAmount{{InstrumentID: twd, Amount: dec("490")}},
 	}
 	page := s.page("/app/recurring")
+	// A site that takes no forms lists what is due, and has nothing to answer it with.
+	wantNotIn(t, page, "<form", "有扣款", "已取消")
 	wantIn(t, between(page, `id="hero-title"`, "</section>"), "490.00")
 	wantIn(t, between(page, "到期還沒記的固定扣款", "</table>"), "2026-11-20", "Apple One", "有 1 筆支出可能就是它", "490.00")
 	going := between(page, "<h2>還在扣的</h2>", "</table>")

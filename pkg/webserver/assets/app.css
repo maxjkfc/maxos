@@ -2899,7 +2899,7 @@ main > p.small a {
 .entry input,
 .entry select,
 .entry textarea,
-.due-charged input,
+.due-charged input[type="text"],
 .due-cancel select {
   width: 100%;
   min-height: 2.75rem;
@@ -3801,6 +3801,14 @@ html:has(.entry-main .entry-submit) {
   max-width: 28rem;
 }
 
+.due-charged .due-foreign {
+  display: flex;
+  align-items: center;
+  grid-column: 1 / -1;
+  gap: 0.5rem;
+  min-height: 1.5rem;
+}
+
 .due-charged label,
 .due-cancel label {
   display: grid;
@@ -3810,7 +3818,7 @@ html:has(.entry-main .entry-submit) {
 }
 
 /* As high as the button beside it. */
-.due-charged input,
+.due-charged input[type="text"],
 .due-cancel select {
   min-height: var(--press);
   padding-block: 0.3rem;

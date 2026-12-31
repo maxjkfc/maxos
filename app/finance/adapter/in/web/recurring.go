@@ -37,8 +37,14 @@ type dueRow struct {
 	// differs every time.
 	Fill, Currency string
 	Maybe          []maybeRow
-	// Href is what the forms of the answers are sent under.
-	Href string
+	// Href is what the forms of the answers are sent under, Key the anchor of the card,
+	// and Terms the account and currency that it is said to be charged in.
+	Href, Key, Terms string
+	// AsksForeign says that the account has a fee for a purchase abroad, and Foreign that
+	// this was said to be one.
+	AsksForeign, Foreign bool
+	// Refused is why the last answer was not taken.
+	Refused string
 }
 
 // maybeRow is an expense that may be the charge.
@@ -58,7 +64,7 @@ type recurringRow struct {
 
 func (h *handlers) recurring(r *http.Request) (webserver.Page, error) {
 	ctx := r.Context()
-	q, err := queryOf(r, "done", "refused")
+	q, err := queryOf(r, "done", "refused", fieldCharge, fieldDay, fieldAmount, fieldForeign)
 	if err != nil {
 		return webserver.Page{}, err
 	}
@@ -73,6 +79,16 @@ func (h *handlers) recurring(r *http.Request) (webserver.Page, error) {
 	v := buildRecurring(names, charges)
 	v.Answers = h.answers
 	v.Done, v.Refused = recurringDone[q.Get("done")], recurringRefused[refusal(q.Get("refused"))]
+	if v.Answers {
+		// What was refused is said in the card it is of, when that is there still.
+		told, err := h.fillAnswers(ctx, &v, charges, q)
+		if err != nil {
+			return webserver.Page{}, fail(err)
+		}
+		if told {
+			v.Refused = ""
+		}
+	}
 	return webserver.Page{Name: "recurring", Title: "固定扣款", Nav: navRecurring, Data: v}, nil
 }
 
@@ -110,6 +126,7 @@ func buildRecurring(r *refs, in usecase.GetRecurringChargesOutput) recurringView
 		row := dueRow{
 			Name: c.Name, Account: r.accountName(c.AccountID), Day: day, Amount: amount(c.InstrumentID, c.Amount),
 			Currency: r.money(c.InstrumentID, decimal.Zero).Unit, Href: recurringHref + "/" + c.ID.String() + "/" + day,
+			Key: chargeKey(c.ID.String(), day), Terms: chargeTerms(c),
 		}
 		if c.Amount != nil {
 			row.Fill = c.Amount.String()

@@ -13,6 +13,7 @@ package web
 
 import (
 	"embed"
+	"sync"
 	"time"
 
 	catalogusecase "github.com/maxjkfc/maxos/app/catalog/usecase/port/in/usecase"
@@ -119,8 +120,10 @@ type handlers struct {
 	// notedAt is the page that the noted drafts are confirmed on, and empty on a site
 	// that has none: one that does not write.
 	notedAt string
-	// answers is whether the page of the recurring charges takes answers.
-	answers bool
+	// answers is whether the page of the recurring charges takes answers, and answering
+	// lets one at a time be taken.
+	answers   bool
+	answering sync.Mutex
 }
 
 // NewRegistrar returns the registrar that adds the pages of the finance context to
