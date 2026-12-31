@@ -390,8 +390,14 @@ summary:focus-visible {
     margin: 0;
   }
 
+  /* A heading of the open box is whole, also where the column it was opened under is
+     folded and its headings are lines. */
   .site-nav .nav-more-list:popover-open .nav-group-name {
+    height: auto;
+    margin: 0;
     padding: 0 0.6rem 0.3rem;
+    overflow: visible;
+    border-top: 0;
   }
 
   /* Four in a row, which a heading seldom has more than: the tiles of every heading are
@@ -659,6 +665,65 @@ summary:focus-visible {
   }
 }
 
+/* The link that folds the column is of the column: where the menu is tabs, and on
+   paper, there is nothing to fold, and nothing is folded. */
+.side-fold {
+  display: none;
+}
+
+@media screen and (min-width: 64rem) {
+  .side-fold {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    min-height: 2rem;
+    margin-bottom: 0.5rem;
+    padding: 0.2rem 0.65rem;
+    font-size: 0.8rem;
+    color: var(--muted);
+    text-decoration: none;
+    border-radius: 0.65rem;
+  }
+
+  .side-fold:hover {
+    color: var(--text);
+    background: var(--surface-2);
+  }
+
+  /* Folded, the column is as wide as a drawing: the names are not shown (they are still
+     what a link is called, and what it says when pointed at), a heading is a line
+     between two groups, and the page has the width back. */
+  .folded {
+    --side: 3.5rem;
+  }
+
+  .folded .site-header {
+    padding-inline: calc(0.4rem + env(safe-area-inset-left)) 0.4rem;
+    scrollbar-width: none;
+  }
+
+  .folded .brand,
+  .folded .who {
+    display: none;
+  }
+
+  .folded .site-nav a,
+  .folded .side-fold {
+    justify-content: center;
+    gap: 0;
+    padding-inline: 0;
+    font-size: 0;
+  }
+
+  .folded .nav-group-name {
+    height: 0;
+    margin: 0 0.5rem;
+    padding: 0;
+    overflow: hidden;
+    border-top: 1px solid var(--border);
+  }
+}
+
 /* A screen that is wide and not high, as a laptop's is: the entries are closer, so that
    the last of them is seen without the column being scrolled. */
 @media (min-width: 64rem) and (max-height: 56rem) {
@@ -688,7 +753,8 @@ summary:focus-visible {
 
 /* Under a finger an entry of the column is as high as a finger needs. */
 @media (min-width: 64rem) and (pointer: coarse) {
-  .site-nav a {
+  .site-nav a,
+  .side-fold {
     min-height: 2.75rem;
   }
 }

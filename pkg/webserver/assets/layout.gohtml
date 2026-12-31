@@ -16,13 +16,14 @@
 <link rel="stylesheet" href="{{.Style}}">
 <link rel="expect" href="#main" blocking="render">
 </head>
-<body>
+<body{{if .Folded}} class="folded"{{end}}>
 <a class="skip-link" href="#main">跳到內容</a>
 <svg class="sprite" aria-hidden="true" focusable="false" width="0" height="0">
 <symbol id="i-pen" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M13 7l4 4"/></symbol>
 <symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 8h3l1.5-2.5h7L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></symbol>
 <symbol id="i-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.5 2.5L16 9.5"/></symbol>
 <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></symbol>
+<symbol id="i-side" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></symbol>
 <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/></symbol>
 <symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="6" rx="1.5"/><rect x="14" y="4" width="6" height="6" rx="1.5"/><rect x="4" y="14" width="6" height="6" rx="1.5"/><rect x="14" y="14" width="6" height="6" rx="1.5"/></symbol>
 <symbol id="i-receipt" viewBox="0 0 24 24"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6M9 12h6"/></symbol>
@@ -58,17 +59,18 @@
 <header class="site-header">
 <div class="site-header-bar">
 <span class="brand">maxos</span>
+<a class="side-fold" href="{{.Fold}}"{{if .Folded}} title="展開選單"{{end}}>{{template "nav-icon" "side"}}{{if .Folded}}展開選單{{else}}收合選單{{end}}</a>
 <span class="who">登入身分 <strong>{{.User.Name}}</strong></span>
 </div>
 <nav class="site-nav" aria-label="主選單">
 <ul>
-{{range .Nav}}<li><a href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>{{template "nav-icon" .Icon}}{{.Label}}</a></li>
+{{range .Nav}}<li{{if $.Folded}} title="{{.Label}}"{{end}}><a href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>{{template "nav-icon" .Icon}}{{.Label}}</a></li>
 {{end}}{{if .Groups}}<li class="nav-more"><button type="button"{{if .MoreCurrent}} aria-current="true"{{end}} popovertarget="nav-more" aria-controls="nav-more">{{template "nav-icon" "grid"}}更多</button>
 <div class="nav-more-list" id="nav-more" popover>
 {{range $i, $g := .Groups}}<div class="nav-group"{{if $g.Label}} role="group" aria-labelledby="nav-group-{{$i}}"{{end}}>
 {{if $g.Label}}<p class="nav-group-name" id="nav-group-{{$i}}">{{$g.Label}}</p>
 {{end}}<ul>
-{{range $g.Items}}<li><a href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>{{template "nav-icon" .Icon}}{{.Label}}</a></li>
+{{range $g.Items}}<li{{if $.Folded}} title="{{.Label}}"{{end}}><a href="{{.Href}}"{{if .Current}} aria-current="page"{{end}}>{{template "nav-icon" .Icon}}{{.Label}}</a></li>
 {{end}}</ul>
 </div>
 {{end}}</div>

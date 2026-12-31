@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strconv"
 	"strings"
 	"testing"
@@ -114,6 +115,68 @@ func wantSecure(t *testing.T, what string, rec *httptest.ResponseRecorder) {
 	}
 	if strings.Contains(csp, "unsafe-inline") || strings.Contains(csp, "http") {
 		t.Errorf("%s: Content-Security-Policy = %q lets in something that is not the site", what, csp)
+	}
+}
+
+// The column at the side is folded by a link, for the browser that followed it and until
+// it follows the other: the link comes back to the page it was on, and to no place that
+// is not of the site.
+func TestTheColumnAtTheSideIsFoldedByALinkAndStaysSo(t *testing.T) {
+	pages := build(t, &logBuffer{}, standard)
+	open := body(do(pages, http.MethodGet, "/app/items/1?a=1", true))
+	if !strings.Contains(open, "<body>") || !strings.Contains(open, `<a class="side-fold" href="/app/side?back=%2Fapp%2Fitems%2F1%3Fa%3D1&amp;to=folded">`) || !strings.Contains(open, "收合選單</a>") || strings.Contains(open, "<li title=") {
+		t.Fatalf("a page that was not folded has no link that folds it and comes back:\n%s", open)
+	}
+
+	rec := do(pages, http.MethodGet, "/app/side?back=%2Fapp%2Fitems%2F1%3Fa%3D1&to=folded", true)
+	cookie := rec.Header().Get("Set-Cookie")
+	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/app/items/1?a=1" {
+		t.Errorf("folding = %d to %q, want 303 back to the page", rec.Code, rec.Header().Get("Location"))
+	}
+	for _, part := range []string{"maxos_side=folded", "Path=/app", "Max-Age=31536000", "HttpOnly", "Secure", "SameSite=Lax"} {
+		if !strings.Contains(cookie, part) {
+			t.Errorf("Set-Cookie = %q, lacks %q", cookie, part)
+		}
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/app/", nil)
+	req.Header.Set("X-Token", "ok")
+	req.AddCookie(&http.Cookie{Name: "maxos_side", Value: "folded"})
+	kept := httptest.NewRecorder()
+	pages.ServeHTTP(kept, req)
+	// Folded, the names are not shown: each entry, and the link that opens the column,
+	// says its name when it is pointed at.
+	if page := body(kept); !strings.Contains(page, `<body class="folded">`) || !strings.Contains(page, `href="/app/side?back=%2Fapp%2F&amp;to=open" title="展開選單">`) || !strings.Contains(page, "展開選單</a>") ||
+		!strings.Contains(page, `<li title="你好"><a href="/app/"`) || !strings.Contains(page, `<li title="第二頁"><a href="/app/second"`) {
+		t.Errorf("the browser that folded it does not get it folded, with the link that opens it:\n%s", page)
+	}
+	if c := do(pages, http.MethodGet, "/app/side?back=%2Fapp%2F&to=open", true).Header().Get("Set-Cookie"); !strings.Contains(c, "maxos_side=;") || !strings.Contains(c, "Max-Age=0") {
+		t.Errorf("opening it sets %q, want the cookie taken away", c)
+	}
+
+	for _, back := range []string{
+		"", "https://evil.example/app/", "//evil.example/app/", "/other", "/app", "/app/side?back=%2Fapp%2F&to=folded", "/app/\\evil",
+		// What a redirect would resolve to a place that is not a page, or to the fold again.
+		"/app/../other", "/app/..//evil.example", "/app/./side", "/app//side?to=folded", "/app/items/../../other", "app/", "/app/%zz",
+		"/app/#/../../other", "/app/#/../side?to=open", "/app/%2e%2e/other", "/app/items/.",
+	} {
+		target := "/app/side?" + url.Values{"back": {back}, "to": {"folded"}}.Encode()
+		if got := do(pages, http.MethodGet, target, true).Header().Get("Location"); got != "/app/" {
+			t.Errorf("back=%q goes to %q, want the first page of the site", back, got)
+		}
+	}
+	// A page that refuses what it was asked with carries none of it in the link, the path
+	// no more than the rest, and no link carries an address of any length.
+	for _, target := range []string{"/app/items/bad?x=marker", "/app/marker-of-no-page", "/app/?x=marker" + strings.Repeat("a", 600)} {
+		if page := body(do(pages, http.MethodGet, target, true)); strings.Contains(page, "marker") || !strings.Contains(page, `href="/app/side?back=%2Fapp%2F&amp;to=folded"`) {
+			t.Errorf("GET %.40s: the link does not lead to the first page, or the page carries what it was asked with:\n%s", target, page)
+		}
+	}
+	if long := body(do(pages, http.MethodGet, "/app/items/"+strings.Repeat("a", 600), true)); !strings.Contains(long, `href="/app/side?back=%2Fapp%2F&amp;to=folded"`) {
+		t.Errorf("a long path is carried in the link:\n%s", long)
+	}
+	if rec := do(pages, http.MethodGet, "/app/side?to=folded", false); rec.Code != http.StatusUnauthorized || rec.Header().Get("Set-Cookie") != "" {
+		t.Errorf("without signing in: %d, Set-Cookie %q", rec.Code, rec.Header().Get("Set-Cookie"))
 	}
 }
 

@@ -143,9 +143,9 @@ func TestOnlyGlossaryWordsAreUsed(t *testing.T) {
 	s := f.site(t)
 	for _, route := range s.pages.Routes() {
 		switch route.Pattern {
-		case "/app/static/app.css", "/app", "/app/":
-			// The stylesheet, the redirect, and what is answered for a path that is no page,
-			// which is read below.
+		case "/app/static/app.css", "/app", "/app/side", "/app/":
+			// The stylesheet, the two that only send on, and what is answered for a path that
+			// is no page, which is read below.
 			continue
 		}
 		if strings.HasPrefix(route.Pattern, "/app/static/") {

@@ -33,6 +33,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"path"
 	"slices"
 	"strconv"
@@ -180,6 +181,7 @@ func (r *Registry) build(userOf UserFunc, guard Guard, key []byte) (*Pages, erro
 	for name, contentType := range installFiles {
 		site.handle("GET", Prefix+"/static/"+name, serveInstallFile(name, contentType))
 	}
+	site.handle("GET", foldPath, fold)
 	site.handle("GET", Prefix, func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, Prefix+"/", http.StatusMovedPermanently)
 	})
@@ -386,8 +388,73 @@ type layoutData struct {
 	// again. It is written whole here: the template escaper does not take a content that
 	// is put together in the template.
 	Refresh string
+	// Folded says that the column at the side of a wide screen is folded to its drawings,
+	// and Fold is the link that folds it or opens it and comes back to this page.
+	Folded bool
+	Fold   string
 	// Data is the data of the page.
 	Data any
+}
+
+// The column at the side is folded for whoever asked for it, which a cookie remembers:
+// it is how the pages look to one browser and nothing of the ledger, so a link sets it.
+const (
+	foldPath   = Prefix + "/side"
+	foldCookie = "maxos_side"
+	folded     = "folded"
+)
+
+// fold remembers whether the column is folded, and goes back to the page it was asked
+// from: a path of the site and nothing else, so that the link leads nowhere outside it.
+func fold(w http.ResponseWriter, r *http.Request) {
+	cookie := &http.Cookie{Name: foldCookie, Value: folded, Path: Prefix, MaxAge: 365 * 24 * 60 * 60, HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode}
+	if r.URL.Query().Get("to") != folded {
+		cookie.Value, cookie.MaxAge = "", -1
+	}
+	http.SetCookie(w, cookie)
+	http.Redirect(w, r, backOf(r.URL.Query().Get("back")), http.StatusSeeOther)
+}
+
+// backOf is where the fold goes back to: what it was given when that is a path under the
+// pages as it stands, with no host, nothing to resolve in it (a redirect resolves the
+// dots and the doubled slashes of a path, which could lead out of the pages or back to
+// the fold) and not the fold itself; the first page for anything else. No browser sends
+// what is after a #, and a redirect resolves it with the path: it is refused.
+func backOf(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "" || u.Host != "" || u.Opaque != "" || u.User != nil || strings.ContainsAny(raw, "#\\\r\n") {
+		return Prefix + "/"
+	}
+	clean := path.Clean(u.Path)
+	if strings.HasSuffix(u.Path, "/") {
+		clean += "/"
+	}
+	if clean != u.Path || !strings.HasPrefix(clean, Prefix+"/") || clean == foldPath {
+		return Prefix + "/"
+	}
+	return raw
+}
+
+// foldBack is the longest address the link of the fold carries back to.
+const foldBack = 512
+
+// foldOf says whether the request has the column folded, and the link that changes it,
+// which comes back to the page when the page is there, was asked for (a form that was
+// sent has no page at its path) and its address is short; to the first page otherwise,
+// since a page that refuses what it was given does not repeat it, the path no more than
+// the rest, and no page grows by what it was asked with.
+func foldOf(r *http.Request, status int) (bool, string) {
+	c, err := r.Cookie(foldCookie)
+	is := err == nil && c.Value == folded
+	to := folded
+	if is {
+		to = "open"
+	}
+	back := r.URL.RequestURI()
+	if status != http.StatusOK || r.Method != http.MethodGet && r.Method != http.MethodHead || len(back) > foldBack {
+		back = Prefix + "/"
+	}
+	return is, foldPath + "?" + url.Values{"back": {back}, "to": {to}}.Encode()
 }
 
 type navView struct {
@@ -415,6 +482,7 @@ func (s *Site) render(w http.ResponseWriter, r *http.Request, status int, page P
 	}
 	user, _ := UserFrom(r.Context())
 	view := layoutData{Title: page.Title, Prefix: Prefix, Style: StylesheetPath, User: user, Token: s.token(user), Data: data}
+	view.Folded, view.Fold = foldOf(r, status)
 	if page.Refresh > 0 {
 		view.Refresh = strconv.Itoa(page.Refresh)
 		// Only to a page of the site: anything else is left out, and the page loads itself.
