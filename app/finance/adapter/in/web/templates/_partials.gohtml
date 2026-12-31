@@ -32,9 +32,10 @@
 </form>
 </div>
 <nav class="month-nav period-nav" aria-label="切換期間">
-<a class="button" href="{{.Prev}}" rel="prev">← {{.PrevLabel}}</a>
-<strong>{{.Title}}</strong>
-<a class="button" href="{{.Next}}" rel="next">{{.NextLabel}} →</a>
+{{if .Prev}}<a class="button" href="{{.Prev}}" rel="prev">← {{.PrevLabel}}</a>
+{{end}}<strong>{{.Title}}</strong>
+{{if .Next}}<a class="button" href="{{.Next}}" rel="next">{{.NextLabel}} →</a>
+{{end}}
 {{if .Current}}<a href="{{.Current}}">{{.CurrentLabel}}</a>{{end}}
 </nav>{{end}}
 

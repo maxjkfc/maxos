@@ -144,7 +144,11 @@ func TestADraftIsALinkAwayFromWhereItIsConfirmed(t *testing.T) {
 	// The page that confirms lists only what was noted, and says where the rest is: the
 	// list of every draft, which is of no month, and leaves the periods of plans out.
 	wantIn(t, writing.page(notedHref), `在<a href="/app/transactions?from=2000-01-01&amp;periods=none&amp;status=draft&amp;to=2099-12-31&amp;view=range">所有草稿的清單</a>裡`)
-	writing.page(draftsListHref)
+	every := writing.page(draftsListHref)
+	// The days before those of the list begin before the years a page takes: no link
+	// leads to a page that would refuse them, and the one after has its link.
+	wantNotIn(t, every, `rel="prev"`)
+	wantIn(t, every, `rel="next"`)
 	if in := f.listedIn; in.Status != string(model.StatusDraft) || !in.ExcludePlanPeriods || in.From == nil || in.To == nil ||
 		!in.From.Equal(date(2000, time.January, 1)) || !in.To.Equal(date(2099, time.December, 31)) {
 		t.Errorf("the list of every draft asked %+v", in)
