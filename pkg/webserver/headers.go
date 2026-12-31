@@ -12,7 +12,9 @@ const contentSecurityPolicy = "default-src 'self'; script-src 'none'; object-src
 // Secure sets the security headers of every response of the pages, which is
 // personal financial data: the content security policy above, no sniffing of the
 // type of content, no referrer sent along a link, no framing, and, above all,
-// nothing stored by a browser or a proxy (Cache-Control: no-store).
+// nothing stored by a browser or a proxy (Cache-Control: no-store). A handler that
+// serves what is not of the ledger may set another Cache-Control over it: only
+// serveStylesheet does.
 func Secure(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()

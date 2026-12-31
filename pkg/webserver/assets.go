@@ -1,11 +1,16 @@
 package webserver
 
 import (
+	"bytes"
+	"compress/gzip"
+	"crypto/sha256"
 	"embed"
+	"encoding/hex"
 	"fmt"
 	"html/template"
 	"net/http"
 	"strconv"
+	"strings"
 )
 
 // The layout, the page that shows an error, the one stylesheet of the pages, and what
@@ -17,6 +22,30 @@ var templatesFS embed.FS
 
 //go:embed assets/app.css
 var stylesheet []byte
+
+// The digest of the stylesheet is its version: the layout links the stylesheet by it, and
+// it is its ETag. The compressed copy is made once, as small as gzip makes it.
+var (
+	styleVersion = digest(stylesheet)
+	styleLink    = StylesheetPath + "?v=" + styleVersion
+	styleTag     = `"` + styleVersion + `"`
+	styleGzipped = gzipped(stylesheet)
+)
+
+func digest(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:8])
+}
+
+// gzipped is data compressed. Writing to memory does not fail, and the level is one that
+// gzip has.
+func gzipped(data []byte) []byte {
+	var buf bytes.Buffer
+	w, _ := gzip.NewWriterLevel(&buf, gzip.BestCompression)
+	_, _ = w.Write(data)
+	_ = w.Close()
+	return buf.Bytes()
+}
 
 //go:embed assets/manifest.webmanifest assets/icon-180.png assets/icon-192.png assets/icon-512.png
 var installFS embed.FS
@@ -67,9 +96,44 @@ func (s *Site) addErrorPage() {
 	s.pages[errorPage] = t
 }
 
-// serveStylesheet serves the stylesheet.
-func serveStylesheet(w http.ResponseWriter, _ *http.Request) {
-	w.Header().Set("Content-Type", "text/css; charset=utf-8")
-	w.Header().Set("Content-Length", strconv.Itoa(len(stylesheet)))
-	_, _ = w.Write(stylesheet)
+// serveStylesheet serves the stylesheet. It is the one response of the pages that a
+// browser may keep, and so it sets its own Cache-Control over the no-store of Secure: it
+// has nothing of the ledger in it. Asked for by its version it is kept for a year, since
+// another stylesheet has another address. Asked for without one, or by another version, as
+// a page of an older or newer binary does, it is kept but asked about again each time.
+func serveStylesheet(w http.ResponseWriter, r *http.Request) {
+	h := w.Header()
+	if r.URL.Query().Get("v") == styleVersion {
+		h.Set("Cache-Control", "private, max-age=31536000, immutable")
+	} else {
+		h.Set("Cache-Control", "no-cache")
+	}
+	h.Set("ETag", styleTag)
+	varyByEncoding(h)
+	if matchesTag(r.Header, styleTag) {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	h.Set("Content-Type", "text/css; charset=utf-8")
+	body := stylesheet
+	if acceptsGzip(r.Header) {
+		body = styleGzipped
+		h.Set("Content-Encoding", "gzip")
+	}
+	h.Set("Content-Length", strconv.Itoa(len(body)))
+	_, _ = w.Write(body)
+}
+
+// matchesTag reports whether If-None-Match has the tag. The comparison is the weak one: a
+// proxy that changes a response on its way marks its tag as weak (W/).
+func matchesTag(h http.Header, tag string) bool {
+	for _, value := range h.Values("If-None-Match") {
+		for held := range strings.SplitSeq(value, ",") {
+			held = strings.TrimPrefix(strings.TrimSpace(held), "W/")
+			if held == tag || held == "*" {
+				return true
+			}
+		}
+	}
+	return false
 }

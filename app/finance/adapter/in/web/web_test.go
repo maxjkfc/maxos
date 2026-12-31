@@ -226,6 +226,10 @@ func TestEveryResponseCarriesTheSecurityHeaders(t *testing.T) {
 			"Cache-Control":          "no-store",
 		}
 		for name, value := range want {
+			// The stylesheet, which has nothing of the ledger, is the one a browser may keep.
+			if name == "Cache-Control" && what == "GET /app/static/app.css" {
+				value = "no-cache"
+			}
 			if got := res.Header.Get(name); got != value {
 				t.Errorf("%s: %s = %q, want %q", what, name, got, value)
 			}

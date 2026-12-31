@@ -11,7 +11,9 @@
 //     serve it is the Cloudflare Access verifier; for view, which listens on this
 //     machine only, a check that the request came from it; for view tailnet, a check
 //     that `tailscale serve` passed it on for the owner.
-//   - Every response carries the security headers (see Secure).
+//   - Every response carries the security headers (see Secure). The one that a
+//     browser may keep is the stylesheet (serveStylesheet).
+//   - A GET that asks for gzip is answered compressed (see compress).
 //   - Only GET (and HEAD) is served; any other method is 405. The pages that
 //     PagesThatWrite builds take forms as well (Site.Post): a POST is let through
 //     in one place (Site.methods), and only when a page of this site sent it with
@@ -200,7 +202,7 @@ func (r *Registry) build(userOf UserFunc, guard Guard, key []byte) (*Pages, erro
 		return strings.Compare(a.Key, b.Key)
 	})
 	return &Pages{
-		handler: Secure(guard(site.identify(site.methods(site.mux)))),
+		handler: Secure(compress(guard(site.identify(site.methods(site.mux))))),
 		routes:  site.routes,
 	}, nil
 }
@@ -481,7 +483,7 @@ func (s *Site) render(w http.ResponseWriter, r *http.Request, status int, page P
 		return
 	}
 	user, _ := UserFrom(r.Context())
-	view := layoutData{Title: page.Title, Prefix: Prefix, Style: StylesheetPath, User: user, Token: s.token(user), Data: data}
+	view := layoutData{Title: page.Title, Prefix: Prefix, Style: styleLink, User: user, Token: s.token(user), Data: data}
 	view.Folded, view.Fold = foldOf(r, status)
 	if page.Refresh > 0 {
 		view.Refresh = strconv.Itoa(page.Refresh)
