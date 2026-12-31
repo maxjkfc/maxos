@@ -225,6 +225,8 @@ func TestTheFormOffersFirstWhatWasUsedTheMostTimes(t *testing.T) {
 		Earning:    map[uuid.UUID]int{checking: 2},
 		From:       map[uuid.UUID]int{cash: 3},
 		To:         map[uuid.UUID]int{checking: 5},
+		// Cash is used in dollars the most; the spare card as often in each.
+		In: map[uuid.UUID]map[uuid.UUID]int{cash: {usd: 4, twd: 2}, spareCard: {usd: 1, twd: 1}},
 	}
 	page := f.writingSite(t, &notes{}).page(expenseHref)
 	if got, want := order(page, "飲食", "房租", "手續費", "利息"), []string{"飲食", "房租", "利息", "手續費"}; !slices.Equal(got, want) {
@@ -246,6 +248,38 @@ func TestTheFormOffersFirstWhatWasUsedTheMostTimes(t *testing.T) {
 	wantIn(t, page, `name="account" value="現金" required checked>`)
 	if strings.Contains(page, "舊存摺") {
 		t.Error("an archived account is offered")
+	}
+	// The currency is left to the account, and each card says which that is: the one it
+	// is used in the most, the base currency when it is used as often in another or not
+	// used at all.
+	wantIn(t, page, `<option value="auto" selected>照帳戶</option>`)
+	if n := strings.Count(page, " selected>"); n != 1 {
+		t.Errorf("%d currencies are chosen, want the one", n)
+	}
+	in := func(name string) string {
+		m := regexp.MustCompile(`<span class="acct-name">` + name + `</span><span class="acct-kind">[^<]*・([A-Z]+)</span>`).FindStringSubmatch(page)
+		if m == nil {
+			t.Fatalf("the card of %s says no currency", name)
+		}
+		return m[1]
+	}
+	for name, want := range map[string]string{"現金": "USD", "備用卡": "TWD", "信用卡": "TWD"} {
+		if got := in(name); got != want {
+			t.Errorf("the card of %s is in %s, want %s", name, got, want)
+		}
+	}
+	// Sent so, it is noted in the currency of the account that was chosen, and the next
+	// form leaves the currency to the account again, as it does after one that named it.
+	n := &notes{}
+	s := f.writingSite(t, n)
+	for _, tt := range []struct{ account, currency, want string }{{"現金", "auto", "USD"}, {"信用卡", "auto", "TWD"}, {"現金", "TWD", "TWD"}} {
+		res := s.send("/app/expenses", anExpense(fieldAccount, tt.account, fieldCurrency, tt.currency, fieldKey, seqID(len(n.noted)+60).String()))
+		if next := res.Header.Get("Location"); !strings.Contains(next, "done=noted") || strings.Contains(next, "currency=") {
+			t.Errorf("%s in %s goes to %q", tt.account, tt.currency, next)
+		}
+		if got := n.noted[len(n.noted)-1]; got.Account != tt.account || got.Currency != tt.want {
+			t.Errorf("%s in %s is noted as %s in %s, want %s", tt.account, tt.currency, got.Account, got.Currency, tt.want)
+		}
 	}
 
 	// An account is first for what the form does with it: what pays the most is not where

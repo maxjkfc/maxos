@@ -2791,6 +2791,70 @@ table.wide {
   gap: 1.15rem;
 }
 
+/* On a wide screen the form is not one narrow column beside an empty half. What is filled
+   in is on the left, down to the button, which is seen without going down the page; the
+   accounts are beside it, in rows and not in one that a mouse pushes badly, as tall as
+   the left is and going down inside that, the ones used the most at the top. A transfer
+   has the two rows of accounts side by side. */
+@media (min-width: 60rem) {
+  .entry.entry-main {
+    grid-template-columns: minmax(0, 26rem) minmax(0, 1fr);
+    grid-template-rows: repeat(4, auto) 1fr;
+    column-gap: 3rem;
+    max-width: 66rem;
+    /* As tall as the screen has room for under what is above the form, so that as many
+       accounts as fit are seen. */
+    min-height: min(46rem, 100dvh - 15rem);
+  }
+
+  .entry.entry-main:has(input[name="to"]) {
+    grid-template-columns: minmax(0, 24rem) repeat(2, minmax(0, 1fr));
+    column-gap: 2rem;
+    max-width: 76rem;
+  }
+
+  .entry-main > * {
+    grid-column: 1;
+  }
+
+  .entry-main > .pick:has(.acct-strip) {
+    position: relative;
+    grid-column: 2;
+    grid-row: 1 / -1;
+  }
+
+  .entry-main > .pick-paying ~ .pick:has(.acct-strip) {
+    grid-column: 3;
+  }
+
+  /* Floated, the heading is a box like any other, and the cards are placed under it the
+     same in every browser: where a legend is, is otherwise up to each. */
+  .entry-main > .pick:has(.acct-strip) > legend {
+    float: inline-start;
+    width: 100%;
+  }
+
+  /* Placed over the room its column has, the rows of cards take none of their own: a
+     great many accounts do not push the button of the left down. */
+  .entry-main .acct-strip {
+    position: absolute;
+    inset: 1.6rem 0 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(9.25rem, 1fr));
+    align-content: start;
+    margin: 0;
+    padding: 0.3rem 0.5rem 0.3rem 0.3rem;
+    overflow: hidden auto;
+    scroll-snap-type: none;
+    scrollbar-width: thin;
+  }
+
+  .entry-main .acct-face {
+    width: auto;
+    height: 100%;
+  }
+}
+
 .entry-main .entry-amount {
   display: grid;
   justify-items: center;
