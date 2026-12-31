@@ -1165,7 +1165,8 @@ button:hover {
 /* Tables */
 
 /* A table is as wide as the page up to here: wider, a figure is too far from the name of
-   its row. The list of the transactions, which has the most columns, has no such end. */
+   its row. The list of the transactions has no such end: its title, category and account
+   are free text, which uses the width. */
 .table-wrap {
   overflow-x: auto;
   max-width: 100rem;
@@ -2579,7 +2580,8 @@ table.wide {
 
 /* The notices of the overview: each a card that says one thing in a sentence, the figure it
    is about, and the few lines that say where. One under the other on a phone, two beside
-   each other where the page is 58rem or wider, each as high as it is. */
+   each other where the page is 58rem or wider and more where it is wider still, each as
+   high as it is. */
 .notices {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -2666,8 +2668,8 @@ table.wide {
 }
 
 /* The accounts, a card for each kind: the name of the kind with what its accounts add up to,
-   and under it the rows. Two columns where the page is 58rem or wider, the cards falling
-   where there is room. */
+   and under it the rows. Columns of 28rem or more where the page is 58rem or wider (two
+   there, more on a wider page), the cards falling where there is room. */
 .groups {
   margin: 0.5rem 0 1rem;
   column-gap: 1rem;
@@ -2768,11 +2770,25 @@ table.wide {
   }
 }
 
-/* A chart is a drawing of one size: on a wide page there are more beside each other,
-   and not two with half of each empty. */
-@container main (min-width: 92rem) {
-  .charts {
-    grid-template-columns: repeat(auto-fit, minmax(30rem, 1fr));
+/* A chart is a drawing of one size. The five cards of the dashboard are three beside
+   each other on a wide page, the one that is as high as two in the middle, and all in a
+   row on the widest, where none is as high as two. Two cards stay two. */
+@supports selector(:has(*)) {
+  @container main (min-width: 92rem) {
+    .charts:has(> .card-beside) {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+
+  @container main (min-width: 154rem) {
+    .charts:has(> .card-beside) {
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+    }
+
+    .charts > .card-beside {
+      grid-column: auto;
+      grid-row: auto;
+    }
   }
 }
 
@@ -2805,6 +2821,12 @@ table.wide {
 
   .split.split-even {
     grid-template-columns: repeat(2, minmax(0, 44rem));
+  }
+
+  /* The table beside a chart has the rest of the page, up to where its figures would
+     be far from their names. */
+  .split > .table-wrap {
+    max-width: 60rem;
   }
 
   .chart {
