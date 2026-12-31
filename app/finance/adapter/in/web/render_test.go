@@ -1,10 +1,14 @@
 package web
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"html"
 	"net/http"
+	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -1356,6 +1360,102 @@ func TestTheCashFlow(t *testing.T) {
 	wantIn(t, paid[5], "電費", "金額每次不同、沒有算進來的：電費", amount("0.00", "TWD"))
 	wantIn(t, paid[6], "國泰Cube 信用卡", "還沒結帳，到今天為止　3,000.00", "分期　2,500.00", "固定扣款　390.00", "卡裡多的錢先抵掉　−250.00", "沒有算進來的：水費", amount("−3,640.00", "TWD"))
 	wantNotIn(t, paid[6], "從 ")
+}
+
+// chargeAnswers stands in for the use cases that the answers of a charge call: it remembers
+// what it was asked, in order.
+type chargeAnswers struct {
+	*notes
+	asked     []string
+	recordErr error
+	settleErr error
+	again     bool
+}
+
+func (a *chargeAnswers) RecordCharge(_ context.Context, in usecase.RecordChargeInput) (usecase.NoteOutput, error) {
+	a.asked = append(a.asked, fmt.Sprintf("record %s %s %s %v", in.Name, in.DueOn.Format(time.DateOnly), in.Amount, in.NotRecorded))
+	return usecase.NoteOutput{Transaction: usecase.NamedTransaction{ID: seqID(70)}, Duplicate: a.again, FollowErr: a.followErr}, a.recordErr
+}
+
+func (a *chargeAnswers) SettleRecurringCharge(_ context.Context, in usecase.SettleRecurringChargeInput) (*usecase.Transaction, error) {
+	a.asked = append(a.asked, fmt.Sprintf("settle %s %s %v", in.ChargeID, in.DueOn.Format(time.DateOnly), in.TransactionID))
+	return nil, a.settleErr
+}
+
+func (a *chargeAnswers) StopRecurringCharge(_ context.Context, id uuid.UUID) (usecase.RecurringCharge, error) {
+	a.asked = append(a.asked, "stop "+id.String())
+	return usecase.RecurringCharge{}, nil
+}
+
+func TestTheAnswersOfAChargeThatIsDue(t *testing.T) {
+	next := date(2026, time.December, 20)
+	one, two := seqID(1), seqID(2)
+	at := func(id uuid.UUID, day string) string { return "/app/recurring/" + id.String() + "/" + day }
+	maybe := lunchTransaction(9, date(2026, 11, 12), cash, "488")
+	world := func(a *chargeAnswers) *site {
+		f := newFake()
+		f.recurring = usecase.GetRecurringChargesOutput{
+			Charges: []usecase.RecurringCharge{
+				{ID: one, Name: "Apple One", AccountID: card, InstrumentID: twd, Amount: new(dec("490")), EveryMonths: 1, NextDue: &next},
+				{ID: two, Name: "網路費", AccountID: cash, InstrumentID: twd, EveryMonths: 2, NextDue: &next},
+			},
+			Due: []usecase.DueCharge{{ChargeID: one, DueOn: date(2026, 11, 20)}, {ChargeID: two, DueOn: date(2026, 11, 21), Maybe: []usecase.Transaction{maybe}}},
+		}
+		return f.writingSite(t, a.notes, func(p *Ports) { p.RecordCharge, p.SettleRecurringCharge, p.StopRecurringCharge = a, a, a })
+	}
+
+	s := world(&chargeAnswers{notes: &notes{}})
+	page := s.page("/app/recurring")
+	wantIn(t, page, at(one, "2026-11-20")+"/charged", `name="amount" value="490"`, ">有扣款<", ">這次沒扣<", ">已取消<",
+		at(two, "2026-11-21")+"/link", `name="transaction" value="`+maybe.ID.String()+`"`, "就是這筆", "都不是，有扣款", `name="seen" value="1"`, `name="amount" value=""`,
+		`<option value="`+one.String()+`">Apple One</option>`)
+	wantNotIn(t, page, "請 AI 記成草稿")
+	wantIn(t, s.page("/app/"), "有 2 筆固定扣款到期了，扣了嗎？", "Apple One（2026-11-20）、網路費（2026-11-21），帳本裡還找不到。", `href="/app/recurring">去回答</a>`)
+
+	settled := func(id uuid.UUID, day string, as any) string { return fmt.Sprintf("settle %s %s %v", id, day, as) }
+	for _, tt := range []struct {
+		name, path string
+		form       url.Values
+		answers    chargeAnswers
+		next       string
+		asked      []string
+		confirmed  int
+	}{
+		{"it was charged", at(one, "2026-11-20") + "/charged", url.Values{"amount": {"1,490.5"}}, chargeAnswers{}, "done=recorded", []string{"record Apple One 2026-11-20 1490.5 false"}, 1},
+		{"none of what may be it is", at(two, "2026-11-21") + "/charged", url.Values{"amount": {"900"}, "seen": {"1"}}, chargeAnswers{}, "done=recorded", []string{"record 網路費 2026-11-21 900 true"}, 1},
+		{"no amount", at(two, "2026-11-21") + "/charged", url.Values{"amount": {""}}, chargeAnswers{}, "refused=amount", nil, 0},
+		{"an expense came since that may be it", at(one, "2026-11-20") + "/charged", url.Values{"amount": {"490"}}, chargeAnswers{recordErr: usecase.ErrChargeMaybeRecorded}, "refused=maybe", []string{"record Apple One 2026-11-20 490 false"}, 0},
+		{"no rate", at(one, "2026-11-20") + "/charged", url.Values{"amount": {"490"}}, chargeAnswers{recordErr: &usecase.RateUnavailableError{}}, "refused=unavailable", []string{"record Apple One 2026-11-20 490 false"}, 0},
+		{"recorded a moment ago", at(one, "2026-11-20") + "/charged", url.Values{"amount": {"490"}}, chargeAnswers{again: true}, "done=already", []string{"record Apple One 2026-11-20 490 false"}, 0},
+		{"the reward was not noted", at(one, "2026-11-20") + "/charged", url.Values{"amount": {"490"}}, chargeAnswers{notes: &notes{followErr: errors.New("x")}}, "done=held", []string{"record Apple One 2026-11-20 490 false"}, 0},
+		{"not confirmed", at(one, "2026-11-20") + "/charged", url.Values{"amount": {"490"}}, chargeAnswers{notes: &notes{draftErr: errors.New("x")}}, "done=unconfirmed", []string{"record Apple One 2026-11-20 490 false"}, 1},
+		{"it is that one", at(two, "2026-11-21") + "/link", url.Values{"transaction": {maybe.ID.String()}}, chargeAnswers{}, "done=linked", []string{settled(two, "2026-11-21", maybe.ID)}, 0},
+		{"that one is another", at(two, "2026-11-21") + "/link", url.Values{"transaction": {maybe.ID.String()}}, chargeAnswers{settleErr: usecase.ErrNotTheExpense}, "refused=not_it", []string{settled(two, "2026-11-21", maybe.ID)}, 0},
+		{"it was not charged", at(one, "2026-11-20") + "/skip", url.Values{}, chargeAnswers{}, "done=skipped", []string{settled(one, "2026-11-20", nil)}, 0},
+		{"it is cancelled", at(one, "2026-11-20") + "/cancel", url.Values{}, chargeAnswers{}, "done=stopped", []string{"stop " + one.String(), settled(one, "2026-11-20", nil)}, 0},
+		{"a day that is not due", at(one, "2026-10-20") + "/skip", url.Values{}, chargeAnswers{}, "refused=answered", nil, 0},
+		{"no day", at(one, "today") + "/cancel", url.Values{}, chargeAnswers{}, "refused=answered", nil, 0},
+		{"cancelled before it is due", "/app/recurring/cancel", url.Values{"charge": {two.String()}}, chargeAnswers{}, "done=stopped", []string{"stop " + two.String()}, 0},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			a := tt.answers
+			if a.notes == nil {
+				a.notes = &notes{}
+			}
+			s := world(&a)
+			res := s.send(tt.path, tt.form)
+			if got := res.Header.Get("Location"); res.Code != http.StatusSeeOther || got != "/app/recurring?"+tt.next {
+				t.Fatalf("goes to %q (%d), want %s", got, res.Code, tt.next)
+			}
+			if !slices.Equal(a.asked, tt.asked) || len(a.confirmed) != tt.confirmed {
+				t.Errorf("asked %q and confirmed %d times, want %q and %d", a.asked, len(a.confirmed), tt.asked, tt.confirmed)
+			}
+			// Whatever it was answered, the page says it in words.
+			if page := s.page("/app/recurring?" + tt.next); !strings.Contains(page, `class="notice`) {
+				t.Errorf("the page says nothing of %s", tt.next)
+			}
+		})
+	}
 }
 
 func TestTheRecurringCharges(t *testing.T) {

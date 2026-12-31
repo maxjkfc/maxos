@@ -24,7 +24,7 @@
 | `/app/cards/{account}` | 一張帳單：數字、交易（舊的在前）、依類別的消費 | `closing=YYYY-MM-DD`（帳單裡的任何一天，預設今天） | `GetCardStatement` |
 | `/app/budgets` | 領域與專案的預算、已花、分配、未分配 | `month=YYYY-MM` | `GetAreaBudgets`、`GetProjectBudgets` |
 | `/app/spending` | 一段期間（預設本月）依類別的支出，最近十二個月的支出合計；期間是一個月時再和上個月、去年同月比 | 期間（見下） | `GetSpending`、`GetSpendingTrend`，期間是一個月時再加 `GetSpendingComparison` |
-| `/app/recurring` | 固定扣款：平均每個月多少、到期還沒記的、還在扣的與已經結束的 | | `GetRecurringCharges` |
+| `/app/recurring` | 固定扣款：平均每個月多少、到期還沒記的（收表單的網站可以在這裡回答，見 `recurring-charges.md`）、還在扣的與已經結束的 | `done`、`refused` | `GetRecurringCharges` |
 | `/app/rewards` | 各帳戶每年的回饋 | | `GetRewards` |
 | `/app/review` | 月回顧：存下來的錢、支出與上個月比、淨資產的變化、還沒確認與還沒對帳的 | `month=YYYY-MM`（預設上個月） | `GetMonthlyReview` |
 | `/app/networth` | 淨資產：今天的合計、每個標的的數量、價格與佔淨資產的比例、三種分法（依標的的種類、帳戶的種類、機構）、儲蓄率與預備金撐得住幾個月、離目標還差多少、目標配置與要增加或減少的金額、最近十二個月底的數字與變化的原因 | | `GetNetWorth` |

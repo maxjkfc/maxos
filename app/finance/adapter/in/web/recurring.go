@@ -1,18 +1,28 @@
 package web
 
 import (
+	"cmp"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 
+	"github.com/maxjkfc/maxos/app/finance/domain/model"
 	"github.com/maxjkfc/maxos/app/finance/usecase/port/in/usecase"
 	"github.com/maxjkfc/maxos/pkg/webserver"
 )
 
+const recurringHref = "/app/recurring"
+
 // recurringView is the charges that come back, and those of them that are due.
 type recurringView struct {
+	Done, Refused string
+	// Answers is whether the page takes answers of what is due, and Cancel then the
+	// charges that can be cancelled before they are.
+	Answers  bool
+	Cancel   []choice
 	PerMonth []amountView
 	Due      []dueRow
 	Going    []recurringRow
@@ -20,10 +30,21 @@ type recurringView struct {
 }
 
 type dueRow struct {
-	Name   string
-	Day    string
-	Amount *amountView
-	Maybe  int
+	Name, Account string
+	Day           string
+	Amount        *amountView
+	// Fill is what the field of the amount begins with, in Currency; empty when the amount
+	// differs every time.
+	Fill, Currency string
+	Maybe          []maybeRow
+	// Href is what the forms of the answers are sent under.
+	Href string
+}
+
+// maybeRow is an expense that may be the charge.
+type maybeRow struct {
+	ID, Name, Day string
+	Amount        *amountView
 }
 
 type recurringRow struct {
@@ -37,7 +58,8 @@ type recurringRow struct {
 
 func (h *handlers) recurring(r *http.Request) (webserver.Page, error) {
 	ctx := r.Context()
-	if _, err := queryOf(r); err != nil {
+	q, err := queryOf(r, "done", "refused")
+	if err != nil {
 		return webserver.Page{}, err
 	}
 	charges, err := h.p.GetRecurringCharges.GetRecurringCharges(ctx)
@@ -48,7 +70,10 @@ func (h *handlers) recurring(r *http.Request) (webserver.Page, error) {
 	if err != nil {
 		return webserver.Page{}, fail(err)
 	}
-	return webserver.Page{Name: "recurring", Title: "固定扣款", Nav: navRecurring, Data: buildRecurring(names, charges)}, nil
+	v := buildRecurring(names, charges)
+	v.Answers = h.answers
+	v.Done, v.Refused = recurringDone[q.Get("done")], recurringRefused[refusal(q.Get("refused"))]
+	return webserver.Page{Name: "recurring", Title: "固定扣款", Nav: navRecurring, Data: v}, nil
 }
 
 func buildRecurring(r *refs, in usecase.GetRecurringChargesOutput) recurringView {
@@ -77,10 +102,30 @@ func buildRecurring(r *refs, in usecase.GetRecurringChargesOutput) recurringView
 		}
 		row.Next = webserver.FormatDate(*c.NextDue)
 		v.Going = append(v.Going, row)
+		v.Cancel = append(v.Cancel, choice{Value: c.ID.String(), Label: c.Name})
 	}
 	for _, d := range in.Due {
 		c := byID[d.ChargeID]
-		v.Due = append(v.Due, dueRow{Name: c.Name, Day: webserver.FormatDate(d.DueOn), Amount: amount(c.InstrumentID, c.Amount), Maybe: len(d.Maybe)})
+		day := webserver.FormatDate(d.DueOn)
+		row := dueRow{
+			Name: c.Name, Account: r.accountName(c.AccountID), Day: day, Amount: amount(c.InstrumentID, c.Amount),
+			Currency: r.money(c.InstrumentID, decimal.Zero).Unit, Href: recurringHref + "/" + c.ID.String() + "/" + day,
+		}
+		if c.Amount != nil {
+			row.Fill = c.Amount.String()
+		}
+		for _, t := range d.Maybe {
+			name, _, _ := strings.Cut(t.Description, "\n")
+			maybe := maybeRow{ID: t.ID.String(), Name: cmp.Or(name, t.Merchant, "沒有說明的支出"), Day: webserver.FormatDate(t.OccurredOn)}
+			for _, p := range t.Postings {
+				if p.AccountID != nil && p.Book == string(model.BookAccount) {
+					maybe.Amount = new(r.money(p.InstrumentID, p.Quantity.Neg()))
+					break
+				}
+			}
+			row.Maybe = append(row.Maybe, maybe)
+		}
+		v.Due = append(v.Due, row)
 	}
 	return v
 }

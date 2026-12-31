@@ -84,6 +84,12 @@ type Ports struct {
 	RemoveAccountRule usecase.RemoveAccountRule
 	SwitchAccountFee  usecase.SwitchAccountFee
 
+	// What the answers of a recurring charge that is due call, on the same terms. The page
+	// of the charges is there without them, and takes no answers then.
+	RecordCharge          usecase.RecordCharge
+	SettleRecurringCharge usecase.SettleRecurringCharge
+	StopRecurringCharge   usecase.StopRecurringCharge
+
 	// What the pages that ask a model about a month's spending call. They are there only
 	// on a site that takes forms, and only when these are given, which an app does when
 	// it has a key of the model.
@@ -113,6 +119,8 @@ type handlers struct {
 	// notedAt is the page that the noted drafts are confirmed on, and empty on a site
 	// that has none: one that does not write.
 	notedAt string
+	// answers is whether the page of the recurring charges takes answers.
+	answers bool
 }
 
 // NewRegistrar returns the registrar that adds the pages of the finance context to
@@ -138,7 +146,7 @@ func NewRegistrar(p Ports) webserver.Registrar {
 		site.Nav(webserver.NavItem{Order: 23, Key: navInvestments, Label: "投資", Href: "/app/investments", Icon: "candles", Group: groupHoldings})
 		site.Nav(webserver.NavItem{Order: 30, Key: navCards, Label: "信用卡帳單", Href: "/app/cards", Icon: "card", Group: groupBills})
 		site.Nav(webserver.NavItem{Order: 31, Key: navBudgets, Label: "預算", Href: "/app/budgets", Icon: "target", Group: groupBills})
-		site.Nav(webserver.NavItem{Order: 32, Key: navRecurring, Label: "固定扣款", Href: "/app/recurring", Icon: "repeat", Group: groupBills})
+		site.Nav(webserver.NavItem{Order: 32, Key: navRecurring, Label: "固定扣款", Href: recurringHref, Icon: "repeat", Group: groupBills})
 		site.Nav(webserver.NavItem{Order: 33, Key: navRewards, Label: "回饋", Href: "/app/rewards", Icon: "gift", Group: groupBills})
 
 		site.Get("/app/{$}", h.overview)
@@ -150,7 +158,7 @@ func NewRegistrar(p Ports) webserver.Registrar {
 		site.Get("/app/cards/{account}", h.card)
 		site.Get("/app/budgets", h.budgets)
 		site.Get("/app/spending", h.spending)
-		site.Get("/app/recurring", h.recurring)
+		site.Get(recurringHref, h.recurring)
 		site.Get("/app/rewards", h.rewards)
 		site.Get("/app/networth", h.netWorth)
 		site.Get("/app/cashflow", h.cashFlow)
@@ -167,6 +175,14 @@ func NewRegistrar(p Ports) webserver.Registrar {
 			site.Post("/app/expenses/confirm", h.confirmListed)
 			site.Post("/app/expenses/{id}/confirm", h.confirmNoted)
 			site.Post("/app/expenses/{id}/discard", h.discardNoted)
+		}
+		if site.Writes() && h.answersRecurring() {
+			h.answers = true
+			site.Post(recurringHref+"/cancel", h.cancelCharge)
+			site.Post(recurringHref+"/{charge}/{day}/charged", h.answered(h.wasCharged))
+			site.Post(recurringHref+"/{charge}/{day}/link", h.answered(h.isExpense))
+			site.Post(recurringHref+"/{charge}/{day}/skip", h.answered(h.wasNotCharged))
+			site.Post(recurringHref+"/{charge}/{day}/cancel", h.answered(h.isCancelled))
 		}
 		if site.Writes() && p.SetAccountRule != nil && p.GetAccountRules != nil && p.RemoveAccountRule != nil && p.SwitchAccountFee != nil {
 			site.Nav(webserver.NavItem{Order: 42, Key: navRules, Label: "規則", Href: rulesHref, Icon: "sliders", Group: groupSources})

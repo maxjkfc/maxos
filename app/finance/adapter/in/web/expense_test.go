@@ -110,11 +110,14 @@ func (n *notes) DiscardNotedDraft(_ context.Context, id uuid.UUID) (bool, error)
 
 // writingSite is the pages of the fake on a site that takes forms, with n behind the
 // page that notes an expense.
-func (f *fake) writingSite(t *testing.T, n *notes) *site {
+func (f *fake) writingSite(t *testing.T, n *notes, more ...func(*Ports)) *site {
 	t.Helper()
 	p := f.ports()
 	p.NoteExpense, p.NoteIncome, p.NoteTransfer, p.ListNotedDrafts, p.ConfirmNotedDrafts, p.DiscardNotedDraft = n, n, n, n, n, n
 	p.MoveInvoice = n
+	for _, add := range more {
+		add(&p)
+	}
 	access := webtest.NewAccess(t)
 	pages, err := webserver.NewRegistry(slog.New(slog.DiscardHandler), []webserver.Registrar{NewRegistrar(p)}).
 		PagesThatWrite(userFromAccess, access.Verifier().Middleware, []byte(strings.Repeat("k", 32)))
