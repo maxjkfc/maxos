@@ -134,6 +134,68 @@ func anExpense(changes ...string) url.Values {
 	return form
 }
 
+func TestTheAccountsOfTheFormAreOneRowWithTheChosenOneFirst(t *testing.T) {
+	groups := func(chosen string) []choiceGroup {
+		return []choiceGroup{
+			{Label: "信用卡", Choices: []choice{{Value: "甲卡", Label: "甲卡", Selected: chosen == "甲卡"}, {Value: "乙卡", Label: "乙卡", Selected: chosen == "乙卡"}}},
+			{Label: "現金", Choices: []choice{{Value: "錢包", Label: "錢包", Selected: chosen == "錢包"}}},
+		}
+	}
+	said := func(cards []accountCard) string {
+		var out []string
+		for _, c := range cards {
+			text := c.Label + "/" + c.Kind
+			if c.Selected {
+				text += "*"
+			}
+			out = append(out, text)
+		}
+		return strings.Join(out, " ")
+	}
+	for _, tt := range []struct {
+		name, chosen string
+		first        bool
+		want         string
+	}{
+		{"the one that is chosen is first, with its kind", "錢包", true, "錢包/現金* 甲卡/信用卡 乙卡/信用卡"},
+		{"with none chosen the first is, where the form has it so", "", true, "甲卡/信用卡* 乙卡/信用卡 錢包/現金"},
+		{"and none is where the form asks", "", false, "甲卡/信用卡 乙卡/信用卡 錢包/現金"},
+	} {
+		if got := said(accountCards(groups(tt.chosen), tt.first)); got != tt.want {
+			t.Errorf("%s:\n got %s\nwant %s", tt.name, got, tt.want)
+		}
+	}
+	if got := accountCards(nil, true); len(got) != 0 {
+		t.Errorf("no accounts are %d cards", len(got))
+	}
+}
+
+func TestACategoryOfTheFormHasADrawingAndThoseUnderIt(t *testing.T) {
+	f := populated()
+	page := f.writingSite(t, &notes{}).page(expenseHref + "?category=" + url.QueryEscape("飲食/午餐"))
+	food := between(page, `name="category" value="飲食" required>`, `<div class="cat-group">`)
+	wantIn(t, food, `<use href="#i-food"/>`, `aria-label="飲食底下的類別"`, `<label class="cat-sub"><input type="radio" name="category" value="飲食/午餐" checked><span>午餐</span></label>`)
+	// Every category has a drawing that the layout (which the page is in) has, and a colour
+	// of those there are.
+	layout := page
+	for _, m := range regexp.MustCompile(`<label class="cat tone-(\d+)">.*?<use href="#(i-[a-z]+)"/>`).FindAllStringSubmatch(page, -1) {
+		if tone, _ := strconv.Atoi(m[1]); tone < 1 || tone > categoryTones {
+			t.Errorf("a category has the colour %s, of %d", m[1], categoryTones)
+		}
+		if !strings.Contains(layout, `<symbol id="`+m[2]+`"`) {
+			t.Errorf("a category has the drawing %s, which the layout lacks", m[2])
+		}
+	}
+	for name, icon := range categoryIcons {
+		if !strings.Contains(layout, `<symbol id="i-`+icon+`"`) {
+			t.Errorf("the drawing of %s is %s, which the layout lacks", name, icon)
+		}
+	}
+	if !strings.Contains(layout, `<symbol id="i-dots"`) {
+		t.Error("the layout lacks the drawing of a category that has none of its own")
+	}
+}
+
 func TestThePageThatNotesAnExpense(t *testing.T) {
 	f := populated()
 	draft := usecase.NamedTransaction{
@@ -215,7 +277,7 @@ func TestThePageThatNotesAnExpense(t *testing.T) {
 	back := s.send("/app/expenses", anExpense(fieldAmount, "85,5", fieldDate, "2026-11-02", fieldDescription, `"><b>便當`, fieldAccount, "信用卡"))
 	again := s.page(back.Header.Get("Location"))
 	wantIn(t, again, `role="alert"`, "金額要是大於 0 的數字", `name="amount" value="85,5"`, `name="date" value="2026-11-02"`,
-		`value="&#34;&gt;&lt;b&gt;便當"`, `<option value="信用卡" selected`, `<option value="飲食" selected`)
+		`value="&#34;&gt;&lt;b&gt;便當"`, `name="account" value="信用卡" required checked`, `name="category" value="飲食" required checked`)
 	// All that the form takes for a description comes back; what is longer than a form
 	// sends does not.
 	whole := strings.Repeat("字", 200)
@@ -234,11 +296,15 @@ func TestThePageThatNotesAnExpense(t *testing.T) {
 	// What the form came back with and is not offered any more is not replaced by the
 	// first that is: nothing is chosen.
 	gone := s.page(expenseHref + "?refused=gone&account=" + url.QueryEscape("舊存摺") + "&category=" + url.QueryEscape("沒有的") + "&currency=XXX")
-	if n := strings.Count(gone, `<option value="" selected>請選擇</option>`); n != 3 || strings.Count(gone, " selected>") != 3 {
-		t.Errorf("%d of the three fields that are not offered any more have nothing chosen, and %d options are chosen in all", n, strings.Count(gone, " selected>"))
+	if n := strings.Count(gone, `<option value="" selected>請選擇</option>`); n != 1 || strings.Count(gone, " selected>") != 1 || strings.Contains(gone, " checked>") {
+		t.Errorf("of the three fields that are not offered any more, the currency has nothing chosen %d times of 1, %d options are chosen in all, and a category or an account is: %t",
+			n, strings.Count(gone, " selected>"), strings.Contains(gone, " checked>"))
 	}
-	if strings.Contains(s.page(expenseHref), `<option value="" selected>`) {
-		t.Error("a form that is new has a field with nothing chosen")
+	// A form that is new has its currency and the account that pays chosen, and asks what
+	// it was for: no category is chosen for the user.
+	fresh := s.page(expenseHref)
+	if strings.Contains(fresh, `<option value="" selected>`) || strings.Count(fresh, ` name="account" value="信用卡" required checked>`) != 1 || strings.Count(fresh, " checked>") != 1 {
+		t.Errorf("a form that is new has other than its currency and its first account chosen:\n%s", fresh)
 	}
 	for why := range refusedMessages {
 		said := s.page(expenseHref + "?refused=" + string(why))
@@ -250,7 +316,7 @@ func TestThePageThatNotesAnExpense(t *testing.T) {
 	}
 
 	// An income and a transfer are noted by the same form, of their kind.
-	wantIn(t, s.page(expenseHref+"?kind=income"), `name="kind" value="income"`, `<option value="薪水"`, `aria-current="true">收入<`)
+	wantIn(t, s.page(expenseHref+"?kind=income"), `name="kind" value="income"`, `name="category" value="薪水"`, `aria-current="true">收入<`)
 	transferPage := s.page(expenseHref + "?kind=transfer")
 	wantIn(t, transferPage, `name="kind" value="transfer"`, `name="to"`, "轉出帳戶", "轉入帳戶")
 	if strings.Contains(transferPage, `name="category"`) {
@@ -258,11 +324,11 @@ func TestThePageThatNotesAnExpense(t *testing.T) {
 	}
 	// A transfer goes to no account until one is chosen, and the links to the other kinds
 	// keep what every kind has.
-	if !strings.Contains(transferPage, `<option value="">請選擇</option>`) || strings.Count(transferPage, " selected>") != 1 {
+	if strings.Count(transferPage, " checked>") != 1 || strings.Count(between(transferPage, "轉出帳戶", "轉入帳戶"), " checked>") != 1 {
 		t.Errorf("a new transfer has an account chosen to go to:\n%s", transferPage)
 	}
 	wantIn(t, s.page(expenseHref+"?kind=transfer&amount=500&to="+url.QueryEscape("信用卡")+"&refused=same"),
-		`href="/app/expenses/new?amount=500&amp;kind=income"`, `<option value="信用卡" selected`, `name="amount" value="500"`)
+		`href="/app/expenses/new?amount=500&amp;kind=income"`, `name="to" value="信用卡" required checked`, `name="amount" value="500"`)
 	wantIn(t, s.page(expenseHref+"?kind=transfer&key="+seqID(9).String()), `href="/app/expenses/new?key=`+seqID(9).String()+`&amp;kind=income"`)
 	if res := s.get(expenseHref + "?kind=trade"); res.Code != http.StatusBadRequest {
 		t.Errorf("the form of a kind that is none: %d, want 400", res.Code)
@@ -546,16 +612,16 @@ func TestADraftIsChangedByNotingItAgain(t *testing.T) {
 	// A change keeps the kind of its draft: there is no other kind to go to, and a kind that
 	// the address says is not taken.
 	changing := s.page(expenseHref + "?replaces=" + seqID(1).String() + "&kind=income")
-	wantIn(t, changing, `name="kind" value="expense"`, `<option value="飲食/午餐" selected`)
+	wantIn(t, changing, `name="kind" value="expense"`, `name="category" value="飲食/午餐" checked`)
 	wantNotIn(t, changing, "切換要記的種類")
 	// The form is filled with the draft, of its kind, and says what it is a change of.
 	wantIn(t, s.page(expenseHref+"?replaces="+seqID(1).String()), "正在修改「原本的」", `name="replaces" value="`+seqID(1).String()+`"`, `name="kind" value="expense"`,
-		`name="amount" value="120"`, `<option value="飲食/午餐" selected`, `<option value="信用卡" selected`, `name="date" value="2026-11-13"`, `name="description" value="原本的"`, "改好了，記成草稿")
-	wantIn(t, s.page(expenseHref+"?replaces="+seqID(2).String()), `name="kind" value="income"`, `name="amount" value="50000"`, `<option value="薪水" selected`, `<option value="活期戶頭" selected`)
+		`name="amount" value="120"`, `name="category" value="飲食/午餐" checked`, `name="account" value="信用卡" required checked`, `name="date" value="2026-11-13"`, `name="description" value="原本的"`, "改好了，記成草稿")
+	wantIn(t, s.page(expenseHref+"?replaces="+seqID(2).String()), `name="kind" value="income"`, `name="amount" value="50000"`, `name="category" value="薪水" required checked`, `name="account" value="活期戶頭" required checked`)
 	transfer := s.page(expenseHref + "?replaces=" + seqID(3).String())
-	wantIn(t, transfer, `name="kind" value="transfer"`, `name="amount" value="3000"`)
-	if from, to := between(transfer, `name="account"`, "</select>"), between(transfer, `name="to"`, "</select>"); !strings.Contains(from, `<option value="活期戶頭" selected`) || !strings.Contains(to, `<option value="信用卡" selected`) {
-		t.Errorf("the transfer is from and to the wrong accounts:\n%s\n%s", from, to)
+	wantIn(t, transfer, `name="kind" value="transfer"`, `name="amount" value="3000"`, `name="account" value="活期戶頭" required checked`, `name="to" value="信用卡" required checked`)
+	if n := strings.Count(transfer, " checked>"); n != 2 {
+		t.Errorf("the transfer has %d accounts chosen, want the one it is from and the one it is to", n)
 	}
 	// One that is gone, or that the form cannot say all of, is not: the form notes a new one.
 	for _, id := range []string{seqID(4).String(), seqID(99).String(), "x"} {

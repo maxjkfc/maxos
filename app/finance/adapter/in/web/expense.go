@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -158,9 +159,9 @@ type expenseView struct {
 	Currencies                  []choice
 	// Categories are those of the kind; a transfer has none.
 	Categories []choiceGroup
-	Accounts   []choiceGroup
+	Accounts   []accountCard
 	// ToAccounts are the accounts a transfer goes to.
-	ToAccounts []choiceGroup
+	ToAccounts []accountCard
 	// CurrencyGone, CategoryGone and AccountGone say that what the form came back with is
 	// not offered any more: nothing is chosen then, so that the browser does not choose
 	// the first that is offered in its place.
@@ -313,12 +314,16 @@ func (h *handlers) expenseForm(r *http.Request) (webserver.Page, error) {
 		Replaces: q.Get(fieldReplaces), Editing: editing, EditingArea: editingArea, EditingProject: editingProject,
 		Foreign:    q.Get(fieldForeign) != "",
 		Currencies: currencyChoices(names, q.Get(fieldCurrency)),
-		Accounts:   accountChoices(names, entryAccountKinds[kind], q.Get(fieldAccount)),
 		Waiting:    waiting,
 	}
+	// The account that pays is the first one offered unless the form came back with one,
+	// as a list of options would have it; where a transfer goes to is always asked.
+	accounts := accountChoices(names, entryAccountKinds[kind], q.Get(fieldAccount))
+	v.AccountGone = q.Get(fieldAccount) != "" && !anyChosen(accounts)
+	v.Accounts = accountCards(accounts, q.Get(fieldAccount) == "")
 	switch kind {
 	case entryTransfer:
-		v.ToAccounts = accountChoices(names, entryAccountKinds[kind], q.Get(fieldTo))
+		v.ToAccounts = accountCards(accountChoices(names, entryAccountKinds[kind], q.Get(fieldTo)), false)
 	case entryIncome:
 		v.Categories = categoryChoices(names, model.DirectionIncome, q.Get(fieldCategory))
 	default:
@@ -326,7 +331,6 @@ func (h *handlers) expenseForm(r *http.Request) (webserver.Page, error) {
 	}
 	v.CurrencyGone = q.Get(fieldCurrency) != "" && !slices.ContainsFunc(v.Currencies, func(c choice) bool { return c.Value == q.Get(fieldCurrency) })
 	v.CategoryGone = kind != entryTransfer && q.Get(fieldCategory) != "" && !anyChosen(v.Categories)
-	v.AccountGone = q.Get(fieldAccount) != "" && !anyChosen(v.Accounts)
 	for _, k := range entryKinds {
 		keep := url.Values{fieldKind: {k}}
 		for _, name := range sharedFields {
@@ -575,6 +579,45 @@ func anyChosen(groups []choiceGroup) bool {
 	})
 }
 
+// accountCard is an account as the form that notes offers it: a card in a row that is
+// pushed sideways, with the kind of the account under its name.
+type accountCard struct {
+	Value, Label, Kind string
+	Selected           bool
+}
+
+// accountCards are the accounts of the groups as one row, the chosen one first so that it
+// is seen without pushing the row. With first, the first is chosen when none is.
+func accountCards(groups []choiceGroup, first bool) []accountCard {
+	var out []accountCard
+	for _, g := range groups {
+		for _, c := range g.Choices {
+			card := accountCard{Value: c.Value, Label: c.Label, Kind: g.Label, Selected: c.Selected}
+			if c.Selected {
+				out = slices.Insert(out, 0, card)
+			} else {
+				out = append(out, card)
+			}
+		}
+	}
+	if first && len(out) > 0 && !out[0].Selected {
+		out[0].Selected = true
+	}
+	return out
+}
+
+// categoryIcons are the drawings of the top-level categories that have one of their own,
+// by name (the layout has them as i-<name>); another category has the plain one.
+var categoryIcons = map[string]string{
+	"飲食": "food", "交通": "car", "購物": "bag", "娛樂": "film", "醫療": "cross", "家居": "sofa",
+	"家庭": "people", "學習": "book", "生活": "sun", "個人": "user", "手續費": "coins",
+	"利息支出": "percent", "利息": "percent", "薪水": "wallet", "獎金": "gift", "投資": "trend",
+	"退款": "undo", "政府補助": "bank",
+}
+
+// categoryTones is how many colours the drawings of the categories take turns at.
+const categoryTones = 8
+
 // currencyChoices are the currencies in use, the base currency first and chosen unless
 // another is.
 func currencyChoices(r *refs, chosen string) []choice {
@@ -624,7 +667,10 @@ func categoryChoices(r *refs, direction model.Direction, chosen string) []choice
 	slices.SortFunc(subs, byName)
 	var out []choiceGroup
 	for _, top := range tops {
-		g := choiceGroup{Label: top.Name, Choices: []choice{{Value: top.Name, Label: top.Name, Selected: top.Name == chosen}}}
+		g := choiceGroup{
+			Label: top.Name, Choices: []choice{{Value: top.Name, Label: top.Name, Selected: top.Name == chosen}},
+			Icon: cmp.Or(categoryIcons[top.Name], "dots"), Tone: len(out)%categoryTones + 1,
+		}
 		for _, sub := range subs {
 			if *sub.ParentID == top.ID {
 				name := top.Name + "/" + sub.Name

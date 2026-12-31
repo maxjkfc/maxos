@@ -70,7 +70,7 @@ func TestAnExpenseIsNotedFromThePhoneAndConfirmedThere(t *testing.T) {
 		t.Fatalf("the form: %d %s", page.Code, page.Body)
 	}
 	html := page.Body.String()
-	for _, want := range []string{`<option value="飲食/午餐"`, `<option value="國泰Cube 信用卡"`, `<option value="TWD" selected`, `value="2026-11-14"`, `href="/app/expenses/new"`} {
+	for _, want := range []string{`name="category" value="飲食/午餐"`, `name="account" value="國泰Cube 信用卡"`, `<option value="TWD" selected`, `value="2026-11-14"`, `href="/app/expenses/new"`} {
 		if !strings.Contains(html, want) {
 			t.Errorf("the form lacks %s", want)
 		}
@@ -168,7 +168,7 @@ func TestAnExpenseIsNotedFromThePhoneAndConfirmedThere(t *testing.T) {
 	// The form comes back with what was chosen kept and says that a draft waits; the page
 	// of the drafts lists it, and confirms it.
 	form := served(pages, servedRequest("GET", "/app/expenses/new?account="+url.QueryEscape("國泰Cube 信用卡")+"&category="+url.QueryEscape("飲食/午餐")+"&done=noted")).Body.String()
-	for _, want := range []string{"已記成草稿", "有 1 筆草稿等著確認", `<option value="飲食/午餐" selected`, `<option value="國泰Cube 信用卡" selected`} {
+	for _, want := range []string{"已記成草稿", "有 1 筆草稿等著確認", `name="category" value="飲食/午餐" checked`, `name="account" value="國泰Cube 信用卡" required checked`} {
 		if !strings.Contains(form, want) {
 			t.Errorf("the form after the expense lacks %s", want)
 		}
@@ -233,15 +233,15 @@ func TestAnIncomeAndATransferAreNotedFromThePhone(t *testing.T) {
 
 	income := served(pages, servedRequest("GET", "/app/expenses/new?kind=income")).Body.String()
 	transfer := served(pages, servedRequest("GET", "/app/expenses/new?kind=transfer")).Body.String()
-	for _, want := range []string{`name="kind" value="income"`, `<option value="薪資"`, `<option value="玉山銀行"`} {
+	for _, want := range []string{`name="kind" value="income"`, `name="category" value="薪資"`, `name="account" value="玉山銀行"`} {
 		if !strings.Contains(income, want) {
 			t.Errorf("the form of an income lacks %s", want)
 		}
 	}
-	if strings.Contains(income, `<option value="飲食/午餐"`) {
+	if strings.Contains(income, `value="飲食/午餐"`) {
 		t.Error("the form of an income offers a category of expenses")
 	}
-	for _, want := range []string{`name="kind" value="transfer"`, `name="to"`, `<option value="國泰Cube 信用卡"`} {
+	for _, want := range []string{`name="kind" value="transfer"`, `name="to" value="國泰Cube 信用卡"`} {
 		if !strings.Contains(transfer, want) {
 			t.Errorf("the form of a transfer lacks %s", want)
 		}
@@ -311,7 +311,7 @@ func TestADraftIsChangedFromThePhone(t *testing.T) {
 	}
 	// The form is the draft: what was noted comes back as it was written.
 	filled := served(pages, servedRequest("GET", edit[1])).Body.String()
-	for _, want := range []string{`name="replaces" value="` + edit[2] + `"`, `name="amount" value="120"`, `<option value="飲食/午餐" selected`, `<option value="國泰Cube 信用卡" selected`, `name="date" value="2026-11-13"`, `name="description" value="便當"`} {
+	for _, want := range []string{`name="replaces" value="` + edit[2] + `"`, `name="amount" value="120"`, `name="category" value="飲食/午餐" checked`, `name="account" value="國泰Cube 信用卡" required checked`, `name="date" value="2026-11-13"`, `name="description" value="便當"`} {
 		if !strings.Contains(filled, want) {
 			t.Errorf("the form of the draft lacks %s", want)
 		}

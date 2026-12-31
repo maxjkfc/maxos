@@ -13,28 +13,42 @@
 {{end}}
 <input type="hidden" name="kind" value="{{.Kind}}">
 <div class="entry-amount">
-<label>金額<input type="text" name="amount" value="{{.Amount}}" inputmode="decimal" autocomplete="off" required autofocus></label>
-<label>幣別<select name="currency" required>
+<label class="amount-field"><span>金額</span><input type="text" name="amount" value="{{.Amount}}" inputmode="decimal" autocomplete="off" enterkeyhint="done" placeholder="0" required autofocus></label>
+<label class="currency-field"><span>幣別</span><select name="currency" required>
 {{if .CurrencyGone}}<option value="" selected>請選擇</option>
 {{end}}{{range .Currencies}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>
 {{end}}</select></label>
 </div>
-{{if eq .Kind "transfer"}}<label>轉出帳戶<select name="account" required>
-{{if .AccountGone}}<option value="" selected>請選擇</option>
-{{end}}{{template "choices" .Accounts}}</select></label>
-<label>轉入帳戶<select name="to" required>
-<option value="">請選擇</option>
-{{template "choices" .ToAccounts}}</select></label>
-{{else}}<label>類別<select name="category" required>
-{{if .CategoryGone}}<option value="" selected>請選擇</option>
-{{end}}{{template "choices" .Categories}}</select></label>
-<label>帳戶<select name="account" required>
-{{if .AccountGone}}<option value="" selected>請選擇</option>
-{{end}}{{template "choices" .Accounts}}</select></label>
-{{end}}<label>日期<input type="date" name="date" value="{{.Day}}" required></label>
-<label>說明<input type="text" name="description" value="{{.Description}}" maxlength="200" autocomplete="off"></label>
+{{if eq .Kind "transfer"}}<fieldset class="pick"><legend>轉出帳戶</legend>
+<div class="acct-strip">
+{{range .Accounts}}<label class="acct"><input type="radio" name="account" value="{{.Value}}" required{{if .Selected}} checked{{end}}><span class="acct-face"><span class="acct-name">{{.Label}}</span><span class="acct-kind">{{.Kind}}</span></span></label>
+{{end}}</div>
+</fieldset>
+<fieldset class="pick"><legend>轉入帳戶</legend>
+<div class="acct-strip">
+{{range .ToAccounts}}<label class="acct"><input type="radio" name="to" value="{{.Value}}" required{{if .Selected}} checked{{end}}><span class="acct-face"><span class="acct-name">{{.Label}}</span><span class="acct-kind">{{.Kind}}</span></span></label>
+{{end}}</div>
+</fieldset>
+{{else}}<fieldset class="pick"><legend>類別</legend>
+<div class="cats">
+{{range .Categories}}{{$top := index .Choices 0}}{{$subs := slice .Choices 1}}<div class="cat-group">
+<label class="cat tone-{{.Tone}}"><input type="radio" name="category" value="{{$top.Value}}" required{{if $top.Selected}} checked{{end}}><span class="cat-disc"><svg aria-hidden="true" focusable="false"><use href="#i-{{.Icon}}"/></svg></span><span class="cat-name">{{.Label}}</span></label>
+{{if $subs}}<div class="cat-subs" role="group" aria-label="{{.Label}}底下的類別">
+{{range $subs}}<label class="cat-sub"><input type="radio" name="category" value="{{.Value}}"{{if .Selected}} checked{{end}}><span>{{.Label}}</span></label>
+{{end}}</div>
+{{end}}</div>
+{{end}}</div>
+</fieldset>
+<fieldset class="pick"><legend>帳戶</legend>
+<div class="acct-strip">
+{{range .Accounts}}<label class="acct"><input type="radio" name="account" value="{{.Value}}" required{{if .Selected}} checked{{end}}><span class="acct-face"><span class="acct-name">{{.Label}}</span><span class="acct-kind">{{.Kind}}</span></span></label>
+{{end}}</div>
+</fieldset>
+{{end}}<div class="entry-rows">
+<label><span>日期</span><input type="date" name="date" value="{{.Day}}" required></label>
+<label><span>說明</span><input type="text" name="description" value="{{.Description}}" maxlength="200" autocomplete="off" enterkeyhint="done"></label>
 {{if .AsksForeign}}<label class="entry-check"><input type="checkbox" name="foreign" value="1"{{if .Foreign}} checked{{end}}><span>國外交易（帳戶的規則有開手續費時，多記一筆手續費）</span></label>
-{{end}}
+{{end}}</div>
 <button class="button-primary" type="submit">{{if .Replaces}}改好了，記成草稿{{else}}記成草稿{{end}}</button>
 </form>
 
