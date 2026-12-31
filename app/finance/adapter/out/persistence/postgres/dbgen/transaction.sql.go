@@ -1239,7 +1239,7 @@ func (q *Queries) ListTransactionTags(ctx context.Context, transactionIds []uuid
 }
 
 const listUse = `-- name: ListUse :many
-SELECT t.kind, p.account_id, p.category_id, (p.quantity > 0)::bool AS adds,
+SELECT t.kind, p.account_id, p.category_id, p.instrument_id, (p.quantity > 0)::bool AS adds,
        count(DISTINCT p.transaction_id)::int AS times
 FROM fin_posting p
 JOIN fin_transaction t ON t.id = p.transaction_id
@@ -1252,7 +1252,7 @@ WHERE t.status <> 'void' AND t.kind IN ('expense', 'income', 'transfer')
                 OR (t.kind = 'transfer' AND p.seq <= 2))))
   AND (t.plan_seq IS NULL OR t.plan_seq = 0)
   AND NOT EXISTS (SELECT 1 FROM fin_follow_on f WHERE f.transaction_id = t.id)
-GROUP BY t.kind, p.account_id, p.category_id, (p.quantity > 0)
+GROUP BY t.kind, p.account_id, p.category_id, p.instrument_id, (p.quantity > 0)
 `
 
 type ListUseParams struct {
@@ -1261,11 +1261,12 @@ type ListUseParams struct {
 }
 
 type ListUseRow struct {
-	Kind       string
-	AccountID  uuid.NullUUID
-	CategoryID uuid.NullUUID
-	Adds       bool
-	Times      int32
+	Kind         string
+	AccountID    uuid.NullUUID
+	CategoryID   uuid.NullUUID
+	InstrumentID uuid.UUID
+	Adds         bool
+	Times        int32
 }
 
 // How many expenses, incomes and transfers of the days from since to day move each account
@@ -1278,6 +1279,7 @@ type ListUseRow struct {
 // that of the kind (a fee is an expense, whatever it came with), an income counts the
 // account it adds to, and a transfer its first two postings, which are where it takes from
 // and where it gives to (model.NewTransfer puts the fees after them; seq begins at 1).
+// A row is of one instrument as well, which tells what an account is used in.
 func (q *Queries) ListUse(ctx context.Context, arg ListUseParams) ([]ListUseRow, error) {
 	rows, err := q.db.Query(ctx, listUse, arg.Since, arg.Day)
 	if err != nil {
@@ -1291,6 +1293,7 @@ func (q *Queries) ListUse(ctx context.Context, arg ListUseParams) ([]ListUseRow,
 			&i.Kind,
 			&i.AccountID,
 			&i.CategoryID,
+			&i.InstrumentID,
 			&i.Adds,
 			&i.Times,
 		); err != nil {

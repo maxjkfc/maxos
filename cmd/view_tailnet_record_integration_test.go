@@ -70,7 +70,7 @@ func TestAnExpenseIsNotedFromThePhoneAndConfirmedThere(t *testing.T) {
 		t.Fatalf("the form: %d %s", page.Code, page.Body)
 	}
 	html := page.Body.String()
-	for _, want := range []string{`name="category" value="飲食/午餐"`, `name="account" value="國泰Cube 信用卡"`, `<option value="TWD" selected`, `value="2026-11-14"`, `href="/app/expenses/new"`} {
+	for _, want := range []string{`name="category" value="飲食/午餐"`, `name="account" value="國泰Cube 信用卡"`, `<option value="auto" selected>照帳戶</option>`, `<option value="TWD">`, `value="2026-11-14"`, `href="/app/expenses/new"`} {
 		if !strings.Contains(html, want) {
 			t.Errorf("the form lacks %s", want)
 		}

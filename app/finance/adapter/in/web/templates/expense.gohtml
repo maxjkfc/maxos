@@ -19,9 +19,9 @@
 {{end}}{{range .Currencies}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>
 {{end}}</select></label>
 </div>
-{{if eq .Kind "transfer"}}<fieldset class="pick"><legend>轉出帳戶</legend>
+{{if eq .Kind "transfer"}}<fieldset class="pick pick-paying"><legend>轉出帳戶</legend>
 <div class="acct-strip">
-{{range .Accounts}}<label class="acct"><input type="radio" name="account" value="{{.Value}}" required{{if .Selected}} checked{{end}}><span class="acct-face"><span class="acct-name">{{.Label}}</span><span class="acct-kind">{{.Kind}}</span></span></label>
+{{range .Accounts}}<label class="acct"><input type="hidden" name="usual" value="{{.Currency}}|{{.Value}}"><input type="radio" name="account" value="{{.Value}}" required{{if .Selected}} checked{{end}}><span class="acct-face"><span class="acct-name">{{.Label}}</span><span class="acct-kind">{{.Kind}}・{{.Currency}}</span></span></label>
 {{end}}</div>
 </fieldset>
 <fieldset class="pick"><legend>轉入帳戶</legend>
@@ -39,9 +39,9 @@
 {{end}}</div>
 {{end}}</div>
 </fieldset>
-<fieldset class="pick"><legend>帳戶</legend>
+<fieldset class="pick pick-paying"><legend>帳戶</legend>
 <div class="acct-strip">
-{{range .Accounts}}<label class="acct"><input type="radio" name="account" value="{{.Value}}" required{{if .Selected}} checked{{end}}><span class="acct-face"><span class="acct-name">{{.Label}}</span><span class="acct-kind">{{.Kind}}</span></span></label>
+{{range .Accounts}}<label class="acct"><input type="hidden" name="usual" value="{{.Currency}}|{{.Value}}"><input type="radio" name="account" value="{{.Value}}" required{{if .Selected}} checked{{end}}><span class="acct-face"><span class="acct-name">{{.Label}}</span><span class="acct-kind">{{.Kind}}・{{.Currency}}</span></span></label>
 {{end}}</div>
 </fieldset>
 {{end}}<div class="entry-rows">

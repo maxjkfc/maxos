@@ -22,4 +22,6 @@ type GetUseOutput struct {
 	// Categories are those of the expenses and the incomes; one counts for itself and
 	// not for those under it.
 	Categories map[uuid.UUID]int
+	// In is how many times each account was used in each instrument, whatever for.
+	In map[uuid.UUID]map[uuid.UUID]int
 }

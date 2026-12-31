@@ -751,7 +751,7 @@ func (r *TransactionRepo) Use(ctx context.Context, since, day time.Time) (model.
 	}
 	use := model.NewUse()
 	for _, row := range rows {
-		use.Count(model.Kind(row.Kind), optionalUUID(row.AccountID), optionalUUID(row.CategoryID), row.Adds, int(row.Times))
+		use.Count(model.Kind(row.Kind), optionalUUID(row.AccountID), optionalUUID(row.CategoryID), row.InstrumentID, row.Adds, int(row.Times))
 	}
 	return use, nil
 }

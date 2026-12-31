@@ -225,6 +225,8 @@ func TestTheFormOffersFirstWhatWasUsedTheMostTimes(t *testing.T) {
 		Earning:    map[uuid.UUID]int{checking: 2},
 		From:       map[uuid.UUID]int{cash: 3},
 		To:         map[uuid.UUID]int{checking: 5},
+		// Cash is used in dollars the most; the spare card as often in each.
+		In: map[uuid.UUID]map[uuid.UUID]int{cash: {usd: 4, twd: 2}, spareCard: {usd: 1, twd: 1}},
 	}
 	page := f.writingSite(t, &notes{}).page(expenseHref)
 	if got, want := order(page, "飲食", "房租", "手續費", "利息"), []string{"飲食", "房租", "利息", "手續費"}; !slices.Equal(got, want) {
@@ -246,6 +248,68 @@ func TestTheFormOffersFirstWhatWasUsedTheMostTimes(t *testing.T) {
 	wantIn(t, page, `name="account" value="現金" required checked>`)
 	if strings.Contains(page, "舊存摺") {
 		t.Error("an archived account is offered")
+	}
+	// The currency is left to the account, and each card says which that is: the one it
+	// is used in the most, the base currency when it is used as often in another or not
+	// used at all.
+	wantIn(t, page, `<option value="auto" selected>照帳戶</option>`)
+	if n := strings.Count(page, " selected>"); n != 1 {
+		t.Errorf("%d currencies are chosen, want the one", n)
+	}
+	in := func(name string) string {
+		m := regexp.MustCompile(`<span class="acct-name">` + name + `</span><span class="acct-kind">[^<]*・([A-Z]+)</span>`).FindStringSubmatch(page)
+		if m == nil {
+			t.Fatalf("the card of %s says no currency", name)
+		}
+		return m[1]
+	}
+	for name, want := range map[string]string{"現金": "USD", "備用卡": "TWD", "信用卡": "TWD"} {
+		if got := in(name); got != want {
+			t.Errorf("the card of %s is in %s, want %s", name, got, want)
+		}
+	}
+	// Sent so, it is noted in the currency of the account that was chosen, and the next
+	// form leaves the currency to the account again, as it does after one that named it.
+	n := &notes{}
+	s := f.writingSite(t, n)
+	for _, tt := range []struct{ account, currency, want string }{{"現金", "auto", "USD"}, {"信用卡", "auto", "TWD"}, {"現金", "TWD", "TWD"}} {
+		res := s.send("/app/expenses", anExpense(fieldAccount, tt.account, fieldCurrency, tt.currency, fieldKey, seqID(len(n.noted)+60).String()))
+		if next := res.Header.Get("Location"); !strings.Contains(next, "done=noted") || strings.Contains(next, "currency=") {
+			t.Errorf("%s in %s goes to %q", tt.account, tt.currency, next)
+		}
+		if got := n.noted[len(n.noted)-1]; got.Account != tt.account || got.Currency != tt.want {
+			t.Errorf("%s in %s is noted as %s in %s, want %s", tt.account, tt.currency, got.Account, got.Currency, tt.want)
+		}
+	}
+	// The page says with each card what it said the currency is, and that is what is
+	// noted: not what the account is used in the most by the time the form is sent.
+	wantIn(t, page, `<input type="hidden" name="usual" value="USD|現金">`, `<input type="hidden" name="usual" value="TWD|信用卡">`)
+	said := anExpense(fieldAccount, "現金", fieldCurrency, "auto", fieldKey, seqID(70).String())
+	said[fieldUsual] = []string{"TWD|信用卡", "TWD|現金"}
+	s.send("/app/expenses", said)
+	if got := n.noted[len(n.noted)-1]; got.Currency != "TWD" {
+		t.Errorf("a form whose card said TWD is noted in %s", got.Currency)
+	}
+	// A transfer is in the currency of the account it takes from.
+	s.send("/app/expenses", url.Values{
+		fieldKind: {"transfer"}, fieldKey: {seqID(71).String()}, fieldAmount: {"5"}, fieldCurrency: {"auto"},
+		fieldAccount: {"現金"}, fieldTo: {"活期戶頭"}, fieldDate: {"2026-11-13"},
+	})
+	if len(n.transfers) != 1 || n.transfers[0].Instrument != "USD" {
+		t.Errorf("a transfer from cash is noted as %+v, want it in USD", n.transfers)
+	}
+	// A form that is refused comes back leaving the currency to the account still.
+	res := s.send("/app/expenses", anExpense(fieldAmount, "x", fieldCurrency, "auto"))
+	if next := res.Header.Get("Location"); refusedFor(res) != "amount" || !strings.Contains(next, "currency=auto") || strings.Contains(next, "usual=") {
+		t.Errorf("a refused form that left the currency to the account goes to %q", next)
+	}
+	// An account that moved something that is no currency the most is in the currency it
+	// was used in the most.
+	f.instruments = append(f.instruments, usecase.Instrument{ID: seqID(91), Code: "BTC", Name: "比特幣", Kind: "crypto", Decimals: 8})
+	f.use.In[cash] = map[uuid.UUID]int{seqID(91): 9, usd: 2, twd: 1}
+	page = f.writingSite(t, &notes{}).page(expenseHref)
+	if got := in("現金"); got != "USD" {
+		t.Errorf("an account that moved coins the most is in %s, want USD", got)
 	}
 
 	// An account is first for what the form does with it: what pays the most is not where

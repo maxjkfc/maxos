@@ -132,6 +132,10 @@ func TestUseCountsTheTransactionsOfTheLastDaysThatAreNotVoided(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Each use of an account is in the instrument it was moved in.
+	if got := out.In[w.card][model.BaseCurrencyID] - before.In[w.card][model.BaseCurrencyID]; got != 3 || len(out.In[w.card]) != 1 {
+		t.Errorf("the card was used %d more times in the base currency, of %v, want 3 and in nothing else", got, out.In[w.card])
+	}
 	said := func(m, was map[uuid.UUID]int) string {
 		var lines []string
 		for id, times := range m {

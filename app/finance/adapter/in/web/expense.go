@@ -348,9 +348,22 @@ func (h *handlers) expenseForm(r *http.Request) (webserver.Page, error) {
 		return out
 	}
 	used := map[string]map[uuid.UUID]int{entryExpense: use.Spending, entryIncome: use.Earning, entryTransfer: use.From}[kind]
+	// The currency is left to the account unless the form came back with one. Each card
+	// says which that is, since the page cannot change the list when a card is pressed.
+	asked := q.Get(fieldCurrency)
+	if asked == "" || asked == currencyAuto {
+		for i := range v.Currencies {
+			v.Currencies[i].Selected = false
+		}
+	}
+	v.Currencies = append([]choice{{Value: currencyAuto, Label: "照帳戶", Selected: asked == "" || asked == currencyAuto}}, v.Currencies...)
+	usual := usualCurrencies(names, use)
 	// The account that pays is the first one offered unless the form came back with one,
 	// as a list of options would have it; where a transfer goes to is always asked.
 	v.Accounts = accountCards(accountChoices(names, entryAccountKinds[kind], q.Get(fieldAccount)), byName(used), q.Get(fieldAccount) == "")
+	for i := range v.Accounts {
+		v.Accounts[i].Currency = usualCurrency(names, usual, v.Accounts[i].Value)
+	}
 	switch kind {
 	case entryTransfer:
 		v.ToAccounts = accountCards(accountChoices(names, entryAccountKinds[kind], q.Get(fieldTo)), byName(use.To), false)
@@ -359,7 +372,7 @@ func (h *handlers) expenseForm(r *http.Request) (webserver.Page, error) {
 	default:
 		v.Categories = categoryChoices(names, model.DirectionExpense, q.Get(fieldCategory), use.Categories)
 	}
-	v.CurrencyGone = q.Get(fieldCurrency) != "" && !slices.ContainsFunc(v.Currencies, func(c choice) bool { return c.Value == q.Get(fieldCurrency) })
+	v.CurrencyGone = asked != "" && !slices.ContainsFunc(v.Currencies, func(c choice) bool { return c.Value == asked })
 	for _, k := range entryKinds {
 		keep := url.Values{fieldKind: {k}}
 		for _, name := range sharedFields {
@@ -606,7 +619,45 @@ func formOf(r *refs, t usecase.NamedTransaction) (url.Values, bool) {
 // pushed sideways, with the kind of the account under its name.
 type accountCard struct {
 	Value, Label, Kind string
-	Selected           bool
+	// Currency is what the account is used in the most, which a form that leaves the
+	// currency to the account notes in.
+	Currency string
+	Selected bool
+}
+
+// currencyAuto is the currency of a form that leaves it to the account: the one the
+// account was used in the most of late, or the base currency. No currency has this code,
+// which are in capitals.
+const currencyAuto = "auto"
+
+// fieldUsual is, once for each account of the form, the currency its card says and its
+// name after a bar: a form that leaves the currency to the account is noted in what the
+// page said, and not in what the account is used in the most by the time it is sent.
+const fieldUsual = "usual"
+
+// usualCurrencies is the currency each account is used in the most, by the name of the
+// account and for those used of late only. Only the currencies that are offered count: an
+// account that moved coins or shares the most is in the currency it was used in the most.
+func usualCurrencies(r *refs, use usecase.GetUseOutput) map[string]string {
+	offered := func(id uuid.UUID) bool {
+		i, ok := r.instruments[id]
+		return ok && i.IsCurrency && i.ArchivedAt == nil
+	}
+	out := make(map[string]string, len(use.In))
+	for id := range use.In {
+		if instrument, ok := model.Use(use).Usual(id, offered); ok {
+			out[r.accountName(id)] = r.code(instrument)
+		}
+	}
+	return out
+}
+
+// usualCurrency is the currency a form that leaves it to the account is noted in.
+func usualCurrency(r *refs, usual map[string]string, account string) string {
+	if code := usual[account]; code != "" {
+		return code
+	}
+	return r.code(model.BaseCurrencyID)
 }
 
 // accountCards are the accounts of the groups as one row: the chosen one first so that it
@@ -827,6 +878,28 @@ func (h *handlers) note(r *http.Request, kind string, known bool) (string, error
 	case kind == entryTransfer && account == to:
 		return "", refusal("same")
 	}
+	// Left to the account, the currency is the one its card said: of a transfer, that of
+	// the account it takes from. A form that says none of it (it was not made by the page)
+	// is noted in what the account is used in the most now.
+	if currency == currencyAuto {
+		currency = ""
+		for _, said := range f[fieldUsual] {
+			if code, name, ok := strings.Cut(said, "|"); ok && name == account {
+				currency = code
+			}
+		}
+	}
+	if currency == "" {
+		names, err := h.loadRefs(r.Context(), needAccounts)
+		if err != nil {
+			return "", fail(err)
+		}
+		use, err := h.p.GetUse.GetUse(r.Context())
+		if err != nil {
+			return "", fail(err)
+		}
+		currency = usualCurrency(names, usualCurrencies(names, use), account)
+	}
 	user, _ := webserver.UserFrom(r.Context())
 	details := usecase.NoteDetails{
 		Source: webSource, Actor: user.Name, IdempotencyKey: key.String(),
@@ -952,8 +1025,10 @@ func (h *handlers) note(r *http.Request, kind string, known bool) (string, error
 		at := noted.Transaction.ID.String()
 		return link(notedHref, url.Values{"done": {done}, "also": {also}, "at": {at}}) + "#d-" + at, nil
 	}
+	// The next form leaves the currency to the account again: one that was named for this
+	// expense is not that of the next, which may be paid by another account.
 	return link(expenseHref, url.Values{
-		fieldKind: {kind}, fieldAccount: {account}, fieldTo: {to}, fieldCategory: {category}, fieldCurrency: {currency}, "done": {done}, "also": {also},
+		fieldKind: {kind}, fieldAccount: {account}, fieldTo: {to}, fieldCategory: {category}, "done": {done}, "also": {also},
 	}), nil
 }
 
