@@ -130,8 +130,7 @@ type notedView struct {
 	MoreDrafts bool
 	// Count is how many drafts are listed, which is what confirming all of them confirms.
 	Count int
-	// Twice is how many expenses they may be once more: of two that are like one, at the
-	// most one is.
+	// Twice is how many of them may be there already.
 	Twice int
 	// All is the list of every draft, the ones that are not confirmed here among them.
 	All string
@@ -156,7 +155,6 @@ func (h *handlers) noted(r *http.Request) (webserver.Page, error) {
 	if err != nil {
 		return webserver.Page{}, fail(err)
 	}
-	like := map[string]bool{}
 	beyond := ""
 	if len(listed) > notedListed {
 		listed, beyond = listed[:notedListed], listed[notedListed].ID
@@ -173,7 +171,7 @@ func (h *handlers) noted(r *http.Request) (webserver.Page, error) {
 			v.Done, v.Also = "", ""
 		}
 		if row.Twice = twice[row.ID]; row.Twice != nil {
-			like[row.Twice.Href] = true
+			v.Twice++
 		}
 		v.Drafts = append(v.Drafts, row)
 	}
@@ -187,7 +185,7 @@ func (h *handlers) noted(r *http.Request) (webserver.Page, error) {
 			v.Drafts[i].Next = v.Drafts[i-1].ID
 		}
 	}
-	v.Count, v.Twice = len(v.Drafts), len(like)
+	v.Count = len(v.Drafts)
 	return webserver.Page{Name: "noted", Title: "確認草稿", Nav: navNoted, Data: v}, nil
 }
 

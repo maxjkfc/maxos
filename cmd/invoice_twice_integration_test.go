@@ -41,9 +41,13 @@ func TestADraftOfAnInvoiceSaysWhenItMayBeThereAlready(t *testing.T) {
 		// Of two alike, neither is the other.
 		{12, "88", "連兩天的第一天", ""},
 		{13, "88", "連兩天的第二天", ""},
-		// Two are like one expense, of which one is it at the most.
+		// Two are like one expense, which is one of them at the most.
 		{13, "66", "像同一筆的甲", "另有 1 筆草稿也像這一筆支出"},
 		{14, "66", "像同一筆的乙", "另有 1 筆草稿也像這一筆支出"},
+		// Two that are the two expenses of the day before: both are said, and neither that
+		// it is the only one.
+		{13, "47", "隔天的甲", "它只會是其中一筆；其他的先看帳本裡有沒有另一筆"},
+		{13, "47", "隔天的乙", "它只會是其中一筆；其他的先看帳本裡有沒有另一筆"},
 		// Two expenses of a day, of which an invoice stands for one.
 		{11, "55", "當天的便當", ""},
 		{12, "55", "記錯一天的便當", "55 TWD"},
@@ -70,6 +74,8 @@ func TestADraftOfAnInvoiceSaysWhenItMayBeThereAlready(t *testing.T) {
 		{"2026-11-12", "66", "TWD", "只有一筆"},
 		{"2026-11-11", "55", "TWD", "便當"},
 		{"2026-11-11", "55", "TWD", "便當"},
+		{"2026-11-12", "47", "TWD", "一樣的兩筆"},
+		{"2026-11-12", "47", "TWD", "一樣的兩筆"},
 		{"2026-11-13", "444", "TWD", "手續費"},
 	} {
 		b.spend(e.amount, map[string]any{"date": e.date, "currency": e.currency, "description": e.what})
@@ -128,9 +134,14 @@ func TestADraftOfAnInvoiceSaysWhenItMayBeThereAlready(t *testing.T) {
 			}
 		}
 	}
-	// Six drafts are like five expenses.
-	if page := read("/app/expenses/drafts"); !strings.Contains(page, "其中可能有 5 筆已經記過") {
-		t.Errorf("confirming all does not say that 5 may be there already:\n%s", page)
+	marked := 0
+	for _, s := range sold {
+		if s.like != "" {
+			marked++
+		}
+	}
+	if page := read("/app/expenses/drafts"); !strings.Contains(page, fmt.Sprintf("其中 %d 筆標了可能已經記過", marked)) {
+		t.Errorf("confirming all does not say that %d may be there already:\n%s", marked, page)
 	}
 
 	// Recorded after the draft was, and a draft itself, an expense is said as well; once it

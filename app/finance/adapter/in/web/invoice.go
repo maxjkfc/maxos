@@ -95,7 +95,8 @@ type invoiceRow struct {
 // twiceView is the expense that the draft of an invoice may be once more.
 type twiceView struct {
 	Href, Day, Title, Amount, Account string
-	// Others is how many more drafts are like the same expense, of which one is it at the most.
+	// Others is how many more drafts are like the same expense. It is one of them at the
+	// most; another may still be an expense that is not said, as each is told of one only.
 	Others int
 }
 
