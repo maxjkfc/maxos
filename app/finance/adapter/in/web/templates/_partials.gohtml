@@ -83,6 +83,10 @@
 {{end}}{{range .With}}{{$with := .}}<div id="d-{{.ID}}">{{range .Lines}}<div class="noted-head"><span class="muted small">{{$with.Label}}・{{.Account}}</span>{{template "amount" .Amount}}</div>
 {{end}}</div>{{end}}{{end}}
 
+{{/* The expense that the draft of an invoice may be once more. */}}
+{{define "twice"}}{{with .}}<p class="small neg">可能已經記過：<a href="{{.Href}}">{{.Day}} {{with .Title}}{{.}}{{else}}（沒有說明）{{end}}</a>，{{.Amount}}，{{.Account}}。是同一筆就丟掉這筆草稿。</p>
+{{end}}{{end}}
+
 {{/* The groups of options of a select. */}}
 {{define "choices"}}{{range .}}<optgroup label="{{.Label}}">
 {{range .Choices}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>

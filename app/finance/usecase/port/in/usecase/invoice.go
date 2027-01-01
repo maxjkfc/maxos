@@ -25,7 +25,15 @@ const (
 	MaxInvoicesAFetch = 150
 	// MaxRecentInvoices is how many invoices GetInvoices returns.
 	MaxRecentInvoices = 200
+	// LikelyTwiceDays is how many days before or after the draft of an invoice an expense
+	// may be to be told as likely the same.
+	LikelyTwiceDays = 3
 )
+
+// LikelyTwiceWithin is how far, as a part of what the draft of an invoice is worth, an
+// expense in another currency may be from it to be told as likely the same: a card does not
+// charge at the rate that the ledger has of the day.
+var LikelyTwiceWithin = decimal.New(5, -2)
 
 // FetchInvoices reads the owner's invoices from where they are kept and returns at once:
 // what came of it comes later, and GetInvoices has it when it does. Each invoice of the day
@@ -64,6 +72,26 @@ type FetchInvoicesOutput struct {
 // with, the latest first, at most MaxRecentInvoices.
 type GetInvoices interface {
 	GetInvoices(ctx context.Context) (Invoices, error)
+}
+
+// GetLikelyTwice returns the drafts that invoices were noted as and that may be an expense
+// which is there already, by their ids: one that a fetch did not take for the same, as it
+// is of another day or in another currency, or was recorded after the invoice was noted.
+// Nothing is done to either: it is for the owner to tell. What it compares is read anew
+// each time, so that an expense recorded since is among it.
+type GetLikelyTwice interface {
+	GetLikelyTwice(ctx context.Context) (map[uuid.UUID]LikelyTwice, error)
+}
+
+// LikelyTwice is the expense that the draft of an invoice may be once more: the one that is
+// most like it, charging Account the Amount in Currency.
+type LikelyTwice struct {
+	ID          uuid.UUID
+	Day         time.Time
+	Description string
+	Account     string
+	Amount      decimal.Decimal
+	Currency    string
 }
 
 // MoveInvoice has the invoice that was noted as the draft from noted as the transaction

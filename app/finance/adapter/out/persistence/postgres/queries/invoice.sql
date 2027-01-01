@@ -84,6 +84,50 @@ FROM fin_invoice i
 ORDER BY i.day DESC, i.term DESC, i.number DESC
 LIMIT $1;
 
+-- name: ListLikelyTwice :many
+-- The drafts that invoices were noted as, each with the expense that is most like it and
+-- that it may be once more: of at most so many days before or after it, not void, charging
+-- its very amount in its currency, or in another currency what is worth about as much, each
+-- at the rate it was recorded at. Left out are an expense that an invoice is noted as, what
+-- a rule noted with another, and one that another invoice of its day, currency and amount
+-- stands for already, as CountInvoicesStandingFor has it.
+SELECT d.id AS draft_id, o.id, o.occurred_on, o.description, o.account, o.amount, o.currency
+FROM fin_invoice i
+JOIN fin_transaction d ON d.id = i.transaction_id AND d.status = 'draft' AND d.kind = 'expense'
+JOIN LATERAL (
+    SELECT p.instrument_id, -sum(p.quantity) AS amount,
+           (SELECT sum(e.base_amount) / sum(e.quantity) FROM fin_posting e
+            WHERE e.transaction_id = d.id AND e.book = 'expense' HAVING sum(e.quantity) <> 0) AS rate
+    FROM fin_posting p
+    WHERE p.transaction_id = d.id AND p.book IN ('account', 'instalment')
+    GROUP BY p.instrument_id
+) mine ON true
+JOIN LATERAL (
+    SELECT t.id, t.occurred_on, t.description, a.name AS account, (-p.quantity)::numeric AS amount, c.code AS currency
+    FROM fin_transaction t
+    JOIN fin_posting p ON p.transaction_id = t.id AND p.book IN ('account', 'instalment') AND p.quantity < 0
+    JOIN fin_instrument c ON c.id = p.instrument_id
+    JOIN fin_account a ON a.id = p.account_id
+    LEFT JOIN LATERAL (
+        SELECT sum(e.base_amount) / sum(e.quantity) AS rate FROM fin_posting e
+        WHERE e.transaction_id = t.id AND e.book = 'expense' HAVING sum(e.quantity) <> 0
+    ) its ON true
+    WHERE t.kind = 'expense' AND t.status <> 'void' AND t.id <> d.id
+      AND t.occurred_on BETWEEN d.occurred_on - sqlc.arg(days)::int AND d.occurred_on + sqlc.arg(days)::int
+      AND CASE WHEN p.instrument_id = mine.instrument_id THEN -p.quantity = mine.amount
+               ELSE abs(-p.quantity * its.rate - mine.amount * mine.rate) <= mine.amount * mine.rate * sqlc.arg(within)::numeric END
+      AND NOT EXISTS (SELECT 1 FROM fin_invoice n WHERE n.transaction_id = t.id)
+      AND NOT EXISTS (SELECT 1 FROM fin_follow_on f WHERE f.transaction_id = t.id)
+      AND NOT EXISTS (
+          SELECT 1 FROM fin_invoice s
+          WHERE s.day = t.occurred_on AND s.currency = c.code AND s.amount = -p.quantity
+            AND (s.skipped = 'twice' OR (s.skipped = '' AND s.transaction_id IS NULL)))
+    ORDER BY p.instrument_id <> mine.instrument_id, abs(t.occurred_on - d.occurred_on),
+             abs(-p.quantity * its.rate - mine.amount * mine.rate), t.id
+    LIMIT 1
+) o ON true
+ORDER BY d.occurred_on DESC, d.id;
+
 -- name: MoveInvoice :exec
 -- The invoice that was noted as one transaction is noted as another from now on.
 UPDATE fin_invoice SET transaction_id = sqlc.arg(to_id)::uuid WHERE transaction_id = sqlc.arg(from_id)::uuid;

@@ -107,6 +107,8 @@ type Ports struct {
 	FetchInvoices   usecase.FetchInvoices
 	GetInvoices     usecase.GetInvoices
 	GetInvoiceFetch usecase.GetInvoiceFetch
+	// GetLikelyTwice tells of the drafts of invoices that may be there already.
+	GetLikelyTwice usecase.GetLikelyTwice
 	// MoveInvoice keeps an invoice with the draft that its draft was changed into.
 	MoveInvoice usecase.MoveInvoice
 }

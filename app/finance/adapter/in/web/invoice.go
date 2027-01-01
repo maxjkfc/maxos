@@ -86,6 +86,31 @@ type invoiceRow struct {
 	Why                                string
 	// Fine is that it was not noted and nothing is left for the owner to do.
 	Fine bool
+	// Twice is the expense that its draft may be once more; nil when it is like none.
+	Twice *twiceView
+}
+
+// twiceView is the expense that the draft of an invoice may be once more.
+type twiceView struct{ Href, Day, Title, Amount, Account string }
+
+// likelyTwice are the expenses that the drafts of invoices may be once more, by the ids of
+// the drafts; none on a site that fetches no invoices.
+func (h *handlers) likelyTwice(ctx context.Context) (map[string]*twiceView, error) {
+	if h.p.GetLikelyTwice == nil {
+		return nil, nil
+	}
+	like, err := h.p.GetLikelyTwice.GetLikelyTwice(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]*twiceView, len(like))
+	for draft, e := range like {
+		out[draft.String()] = &twiceView{
+			Href: "/app/transactions/" + e.ID.String(), Day: webserver.FormatDate(e.Day), Title: e.Description,
+			Amount: e.Amount.String() + " " + e.Currency, Account: e.Account,
+		}
+	}
+	return out, nil
 }
 
 // invoiceFailure is why a fetch failed, as a sentence.
@@ -107,6 +132,10 @@ func (h *handlers) invoices(r *http.Request) (webserver.Page, error) {
 	v := invoicesView{
 		Href: invoicesHref, Account: got.Account, Since: webserver.FormatDate(got.Since),
 		Refused: invoiceRefused[r.URL.Query().Get("refused")], Drafts: notedHref,
+	}
+	twice, err := h.likelyTwice(r.Context())
+	if err != nil {
+		return webserver.Page{}, fail(err)
 	}
 	page := webserver.Page{Name: "invoices", Title: "發票", Nav: navInvoices}
 	if last := got.Last; last != nil {
@@ -134,7 +163,7 @@ func (h *handlers) invoices(r *http.Request) (webserver.Page, error) {
 		}
 		switch {
 		case e.TransactionID != nil:
-			row.Href = "/app/transactions/" + e.TransactionID.String()
+			row.Href, row.Twice = "/app/transactions/"+e.TransactionID.String(), twice[e.TransactionID.String()]
 			v.Noted = append(v.Noted, row)
 		case e.Skipped == "" && e.Booked:
 			// It was noted, the draft is no longer there, and an expense like it is.

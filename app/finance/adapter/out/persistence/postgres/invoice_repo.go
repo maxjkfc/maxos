@@ -161,6 +161,21 @@ func (r *InvoiceRepo) Recent(ctx context.Context, limit int) ([]repo.RecentInvoi
 	return out, nil
 }
 
+// LikelyTwice implements repo.InvoiceRepo.
+func (r *InvoiceRepo) LikelyTwice(ctx context.Context, days int, within decimal.Decimal) (map[uuid.UUID]repo.LikeExpense, error) {
+	rows, err := r.q.ListLikelyTwice(ctx, dbgen.ListLikelyTwiceParams{Days: int32(days), Within: within}) //nolint:gosec // The days are a small number of the caller.
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[uuid.UUID]repo.LikeExpense, len(rows))
+	for _, row := range rows {
+		out[row.DraftID] = repo.LikeExpense{
+			ID: row.ID, Day: row.OccurredOn, Description: row.Description, Account: row.Account, Amount: row.Amount, Currency: row.Currency,
+		}
+	}
+	return out, nil
+}
+
 // Move implements repo.InvoiceRepo.
 func (r *InvoiceRepo) Move(ctx context.Context, from, to uuid.UUID) error {
 	return r.q.MoveInvoice(ctx, dbgen.MoveInvoiceParams{ToID: to, FromID: from})

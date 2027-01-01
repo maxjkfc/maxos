@@ -57,6 +57,8 @@ type notedDraftRow struct {
 	Categories []string
 	// Lines are what it does to the accounts, and to what parties owe.
 	Lines []notedDraftLine
+	// Twice is the expense that it may be once more; nil when it is like none.
+	Twice *twiceView
 }
 
 type notedDraftLine struct {
@@ -74,7 +76,15 @@ func (h *handlers) rowsOfDrafts(ctx context.Context, r *refs, most int) ([]noted
 	if err != nil {
 		return nil, false, err
 	}
-	return notedRows(r, page.Drafts), page.HasMore, nil
+	rows := notedRows(r, page.Drafts)
+	twice, err := h.likelyTwice(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	for i := range rows {
+		rows[i].Twice = twice[rows[i].ID]
+	}
+	return rows, page.HasMore, nil
 }
 
 // notedRows are the drafts as a list tells them. One that a rule noted with another that
@@ -128,6 +138,8 @@ type notedView struct {
 	MoreDrafts bool
 	// Count is how many drafts are listed, which is what confirming all of them confirms.
 	Count int
+	// Twice is how many of them may be there already.
+	Twice int
 	// All is the list of every draft, the ones that are not confirmed here among them.
 	All string
 }
@@ -161,6 +173,9 @@ func (h *handlers) noted(r *http.Request) (webserver.Page, error) {
 				row.Said = v.Done + v.Also
 			}
 			v.Done, v.Also = "", ""
+		}
+		if row.Twice != nil {
+			v.Twice++
 		}
 		v.Drafts = append(v.Drafts, row)
 	}

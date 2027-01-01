@@ -4,11 +4,13 @@
 <summary>{{if .MoreDrafts}}確認列出的 {{.Count}} 筆{{else}}全部確認（{{.Count}} 筆）{{end}}</summary>
 <form method="post" action="/app/expenses/confirm"><input type="hidden" name="token" value="{{$.Token}}">{{range .Drafts}}<input type="hidden" name="id" value="{{.ID}}">{{end}}
 <p class="muted small">會確認下面列出的 {{.Count}} 筆，連同規則跟著記的回饋與手續費；日期還沒到的，到那天才算進餘額。確認之後不能在這裡修改或丟掉。</p>
+{{with .Twice}}<p class="small neg">其中 {{.}} 筆可能已經記過，先看過下面標出來的再確認，不然會算兩次。</p>
+{{end}}
 <button class="button-primary" type="submit">確定，確認這 {{.Count}} 筆</button></form>
 </details>
 {{end}}{{if .Drafts}}<ul class="noted">
 {{range .Drafts}}<li class="card" id="d-{{.ID}}">
-{{template "said" .Said}}{{template "noted-draft" .}}<div class="noted-actions">
+{{template "said" .Said}}{{template "noted-draft" .}}{{template "twice" .Twice}}<div class="noted-actions">
 <form method="post" action="/app/expenses/{{.ID}}/confirm"><input type="hidden" name="token" value="{{$.Token}}"><input type="hidden" name="next" value="{{.Next}}"><button class="button-primary" type="submit" aria-label="確認 {{.Title}}">確認</button></form>
 <form method="post" action="/app/expenses/{{.ID}}/discard"><input type="hidden" name="token" value="{{$.Token}}"><input type="hidden" name="next" value="{{.Next}}"><button type="submit" aria-label="丟掉 {{.Title}}">丟掉</button></form>
 {{if .EditHref}}<a class="button" href="{{.EditHref}}" aria-label="修改 {{.Title}}">修改</a>
