@@ -73,6 +73,10 @@ type InvoiceRepo interface {
 	// noted and whose draft is gone, discarded or changed into another transaction. A
 	// later invoice like them is not told as there by those expenses again.
 	StandingFor(ctx context.Context, day time.Time, currency string, amount decimal.Decimal) (int, error)
+	// AccountsThatPaid returns the names of the accounts in use that paid the last
+	// expenses at a seller, at most so many of the days from since to until, in a currency:
+	// that of most of them first. It is empty when no confirmed expense is known as at it.
+	AccountsThatPaid(ctx context.Context, seller, currency string, since, until time.Time, most int) ([]string, error)
 	// Recent returns the invoices of the latest days, the latest first, at most limit.
 	Recent(ctx context.Context, limit int) ([]RecentInvoice, error)
 	// LikelyTwice returns the drafts that invoices were noted as and that an expense of at

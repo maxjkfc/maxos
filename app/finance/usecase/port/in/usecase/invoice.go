@@ -109,7 +109,8 @@ type GetInvoiceFetch interface {
 
 // Invoices is what GetInvoices returns.
 type Invoices struct {
-	// Account is the account the drafts charge, and Since the day invoices are fetched from.
+	// Account is the account a draft charges when no expense at its seller tells another,
+	// and Since the day invoices are fetched from.
 	Account string
 	Since   time.Time
 	// Last is the fetch that was asked for last; nil when there was none.

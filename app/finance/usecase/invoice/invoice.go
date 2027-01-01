@@ -41,8 +41,8 @@ const (
 
 // Settings are what the app was told of the invoices.
 type Settings struct {
-	// Account is the name of the account that the drafts charge: an invoice does not
-	// tell what paid it.
+	// Account is the name of the account that a draft charges when no expense at its
+	// seller tells which one may have paid: an invoice does not.
 	Account string
 	// Since is the first day whose invoices are noted, a date at midnight UTC.
 	Since time.Time

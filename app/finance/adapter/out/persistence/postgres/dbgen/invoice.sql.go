@@ -184,6 +184,81 @@ func (q *Queries) InsertInvoiceFetch(ctx context.Context, arg InsertInvoiceFetch
 	return err
 }
 
+const listAccountsThatPaid = `-- name: ListAccountsThatPaid :many
+SELECT last.account
+FROM (
+    SELECT near.account, near.occurred_on
+    FROM (
+        SELECT at.id, at.occurred_on, at.account, at.close, max(at.close) OVER () AS closest
+        FROM (
+            SELECT t.id, t.occurred_on, a.name AS account,
+                   CASE WHEN EXISTS (
+                            SELECT 1 FROM fin_invoice i
+                            WHERE i.seller <> '' AND split_part(i.seller, '公司', 1) = split_part($1::text, '公司', 1)
+                              AND (i.transaction_id = t.id OR (i.skipped = 'twice' AND i.day = t.occurred_on
+                                                               AND i.currency = c.code AND i.amount = -p.quantity
+                                                               AND NOT EXISTS (SELECT 1 FROM fin_invoice o WHERE o.transaction_id = t.id)))
+                        ) THEN 1000000
+                        WHEN char_length(t.merchant) >= 2 AND starts_with($1::text, t.merchant) THEN char_length(t.merchant)
+                   END AS close
+            FROM fin_transaction t
+            JOIN fin_posting p ON p.transaction_id = t.id AND p.book IN ('account', 'instalment') AND p.quantity < 0
+            JOIN fin_instrument c ON c.id = p.instrument_id AND c.code = $2
+            JOIN fin_account a ON a.id = p.account_id AND a.archived_at IS NULL
+            WHERE t.kind = 'expense' AND t.status = 'confirmed'
+              AND t.occurred_on BETWEEN $3::date AND $4::date
+              AND NOT EXISTS (SELECT 1 FROM fin_follow_on f WHERE f.transaction_id = t.id)
+        ) at
+    ) near
+    WHERE near.close = near.closest
+    ORDER BY near.occurred_on DESC, near.id DESC
+    LIMIT $5
+) last
+GROUP BY last.account
+ORDER BY count(*) DESC, max(last.occurred_on) DESC, last.account
+`
+
+type ListAccountsThatPaidParams struct {
+	Seller   string
+	Currency string
+	Since    time.Time
+	Until    time.Time
+	Most     int32
+}
+
+// The accounts that paid a seller, the likeliest first: that of most of the last expenses
+// at it up to a day, and of those of as many the one that paid last. An expense is at the
+// seller when an invoice of the same company, whatever its branch, is noted as it or was
+// not noted because it was there already; only when there is none such, when its merchant
+// is how the name of the seller begins, and then those of the longest such merchant. Only
+// confirmed ones count, which the owner looked at, in the currency of the invoice, and none
+// that a rule noted with another.
+func (q *Queries) ListAccountsThatPaid(ctx context.Context, arg ListAccountsThatPaidParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, listAccountsThatPaid,
+		arg.Seller,
+		arg.Currency,
+		arg.Since,
+		arg.Until,
+		arg.Most,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var account string
+		if err := rows.Scan(&account); err != nil {
+			return nil, err
+		}
+		items = append(items, account)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listInvoiceDraftsSince = `-- name: ListInvoiceDraftsSince :many
 SELECT i.transaction_id FROM fin_invoice i
 JOIN fin_transaction t ON t.id = i.transaction_id
