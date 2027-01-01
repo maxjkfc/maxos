@@ -246,7 +246,7 @@ func (d *desk) Recent(_ context.Context, limit int) ([]repo.RecentInvoice, error
 	return out, nil
 }
 
-func (d *desk) AccountsThatPaid(_ context.Context, seller, currency string, _ time.Time, _ int) ([]string, error) {
+func (d *desk) AccountsThatPaid(_ context.Context, seller, currency string, _, _ time.Time, _ int) ([]string, error) {
 	return d.paid[seller+"/"+currency], nil
 }
 
@@ -492,6 +492,29 @@ func TestADraftChargesTheAccountThatPaidItsSellerBefore(t *testing.T) {
 	// What paid is of this machine: the model is told no account.
 	if strings.Contains(d.asked[0].Prompt, "現金") {
 		t.Errorf("the model is told an account:\n%s", d.asked[0].Prompt)
+	}
+}
+
+// The draft of a fetch that stopped before it stored that it noted one is found again by
+// its key, though the ledger tells another account by then.
+func TestADraftThatIsThereKeepsItsAccountWhenTheGuessIsAnotherByThen(t *testing.T) {
+	d := newDesk()
+	d.terms["11512"] = []invoices.Invoice{issued("BB00000001", time.November, 3, "135", "池上")}
+	d.choose = map[string]string{"池上": "飲食"}
+	d.paid = map[string][]string{"池上/TWD": {"現金"}}
+	// That its noting is begun is stored; that it is noted is not.
+	d.putsBefore, d.putFails = 1, 1
+	s := d.service()
+	if got := fetched(t, s); got.Last.Status != "failed" {
+		t.Fatalf("the fetch is %+v, want a failed one", got.Last)
+	}
+	d.paid = map[string][]string{"池上/TWD": {"聯邦卡"}}
+	got := fetched(t, s)
+	if want := []string{"BB00000001: noted in 飲食"}; !reflect.DeepEqual(outcomes(got), want) {
+		t.Errorf("the invoices are %v, want %v", outcomes(got), want)
+	}
+	if len(d.notes) != 1 || len(d.there) != 1 || d.there[0].Postings[0].Name != "現金" {
+		t.Errorf("noted %d, and the ledger has %+v, want the one draft of 現金", len(d.notes), d.there)
 	}
 }
 

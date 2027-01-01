@@ -552,7 +552,7 @@ func (n *noting) payer(ctx context.Context, inv model.Invoice) (string, error) {
 	if inv.Seller == "" {
 		return n.s.settings.Account, nil
 	}
-	paid, err := n.s.repo.AccountsThatPaid(ctx, inv.Seller, inv.Currency, inv.Day.AddDate(-paidYears, 0, 0), paidLast)
+	paid, err := n.s.repo.AccountsThatPaid(ctx, inv.Seller, inv.Currency, inv.Day.AddDate(-paidYears, 0, 0), inv.Day, paidLast)
 	if err != nil {
 		return "", err
 	}

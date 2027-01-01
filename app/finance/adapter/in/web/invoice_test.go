@@ -110,7 +110,7 @@ func TestThePageOfTheInvoicesSaysWhatIsSentAndWhatCameOfEach(t *testing.T) {
 	wantIn(t, page,
 		`<a href="/app/invoices" aria-current="page"><svg class="nav-icon" aria-hidden="true" focusable="false"><use href="#i-receipt"/></svg>發票</a>`,
 		`<form class="entry" method="post" action="/app/invoices/fetch" aria-labelledby="fetch-title">`,
-		"上一次是 2026-11-21 09:59 抓的，找到 3 張新發票。另有 2 張發票存摺給的資料讀不出來，沒有處理", "只抓 2026-11-01 以後的發票", "沒有紀錄的店填「聯邦 &lt;卡&gt;」", "發票上看不出是用哪個帳戶付的",
+		"上一次是 2026-11-21 09:59 抓的，找到 3 張新發票。另有 2 張發票存摺給的資料讀不出來，沒有處理", "只抓 2026-11-01 以後的發票", "認不出付過哪一家的，填「聯邦 &lt;卡&gt;」", "發票上看不出是用哪個帳戶付的",
 		// What is sent is said.
 		"它的店家、買的東西、金額與幣別，連同支出類別的名稱，會送到 Anthropic 的 Claude API", "已經有同日同額的支出而不記的不會送", "發票號碼、開立時間、帳戶與其他交易不會送",
 		"用了 1,234 個輸入 token、56 個輸出 token（claude-test）",

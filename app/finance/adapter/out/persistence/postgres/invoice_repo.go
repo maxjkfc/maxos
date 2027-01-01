@@ -149,9 +149,9 @@ func (r *InvoiceRepo) StandingFor(ctx context.Context, day time.Time, currency s
 }
 
 // AccountsThatPaid implements repo.InvoiceRepo.
-func (r *InvoiceRepo) AccountsThatPaid(ctx context.Context, seller, currency string, since time.Time, most int) ([]string, error) {
+func (r *InvoiceRepo) AccountsThatPaid(ctx context.Context, seller, currency string, since, until time.Time, most int) ([]string, error) {
 	return r.q.ListAccountsThatPaid(ctx, dbgen.ListAccountsThatPaidParams{
-		Seller: seller, Currency: currency, Since: since, Most: int32(most), //nolint:gosec // The most is a small number of the caller.
+		Seller: seller, Currency: currency, Since: since, Until: until, Most: int32(most), //nolint:gosec // The most is a small number of the caller.
 	})
 }
 

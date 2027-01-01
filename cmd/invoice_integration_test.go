@@ -69,7 +69,7 @@ func TestTheInvoicesFetchedOnThePagesBecomeDrafts(t *testing.T) {
 	))
 	page := served(pages, servedRequest("GET", "/app/invoices"))
 	token := formToken.FindStringSubmatch(page.Body.String())
-	if page.Code != http.StatusOK || token == nil || !strings.Contains(page.Body.String(), "還沒有抓過。") || !strings.Contains(page.Body.String(), "沒有紀錄的店填「國泰Cube 信用卡」") {
+	if page.Code != http.StatusOK || token == nil || !strings.Contains(page.Body.String(), "還沒有抓過。") || !strings.Contains(page.Body.String(), "認不出付過哪一家的，填「國泰Cube 信用卡」") {
 		t.Fatalf("the page of the invoices: %d\n%s", page.Code, page.Body)
 	}
 

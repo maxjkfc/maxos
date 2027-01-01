@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"go.uber.org/fx"
 
 	financeinvoice "github.com/maxjkfc/maxos/app/finance/usecase/invoice"
@@ -19,7 +20,7 @@ import (
 // The draft of an invoice charges the account that paid most of the last confirmed
 // expenses at its seller, and the one that was told where the ledger tells none.
 func TestTheDraftOfAnInvoiceChargesWhatPaidItsSellerBefore(t *testing.T) {
-	const told, wallet, card, old = "國泰Cube 信用卡", "錢包", "聯邦卡", "舊卡"
+	const told, wallet, card, old, split = "國泰Cube 信用卡", "錢包", "聯邦卡", "舊卡", "分期卡"
 	b := newBooks(t)
 	for _, name := range []string{wallet, card, old} {
 		made(b.ledger.CreateAccount.CreateAccount(t.Context(), usecase.CreateAccountInput{Name: name, Kind: "card"}))
@@ -58,12 +59,51 @@ func TestTheDraftOfAnInvoiceChargesWhatPaidItsSellerBefore(t *testing.T) {
 	spend("2026-10-02", wallet, "TWD", "", "早餐發票")
 	spend("2026-10-02", card, "TWD", "有手續費的店", "原本那筆")
 	spend("2026-10-03", wallet, "TWD", "有手續費的店", "手續費")
+	// What was paid after the invoice tells nothing of it, and what was paid that day does.
+	spend("2026-11-13", wallet, "TWD", "之後換卡", "")
+	spend("2026-11-14", card, "TWD", "之後換卡", "")
+	spend("2026-11-14", card, "TWD", "之後換卡", "")
+	// Archived accounts do not take the place of the last five.
+	spend("2026-09-01", wallet, "TWD", "換掉舊卡", "")
+	for range 5 {
+		spend("2026-10-01", old, "TWD", "換掉舊卡", "")
+	}
+	// One without a merchant, which an invoice of its day and amount was not noted for.
+	spend("2026-10-04", wallet, "TWD", "", "手記的晚餐")
+	// An invoice of the company tells before a merchant that only begins like it, and of
+	// two such merchants the longer does.
+	spend("2026-10-05", wallet, "TWD", "", "全家福的鞋")
+	for range 5 {
+		spend("2026-10-06", card, "TWD", "全家", "")
+		spend("2026-10-06", card, "TWD", "統一", "")
+	}
+	spend("2026-10-05", wallet, "TWD", "統一速達", "")
+	// One paid in instalments, of which the account owes each on its day.
+	var twd uuid.UUID
+	if err := b.pool.QueryRow(t.Context(), `SELECT id FROM fin_instrument WHERE code = 'TWD'`).Scan(&twd); err != nil {
+		t.Fatal(err)
+	}
+	splitting := made(b.ledger.CreateAccount.CreateAccount(t.Context(), usecase.CreateAccountInput{Name: split, Kind: "card"}))
+	plan := made(b.ledger.RecordExpense.RecordExpense(t.Context(), usecase.RecordExpenseInput{
+		RecordDetails: usecase.RecordDetails{OccurredOn: time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC), Merchant: "分期的店", IdempotencyKey: "moze:00000003"},
+		AccountID:     &splitting.ID, InstrumentID: twd,
+		Lines: []usecase.CategoryLine{{CategoryID: b.lunch.ID, Amount: dec("3000")}},
+		Instalments: &usecase.InstalmentSchedule{Periods: []usecase.InstalmentPeriod{
+			{DueOn: time.Date(2026, 11, 20, 0, 0, 0, 0, time.UTC), Principal: dec("1500")}, {DueOn: time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC), Principal: dec("1500")},
+		}},
+	}))
+	made(b.ledger.Confirm.ConfirmTransactions(t.Context(), usecase.ConfirmTransactionsInput{IDs: []uuid.UUID{plan.Transaction.ID}}))
 	for _, sql := range []string{
 		`UPDATE fin_account SET archived_at = now() WHERE name = '舊卡'`,
 		`INSERT INTO fin_follow_on (transaction_id, origin_id, what) SELECT f.id, o.id, 'fee' FROM fin_transaction f, fin_transaction o WHERE f.description = '手續費' AND o.description = '原本那筆'`,
 		`INSERT INTO fin_invoice_fetch (id, actor, scheduled, requested_at, status, finished_at) VALUES (gen_random_uuid(), 'x', true, '2026-10-02', 'done', '2026-10-02')`,
 		`INSERT INTO fin_invoice (term, number, day, amount, currency, seller, transaction_id, fetch_id, first_seen_at)
 			SELECT '11510', 'ZZ00000001', '2026-10-02', 1, 'TWD', '統一超商股份有限公司台北分公司', t.id, f.id, '2026-10-02' FROM fin_transaction t, fin_invoice_fetch f WHERE t.description = '早餐發票'`,
+		`INSERT INTO fin_invoice (term, number, day, amount, currency, seller, transaction_id, fetch_id, first_seen_at)
+			SELECT '11510', 'ZZ00000002', '2026-10-05', 1, 'TWD', '全家福股份有限公司', t.id, f.id, '2026-10-05' FROM fin_transaction t, fin_invoice_fetch f WHERE t.description = '全家福的鞋'`,
+		`INSERT INTO fin_invoice (term, number, day, amount, currency, seller, skipped, fetch_id, first_seen_at)
+			SELECT '11510', 'ZZ00000003', t.occurred_on, -p.quantity, 'TWD', '手記過的餐廳', 'twice', f.id, '2026-10-05'
+			FROM fin_transaction t JOIN fin_posting p ON p.transaction_id = t.id AND p.book = 'account', fin_invoice_fetch f WHERE t.description = '手記的晚餐'`,
 	} {
 		if _, err := b.pool.Exec(t.Context(), sql); err != nil {
 			t.Fatalf("%s: %v", sql, err)
@@ -76,6 +116,12 @@ func TestTheDraftOfAnInvoiceChargesWhatPaidItsSellerBefore(t *testing.T) {
 		{"各一次", card},
 		{"統一超商股份有限公司台中分公司", wallet},
 		{"有手續費的店", card},
+		{"之後換卡", wallet},
+		{"換掉舊卡", wallet},
+		{"手記過的餐廳", wallet},
+		{"全家福股份有限公司台中分公司", wallet},
+		{"統一速達股份有限公司", wallet},
+		{"分期的店", split},
 		{"一年多前", told},
 		{"美元付的", told},
 		{"停用的卡", told},
