@@ -57,6 +57,8 @@ type notedDraftRow struct {
 	Categories []string
 	// Lines are what it does to the accounts, and to what parties owe.
 	Lines []notedDraftLine
+	// Twice is the expense that it may be once more; nil when it is like none.
+	Twice *twiceView
 }
 
 type notedDraftLine struct {
@@ -128,6 +130,8 @@ type notedView struct {
 	MoreDrafts bool
 	// Count is how many drafts are listed, which is what confirming all of them confirms.
 	Count int
+	// Twice is how many of them may be there already.
+	Twice int
 	// All is the list of every draft, the ones that are not confirmed here among them.
 	All string
 }
@@ -147,6 +151,10 @@ func (h *handlers) noted(r *http.Request) (webserver.Page, error) {
 	if err != nil {
 		return webserver.Page{}, fail(err)
 	}
+	twice, err := h.likelyTwice(ctx)
+	if err != nil {
+		return webserver.Page{}, fail(err)
+	}
 	beyond := ""
 	if len(listed) > notedListed {
 		listed, beyond = listed[:notedListed], listed[notedListed].ID
@@ -161,6 +169,9 @@ func (h *handlers) noted(r *http.Request) (webserver.Page, error) {
 				row.Said = v.Done + v.Also
 			}
 			v.Done, v.Also = "", ""
+		}
+		if row.Twice = twice[row.ID]; row.Twice != nil {
+			v.Twice++
 		}
 		v.Drafts = append(v.Drafts, row)
 	}

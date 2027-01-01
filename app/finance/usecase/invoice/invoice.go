@@ -55,7 +55,8 @@ type Books struct {
 	Find    usecase.FindTransactions
 }
 
-// Service implements usecase.FetchInvoices, GetInvoices, GetInvoiceFetch and MoveInvoice.
+// Service implements usecase.FetchInvoices, GetInvoices, GetInvoiceFetch, GetLikelyTwice
+// and MoveInvoice.
 type Service struct {
 	repo     repo.InvoiceRepo
 	tx       tx.Transactor
@@ -75,6 +76,7 @@ var (
 	_ usecase.FetchInvoices   = (*Service)(nil)
 	_ usecase.GetInvoices     = (*Service)(nil)
 	_ usecase.GetInvoiceFetch = (*Service)(nil)
+	_ usecase.GetLikelyTwice  = (*Service)(nil)
 	_ usecase.MoveInvoice     = (*Service)(nil)
 )
 
@@ -87,8 +89,9 @@ func New(r repo.InvoiceRepo, t tx.Transactor, src invoices.Source, a advisor.Adv
 }
 
 // Module provides the use cases to the Fx graph as usecase.FetchInvoices, GetInvoices,
-// GetInvoiceFetch and MoveInvoice, backed by one Service. It needs a repo.InvoiceRepo, a tx.Transactor, an invoices.Source,
-// an advisor.Advisor, the Settings, the use cases of Books, the clock and the logger.
+// GetInvoiceFetch, GetLikelyTwice and MoveInvoice, backed by one Service. It needs a
+// repo.InvoiceRepo, a tx.Transactor, an invoices.Source, an advisor.Advisor, the Settings,
+// the use cases of Books, the clock and the logger.
 func Module() fx.Option {
 	return fx.Provide(fx.Annotate(
 		func(
@@ -101,6 +104,7 @@ func Module() fx.Option {
 		fx.As(new(usecase.FetchInvoices)),
 		fx.As(new(usecase.GetInvoices)),
 		fx.As(new(usecase.GetInvoiceFetch)),
+		fx.As(new(usecase.GetLikelyTwice)),
 		fx.As(new(usecase.MoveInvoice)),
 	))
 }
@@ -244,6 +248,19 @@ func (s *Service) GetInvoices(ctx context.Context) (usecase.Invoices, error) {
 			Day: inv.Day, Amount: inv.Amount, Currency: inv.Currency, Category: inv.Category, Description: inv.Description,
 			Booked: inv.Booked,
 		}
+	}
+	return out, nil
+}
+
+// GetLikelyTwice implements usecase.GetLikelyTwice.
+func (s *Service) GetLikelyTwice(ctx context.Context) (map[uuid.UUID]usecase.LikelyTwice, error) {
+	like, err := s.repo.LikelyTwice(ctx, usecase.LikelyTwiceDays, usecase.LikelyTwiceWithin)
+	if err != nil {
+		return nil, fmt.Errorf("get the drafts of invoices that may be there already: %w", err)
+	}
+	out := make(map[uuid.UUID]usecase.LikelyTwice, len(like))
+	for draft, e := range like {
+		out[draft] = usecase.LikelyTwice(e)
 	}
 	return out, nil
 }

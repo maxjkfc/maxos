@@ -28,6 +28,17 @@ type RecentInvoice struct {
 	Booked bool
 }
 
+// LikeExpense is an expense that the draft of an invoice is like.
+type LikeExpense struct {
+	ID          uuid.UUID
+	Day         time.Time
+	Description string
+	// Account is the name of the account it charges, Amount in Currency.
+	Account  string
+	Amount   decimal.Decimal
+	Currency string
+}
+
 // InvoiceRepo stores the fetches of the owner's invoices and the invoices they dealt with.
 type InvoiceRepo interface {
 	// Lock lets one caller at a time through until its database transaction ends, as
@@ -64,6 +75,12 @@ type InvoiceRepo interface {
 	StandingFor(ctx context.Context, day time.Time, currency string, amount decimal.Decimal) (int, error)
 	// Recent returns the invoices of the latest days, the latest first, at most limit.
 	Recent(ctx context.Context, limit int) ([]RecentInvoice, error)
+	// LikelyTwice returns the drafts that invoices were noted as and that an expense of at
+	// most days before or after them is like, with the one that is most like each: of the
+	// same amount in the same currency, or in another currency worth the same give or take
+	// the part within of it. An expense that an invoice is noted as or stands for already,
+	// and one that a rule noted with another, is like none.
+	LikelyTwice(ctx context.Context, days int, within decimal.Decimal) (map[uuid.UUID]LikeExpense, error)
 	// Move makes the invoice that was noted as the transaction from noted as to: the
 	// draft was changed into it. It does nothing when from is the draft of no invoice.
 	Move(ctx context.Context, from, to uuid.UUID) error

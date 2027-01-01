@@ -244,6 +244,10 @@ func (d *desk) Recent(_ context.Context, limit int) ([]repo.RecentInvoice, error
 	return out, nil
 }
 
+func (d *desk) LikelyTwice(context.Context, int, decimal.Decimal) (map[uuid.UUID]repo.LikeExpense, error) {
+	return nil, nil
+}
+
 func (d *desk) Move(_ context.Context, from, to uuid.UUID) error {
 	for i, s := range d.stored {
 		if s.TransactionID != nil && *s.TransactionID == from {
