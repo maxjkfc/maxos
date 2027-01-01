@@ -148,6 +148,13 @@ func (r *InvoiceRepo) StandingFor(ctx context.Context, day time.Time, currency s
 	return int(n), err
 }
 
+// AccountsThatPaid implements repo.InvoiceRepo.
+func (r *InvoiceRepo) AccountsThatPaid(ctx context.Context, seller, currency string, since time.Time, most int) ([]string, error) {
+	return r.q.ListAccountsThatPaid(ctx, dbgen.ListAccountsThatPaidParams{
+		Seller: seller, Currency: currency, Since: since, Most: int32(most), //nolint:gosec // The most is a small number of the caller.
+	})
+}
+
 // Recent implements repo.InvoiceRepo.
 func (r *InvoiceRepo) Recent(ctx context.Context, limit int) ([]repo.RecentInvoice, error) {
 	rows, err := r.q.ListRecentInvoices(ctx, int32(limit)) //nolint:gosec // A limit is a small number of the caller.

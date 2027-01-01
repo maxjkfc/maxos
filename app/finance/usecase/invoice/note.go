@@ -35,6 +35,10 @@ const (
 	maxName = 90
 	// itemsTold is how many of the things that were bought are named.
 	itemsTold = 6
+	// paidLast is how many of the last expenses at a seller tell the account that paid,
+	// of at most paidYears before the invoice: cards change.
+	paidLast  = 5
+	paidYears = 1
 	// moreAsks is how many times more a fetch asks the model than it has lists to ask of:
 	// what it spends on asking again in halves when a list is not answered.
 	moreAsks = 12
@@ -503,6 +507,10 @@ func (n *noting) note(ctx context.Context, f found, category string) error {
 	}
 	// From here it is one whose noting was begun, as it is stored now.
 	f.stored = &inv
+	account, err := n.payer(ctx, inv)
+	if err != nil {
+		return fmt.Errorf("look for what paid the seller of invoice %s: %w: %w", inv.Number, errStore, err)
+	}
 	out, err := s.books.Note.NoteExpense(ctx, usecase.NoteExpenseInput{
 		NoteDetails: usecase.NoteDetails{
 			Source: source, Actor: n.fetch.Actor,
@@ -512,7 +520,7 @@ func (n *noting) note(ctx context.Context, f found, category string) error {
 			OccurredOn:     inv.Day,
 			Description:    inv.Description,
 		},
-		Account: s.settings.Account, Currency: inv.Currency,
+		Account: account, Currency: inv.Currency,
 		Lines: []usecase.NoteLine{{Category: category, Amount: inv.Amount}},
 	})
 	if err != nil {
@@ -536,6 +544,25 @@ func (n *noting) note(ctx context.Context, f found, category string) error {
 	inv.TransactionID = &out.Transaction.ID
 	n.ofInvoices[out.Transaction.ID] = true
 	return n.store(ctx, inv, "")
+}
+
+// payer is the account that an invoice was likely paid with: the one that paid most of the
+// last expenses at its seller, and the one that was told when there are none.
+func (n *noting) payer(ctx context.Context, inv model.Invoice) (string, error) {
+	if inv.Seller == "" {
+		return n.s.settings.Account, nil
+	}
+	paid, err := n.s.repo.AccountsThatPaid(ctx, inv.Seller, inv.Currency, inv.Day.AddDate(-paidYears, 0, 0), paidLast)
+	if err != nil {
+		return "", err
+	}
+	can := paying(n.names)
+	for _, account := range paid {
+		if slices.Contains(can, account) {
+			return account, nil
+		}
+	}
+	return n.s.settings.Account, nil
 }
 
 // there counts the expenses that are there already and are like the invoice: of its day

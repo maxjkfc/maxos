@@ -184,6 +184,63 @@ func (q *Queries) InsertInvoiceFetch(ctx context.Context, arg InsertInvoiceFetch
 	return err
 }
 
+const listAccountsThatPaid = `-- name: ListAccountsThatPaid :many
+SELECT last.account
+FROM (
+    SELECT a.name AS account, t.occurred_on
+    FROM fin_transaction t
+    JOIN fin_posting p ON p.transaction_id = t.id AND p.book IN ('account', 'instalment') AND p.quantity < 0
+    JOIN fin_instrument c ON c.id = p.instrument_id AND c.code = $1
+    JOIN fin_account a ON a.id = p.account_id AND a.archived_at IS NULL
+    WHERE t.kind = 'expense' AND t.status = 'confirmed' AND t.occurred_on >= $2::date
+      AND ((char_length(t.merchant) >= 2 AND starts_with($3::text, t.merchant))
+        OR EXISTS (SELECT 1 FROM fin_invoice i WHERE i.transaction_id = t.id AND i.seller <> ''
+                   AND split_part(i.seller, '公司', 1) = split_part($3::text, '公司', 1)))
+      AND NOT EXISTS (SELECT 1 FROM fin_follow_on f WHERE f.transaction_id = t.id)
+    ORDER BY t.occurred_on DESC, t.id DESC
+    LIMIT $4
+) last
+GROUP BY last.account
+ORDER BY count(*) DESC, max(last.occurred_on) DESC, last.account
+`
+
+type ListAccountsThatPaidParams struct {
+	Currency string
+	Since    time.Time
+	Seller   string
+	Most     int32
+}
+
+// The accounts that paid a seller, the likeliest first: that of most of the last expenses
+// at it, and of those of as many the one that paid last. An expense is at the seller when
+// its merchant is how the name of the seller begins, or when an invoice of the same company,
+// whatever its branch, is noted as it. Only confirmed ones count, which the owner looked at,
+// in the currency of the invoice, and none that a rule noted with another.
+func (q *Queries) ListAccountsThatPaid(ctx context.Context, arg ListAccountsThatPaidParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, listAccountsThatPaid,
+		arg.Currency,
+		arg.Since,
+		arg.Seller,
+		arg.Most,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var account string
+		if err := rows.Scan(&account); err != nil {
+			return nil, err
+		}
+		items = append(items, account)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listInvoiceDraftsSince = `-- name: ListInvoiceDraftsSince :many
 SELECT i.transaction_id FROM fin_invoice i
 JOIN fin_transaction t ON t.id = i.transaction_id

@@ -75,6 +75,8 @@ type desk struct {
 	notes   []usecase.NoteExpenseInput
 	refuses map[string]error
 	inbox   map[string]string
+	// paid are the accounts that paid a seller before, by "seller/currency".
+	paid map[string][]string
 	// putFails makes storing an invoice fail so many times, after so many that go well.
 	putsBefore, putFails int
 
@@ -242,6 +244,10 @@ func (d *desk) Recent(_ context.Context, limit int) ([]repo.RecentInvoice, error
 		out[i] = repo.RecentInvoice{Invoice: s}
 	}
 	return out, nil
+}
+
+func (d *desk) AccountsThatPaid(_ context.Context, seller, currency string, _ time.Time, _ int) ([]string, error) {
+	return d.paid[seller+"/"+currency], nil
 }
 
 func (d *desk) LikelyTwice(context.Context, int, decimal.Decimal) (map[uuid.UUID]repo.LikeExpense, error) {
@@ -460,6 +466,32 @@ func TestTheNewInvoicesSinceTheDayAreNotedAsDrafts(t *testing.T) {
 	again := fetched(t, s)
 	if again.Last.Found != 0 || again.Last.Model != "" || len(d.asked) != 1 || len(d.notes) != 2 || len(again.Entries) != 2 {
 		t.Errorf("fetched again: %+v, asked %d, noted %d", again.Last, len(d.asked), len(d.notes))
+	}
+}
+
+func TestADraftChargesTheAccountThatPaidItsSellerBefore(t *testing.T) {
+	d := newDesk()
+	d.terms["11512"] = []invoices.Invoice{
+		issued("BB00000001", time.November, 3, "135", "池上"),
+		issued("BB00000002", time.November, 4, "99", "沒去過的店"),
+		// An account that cannot pay is passed over for the next.
+		issued("BB00000003", time.November, 5, "50", "先房貸的店"),
+		issued("BB00000004", time.November, 6, "60", "只有房貸的店"),
+		issued("BB00000005", time.November, 7, "70", ""),
+	}
+	d.choose = map[string]string{"池上": "飲食", "沒去過的店": "飲食", "先房貸的店": "飲食", "只有房貸的店": "飲食", "": "飲食"}
+	d.paid = map[string][]string{"池上/TWD": {"現金", "聯邦卡"}, "先房貸的店/TWD": {"房貸", "現金"}, "只有房貸的店/TWD": {"房貸"}, "/TWD": {"現金"}}
+	fetched(t, d.service())
+	var got []string
+	for _, n := range d.notes {
+		got = append(got, n.Account)
+	}
+	if want := []string{"現金", "聯邦卡", "現金", "聯邦卡", "聯邦卡"}; !slices.Equal(got, want) {
+		t.Errorf("the drafts charge %v, want %v", got, want)
+	}
+	// What paid is of this machine: the model is told no account.
+	if strings.Contains(d.asked[0].Prompt, "現金") {
+		t.Errorf("the model is told an account:\n%s", d.asked[0].Prompt)
 	}
 }
 

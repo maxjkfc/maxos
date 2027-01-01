@@ -137,3 +137,27 @@ ORDER BY d.occurred_on DESC, d.id;
 -- name: MoveInvoice :exec
 -- The invoice that was noted as one transaction is noted as another from now on.
 UPDATE fin_invoice SET transaction_id = sqlc.arg(to_id)::uuid WHERE transaction_id = sqlc.arg(from_id)::uuid;
+
+-- name: ListAccountsThatPaid :many
+-- The accounts that paid a seller, the likeliest first: that of most of the last expenses
+-- at it, and of those of as many the one that paid last. An expense is at the seller when
+-- its merchant is how the name of the seller begins, or when an invoice of the same company,
+-- whatever its branch, is noted as it. Only confirmed ones count, which the owner looked at,
+-- in the currency of the invoice, and none that a rule noted with another.
+SELECT last.account
+FROM (
+    SELECT a.name AS account, t.occurred_on
+    FROM fin_transaction t
+    JOIN fin_posting p ON p.transaction_id = t.id AND p.book IN ('account', 'instalment') AND p.quantity < 0
+    JOIN fin_instrument c ON c.id = p.instrument_id AND c.code = sqlc.arg(currency)
+    JOIN fin_account a ON a.id = p.account_id AND a.archived_at IS NULL
+    WHERE t.kind = 'expense' AND t.status = 'confirmed' AND t.occurred_on >= sqlc.arg(since)::date
+      AND ((char_length(t.merchant) >= 2 AND starts_with(sqlc.arg(seller)::text, t.merchant))
+        OR EXISTS (SELECT 1 FROM fin_invoice i WHERE i.transaction_id = t.id AND i.seller <> ''
+                   AND split_part(i.seller, '公司', 1) = split_part(sqlc.arg(seller)::text, '公司', 1)))
+      AND NOT EXISTS (SELECT 1 FROM fin_follow_on f WHERE f.transaction_id = t.id)
+    ORDER BY t.occurred_on DESC, t.id DESC
+    LIMIT sqlc.arg(most)
+) last
+GROUP BY last.account
+ORDER BY count(*) DESC, max(last.occurred_on) DESC, last.account;
