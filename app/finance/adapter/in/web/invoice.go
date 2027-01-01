@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"net/url"
 
+	"github.com/google/uuid"
+
 	"github.com/maxjkfc/maxos/app/finance/domain/model"
 	"github.com/maxjkfc/maxos/app/finance/usecase/port/in/usecase"
 	"github.com/maxjkfc/maxos/pkg/webserver"
@@ -91,7 +93,11 @@ type invoiceRow struct {
 }
 
 // twiceView is the expense that the draft of an invoice may be once more.
-type twiceView struct{ Href, Day, Title, Amount, Account string }
+type twiceView struct {
+	Href, Day, Title, Amount, Account string
+	// Others is how many more drafts are like the same expense, of which one is it at the most.
+	Others int
+}
 
 // likelyTwice are the expenses that the drafts of invoices may be once more, by the ids of
 // the drafts; none on a site that fetches no invoices.
@@ -103,11 +109,15 @@ func (h *handlers) likelyTwice(ctx context.Context) (map[string]*twiceView, erro
 	if err != nil {
 		return nil, err
 	}
+	drafts := make(map[uuid.UUID]int, len(like))
+	for _, e := range like {
+		drafts[e.ID]++
+	}
 	out := make(map[string]*twiceView, len(like))
 	for draft, e := range like {
 		out[draft.String()] = &twiceView{
 			Href: "/app/transactions/" + e.ID.String(), Day: webserver.FormatDate(e.Day), Title: e.Description,
-			Amount: e.Amount.String() + " " + e.Currency, Account: e.Account,
+			Amount: e.Amount.String() + " " + e.Currency, Account: e.Account, Others: drafts[e.ID] - 1,
 		}
 	}
 	return out, nil

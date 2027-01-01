@@ -84,7 +84,7 @@
 {{end}}</div>{{end}}{{end}}
 
 {{/* The expense that the draft of an invoice may be once more. */}}
-{{define "twice"}}{{with .}}<p class="small neg">可能已經記過：<a href="{{.Href}}">{{.Day}} {{with .Title}}{{.}}{{else}}（沒有說明）{{end}}</a>，{{.Amount}}，{{.Account}}。是同一筆就丟掉這筆草稿。</p>
+{{define "twice"}}{{with .}}<p class="small neg">可能已經記過：<a href="{{.Href}}">{{.Day}} {{with .Title}}{{.}}{{else}}（沒有說明）{{end}}</a>，{{.Amount}}，{{.Account}}。是同一筆就丟掉這筆草稿。{{with .Others}}另有 {{.}} 筆草稿也像這一筆支出，最多只有一筆是重複的，別全部丟掉。{{end}}</p>
 {{end}}{{end}}
 
 {{/* The groups of options of a select. */}}

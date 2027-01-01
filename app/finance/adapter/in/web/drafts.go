@@ -76,15 +76,7 @@ func (h *handlers) rowsOfDrafts(ctx context.Context, r *refs, most int) ([]noted
 	if err != nil {
 		return nil, false, err
 	}
-	rows := notedRows(r, page.Drafts)
-	twice, err := h.likelyTwice(ctx)
-	if err != nil {
-		return nil, false, err
-	}
-	for i := range rows {
-		rows[i].Twice = twice[rows[i].ID]
-	}
-	return rows, page.HasMore, nil
+	return notedRows(r, page.Drafts), page.HasMore, nil
 }
 
 // notedRows are the drafts as a list tells them. One that a rule noted with another that
@@ -138,7 +130,8 @@ type notedView struct {
 	MoreDrafts bool
 	// Count is how many drafts are listed, which is what confirming all of them confirms.
 	Count int
-	// Twice is how many of them may be there already.
+	// Twice is how many expenses they may be once more: of two that are like one, at the
+	// most one is.
 	Twice int
 	// All is the list of every draft, the ones that are not confirmed here among them.
 	All string
@@ -159,6 +152,11 @@ func (h *handlers) noted(r *http.Request) (webserver.Page, error) {
 	if err != nil {
 		return webserver.Page{}, fail(err)
 	}
+	twice, err := h.likelyTwice(ctx)
+	if err != nil {
+		return webserver.Page{}, fail(err)
+	}
+	like := map[string]bool{}
 	beyond := ""
 	if len(listed) > notedListed {
 		listed, beyond = listed[:notedListed], listed[notedListed].ID
@@ -174,8 +172,8 @@ func (h *handlers) noted(r *http.Request) (webserver.Page, error) {
 			}
 			v.Done, v.Also = "", ""
 		}
-		if row.Twice != nil {
-			v.Twice++
+		if row.Twice = twice[row.ID]; row.Twice != nil {
+			like[row.Twice.Href] = true
 		}
 		v.Drafts = append(v.Drafts, row)
 	}
@@ -189,7 +187,7 @@ func (h *handlers) noted(r *http.Request) (webserver.Page, error) {
 			v.Drafts[i].Next = v.Drafts[i-1].ID
 		}
 	}
-	v.Count = len(v.Drafts)
+	v.Count, v.Twice = len(v.Drafts), len(like)
 	return webserver.Page{Name: "noted", Title: "確認草稿", Nav: navNoted, Data: v}, nil
 }
 

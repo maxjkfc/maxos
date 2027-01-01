@@ -280,10 +280,16 @@ JOIN LATERAL (
                ELSE abs(-p.quantity * its.rate - mine.amount * mine.rate) <= mine.amount * mine.rate * $2::numeric END
       AND NOT EXISTS (SELECT 1 FROM fin_invoice n WHERE n.transaction_id = t.id)
       AND NOT EXISTS (SELECT 1 FROM fin_follow_on f WHERE f.transaction_id = t.id)
-      AND NOT EXISTS (
-          SELECT 1 FROM fin_invoice s
+      AND (
+          SELECT count(*) FROM fin_invoice s
           WHERE s.day = t.occurred_on AND s.currency = c.code AND s.amount = -p.quantity
-            AND (s.skipped = 'twice' OR (s.skipped = '' AND s.transaction_id IS NULL)))
+            AND (s.skipped = 'twice' OR (s.skipped = '' AND s.transaction_id IS NULL))
+      ) < (
+          SELECT count(*) FROM fin_transaction u
+          JOIN fin_posting q ON q.transaction_id = u.id AND q.book IN ('account', 'instalment')
+          WHERE u.kind = 'expense' AND u.status <> 'void' AND u.occurred_on = t.occurred_on
+            AND q.instrument_id = p.instrument_id AND q.quantity = p.quantity
+            AND NOT EXISTS (SELECT 1 FROM fin_invoice n WHERE n.transaction_id = u.id))
     ORDER BY p.instrument_id <> mine.instrument_id, abs(t.occurred_on - d.occurred_on),
              abs(-p.quantity * its.rate - mine.amount * mine.rate), t.id
     LIMIT 1
@@ -310,8 +316,8 @@ type ListLikelyTwiceRow struct {
 // that it may be once more: of at most so many days before or after it, not void, charging
 // its very amount in its currency, or in another currency what is worth about as much, each
 // at the rate it was recorded at. Left out are an expense that an invoice is noted as, what
-// a rule noted with another, and one that another invoice of its day, currency and amount
-// stands for already, as CountInvoicesStandingFor has it.
+// a rule noted with another, and those of a day, currency and amount that as many invoices
+// stand for already as there are of them, as CountInvoicesStandingFor counts those.
 func (q *Queries) ListLikelyTwice(ctx context.Context, arg ListLikelyTwiceParams) ([]ListLikelyTwiceRow, error) {
 	rows, err := q.db.Query(ctx, listLikelyTwice, arg.Days, arg.Within)
 	if err != nil {

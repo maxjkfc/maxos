@@ -38,7 +38,19 @@ func TestADraftOfAnInvoiceSaysWhenItMayBeThereAlready(t *testing.T) {
 		// Two in different currencies are like it: the one of its currency is said.
 		{14, "331", "兩筆都像", "2026-11-12 同幣別</a>，331 TWD"},
 		{13, "222", "後來才記", ""},
+		// Of two alike, neither is the other.
+		{12, "88", "連兩天的第一天", ""},
+		{13, "88", "連兩天的第二天", ""},
+		// Two are like one expense, of which one is it at the most.
+		{13, "66", "像同一筆的甲", "另有 1 筆草稿也像這一筆支出"},
+		{14, "66", "像同一筆的乙", "另有 1 筆草稿也像這一筆支出"},
+		// Two expenses of a day, of which an invoice stands for one.
+		{11, "55", "當天的便當", ""},
+		{12, "55", "記錯一天的便當", "55 TWD"},
+		{14, "444", "和手續費同額", ""},
 	}
+	// asExpense are those that are the expense of their day, which are not noted.
+	asExpense := map[string]bool{"昨天的早餐": true, "當天的便當": true}
 	source := &fakeInvoices{terms: map[string][]financeinvoices.Invoice{}}
 	var entries []string
 	for i, s := range sold {
@@ -55,8 +67,17 @@ func TestADraftOfAnInvoiceSaysWhenItMayBeThereAlready(t *testing.T) {
 		{"2026-11-11", "75", "TWD", "早餐"},
 		{"2026-11-14", "10", "USD", "另一種幣別"},
 		{"2026-11-12", "331", "TWD", "同幣別"},
+		{"2026-11-12", "66", "TWD", "只有一筆"},
+		{"2026-11-11", "55", "TWD", "便當"},
+		{"2026-11-11", "55", "TWD", "便當"},
+		{"2026-11-13", "444", "TWD", "手續費"},
 	} {
 		b.spend(e.amount, map[string]any{"date": e.date, "currency": e.currency, "description": e.what})
+	}
+	// What a rule noted with another expense is not what an invoice is of.
+	if _, err := b.pool.Exec(t.Context(), `INSERT INTO fin_follow_on (transaction_id, origin_id, what)
+		SELECT f.id, o.id, 'fee' FROM fin_transaction f, fin_transaction o WHERE f.description = '手續費' AND o.description = '外幣'`); err != nil {
+		t.Fatalf("make the fee one: %v", err)
 	}
 	pages, _ := pagesHandler(t, b.pool, fx.Options(
 		cmd.TailnetRecordModule(tailnetOwner),
@@ -79,9 +100,8 @@ func TestADraftOfAnInvoiceSaysWhenItMayBeThereAlready(t *testing.T) {
 			t.Fatal("the invoices were never fetched")
 		}
 	}
-	// All but the one that is the expense of its day are drafts.
-	if n := b.count(`SELECT count(*) FROM fin_transaction WHERE status = 'draft'`); n != len(sold)-1 {
-		t.Fatalf("%d drafts, want %d", n, len(sold)-1)
+	if n := b.count(`SELECT count(*) FROM fin_transaction WHERE status = 'draft'`); n != len(sold)-len(asExpense) {
+		t.Fatalf("%d drafts, want %d", n, len(sold)-len(asExpense))
 	}
 
 	// card is what the page says of the invoice of the seller.
@@ -99,7 +119,7 @@ func TestADraftOfAnInvoiceSaysWhenItMayBeThereAlready(t *testing.T) {
 	for _, path := range []string{"/app/expenses/drafts", "/app/invoices"} {
 		page := read(path)
 		for _, s := range sold {
-			if s.seller == "昨天的早餐" {
+			if asExpense[s.seller] {
 				continue
 			}
 			got := card(page, s.seller)
@@ -108,8 +128,9 @@ func TestADraftOfAnInvoiceSaysWhenItMayBeThereAlready(t *testing.T) {
 			}
 		}
 	}
-	if page := read("/app/expenses/drafts"); !strings.Contains(page, "其中 3 筆可能已經記過") {
-		t.Errorf("confirming all does not say that 3 may be there already:\n%s", page)
+	// Six drafts are like five expenses.
+	if page := read("/app/expenses/drafts"); !strings.Contains(page, "其中可能有 5 筆已經記過") {
+		t.Errorf("confirming all does not say that 5 may be there already:\n%s", page)
 	}
 
 	// Recorded after the draft was, and a draft itself, an expense is said as well; once it
@@ -122,5 +143,20 @@ func TestADraftOfAnInvoiceSaysWhenItMayBeThereAlready(t *testing.T) {
 	b.ok("discard_draft", map[string]any{"id": later.Draft.ID}, &struct{}{})
 	if got := card(read("/app/expenses/drafts"), "後來才記"); strings.Contains(got, says) {
 		t.Errorf("an expense that was discarded is said:\n%s", got)
+	}
+
+	// Once the draft of its own day is discarded for it, an expense is that invoice's, and
+	// the draft of the day after is no more said to be it.
+	b.spend("88", map[string]any{"date": "2026-11-12"})
+	if got := card(read("/app/expenses/drafts"), "連兩天的第二天"); !strings.Contains(got, says) {
+		t.Errorf("an expense of the day before is not said:\n%s", got)
+	}
+	var first string
+	if err := b.pool.QueryRow(t.Context(), `SELECT id::text FROM fin_transaction WHERE description = '連兩天的第一天'`).Scan(&first); err != nil {
+		t.Fatal(err)
+	}
+	b.ok("discard_draft", map[string]any{"id": first}, &struct{}{})
+	if got := card(read("/app/expenses/drafts"), "連兩天的第二天"); strings.Contains(got, says) {
+		t.Errorf("an expense that the invoice of its day stands for is said:\n%s", got)
 	}
 }
