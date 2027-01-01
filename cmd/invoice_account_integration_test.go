@@ -70,6 +70,9 @@ func TestTheDraftOfAnInvoiceChargesWhatPaidItsSellerBefore(t *testing.T) {
 	}
 	// One without a merchant, which an invoice of its day and amount was not noted for.
 	spend("2026-10-04", wallet, "TWD", "", "手記的晚餐")
+	// Of two alike, the one that an invoice of another seller is noted as is not it.
+	b.spend("777", map[string]any{"date": "2026-10-04", "account": wallet, "description": "手記的宵夜"})
+	b.spend("777", map[string]any{"date": "2026-10-04", "account": card, "description": "別家的發票"})
 	// An invoice of the company tells before a merchant that only begins like it, and of
 	// two such merchants the longer does.
 	spend("2026-10-05", wallet, "TWD", "", "全家福的鞋")
@@ -104,6 +107,10 @@ func TestTheDraftOfAnInvoiceChargesWhatPaidItsSellerBefore(t *testing.T) {
 		`INSERT INTO fin_invoice (term, number, day, amount, currency, seller, skipped, fetch_id, first_seen_at)
 			SELECT '11510', 'ZZ00000003', t.occurred_on, -p.quantity, 'TWD', '手記過的餐廳', 'twice', f.id, '2026-10-05'
 			FROM fin_transaction t JOIN fin_posting p ON p.transaction_id = t.id AND p.book = 'account', fin_invoice_fetch f WHERE t.description = '手記的晚餐'`,
+		`INSERT INTO fin_invoice (term, number, day, amount, currency, seller, transaction_id, fetch_id, first_seen_at)
+			SELECT '11510', 'ZZ00000004', '2026-10-04', 777, 'TWD', '別家', t.id, f.id, '2026-10-05' FROM fin_transaction t, fin_invoice_fetch f WHERE t.description = '別家的發票'`,
+		`INSERT INTO fin_invoice (term, number, day, amount, currency, seller, skipped, fetch_id, first_seen_at)
+			SELECT '11510', 'ZZ00000005', '2026-10-04', 777, 'TWD', '宵夜店', 'twice', f.id, '2026-10-05' FROM fin_invoice_fetch f`,
 	} {
 		if _, err := b.pool.Exec(t.Context(), sql); err != nil {
 			t.Fatalf("%s: %v", sql, err)
@@ -119,6 +126,8 @@ func TestTheDraftOfAnInvoiceChargesWhatPaidItsSellerBefore(t *testing.T) {
 		{"之後換卡", wallet},
 		{"換掉舊卡", wallet},
 		{"手記過的餐廳", wallet},
+		{"宵夜店", wallet},
+		{"別家", card},
 		{"全家福股份有限公司台中分公司", wallet},
 		{"統一速達股份有限公司", wallet},
 		{"分期的店", split},

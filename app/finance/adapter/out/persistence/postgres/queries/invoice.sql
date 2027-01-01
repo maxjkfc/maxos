@@ -157,7 +157,8 @@ FROM (
                             SELECT 1 FROM fin_invoice i
                             WHERE i.seller <> '' AND split_part(i.seller, '公司', 1) = split_part(sqlc.arg(seller)::text, '公司', 1)
                               AND (i.transaction_id = t.id OR (i.skipped = 'twice' AND i.day = t.occurred_on
-                                                               AND i.currency = c.code AND i.amount = -p.quantity))
+                                                               AND i.currency = c.code AND i.amount = -p.quantity
+                                                               AND NOT EXISTS (SELECT 1 FROM fin_invoice o WHERE o.transaction_id = t.id)))
                         ) THEN 1000000
                         WHEN char_length(t.merchant) >= 2 AND starts_with(sqlc.arg(seller)::text, t.merchant) THEN char_length(t.merchant)
                    END AS close
