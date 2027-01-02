@@ -652,6 +652,23 @@ func TestAnAmountInTwoCurrenciesIsNotedInThatOfTheAccount(t *testing.T) {
 		t.Errorf("with one of the two there in the other currency: %v, noted %+v", err, d.notes)
 	}
 
+	// Two of one price are two, though the rate moved between them or only one of them was
+	// read in both currencies; and one that is there stands for one of them.
+	for name, second := range map[string]func(*read){
+		"another rate": both("691", "TWD", "3150", "JPY"), "one amount": both("3150", "JPY", "", ""),
+	} {
+		for _, there := range [][]usecase.NamedTransaction{nil, {{ID: uuid.New(), Status: "confirmed", OccurredOn: date(2026, 11, 13), Postings: []usecase.NamedPosting{
+			{Book: "account", Name: "國泰Cube 信用卡", Currency: "JPY", Quantity: dec("-3150")},
+		}}}} {
+			d = newDesk()
+			d.used, d.there = mostly(yen), there
+			d.entries = []read{lunch(both("690", "TWD", "3150", "JPY")), lunch(second)}
+			if _, err := d.service().RequestScan(t.Context(), png); err != nil || len(d.notes) != 2-len(there) {
+				t.Errorf("%s, with %d there: %v, %d drafts were noted, want %d", name, len(there), err, len(d.notes), 2-len(there))
+			}
+		}
+	}
+
 	// What is not noted anyway needs no currency of an account.
 	d = newDesk()
 	d.usedErr = errors.New("the database is away")

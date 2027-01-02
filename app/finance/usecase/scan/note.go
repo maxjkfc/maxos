@@ -163,11 +163,10 @@ func (s *Service) note(ctx context.Context, scan model.Scan, picture advisor.Pic
 	for _, name := range names.ExpenseCategories {
 		categories[oneLine(name, maxText)] = name
 	}
-	// How many transactions like an entry were there before this scan, and how many of
-	// them the entries so far stand for: a list has what was noted before, and may have
-	// the same coffee twice.
-	type like struct{ there, stoodFor int }
-	likes := map[string]*like{}
+	// What was charged to an account on a day before this scan noted anything on it, less
+	// what the entries so far stand for: a list has what was noted before, and may have the
+	// same coffee twice.
+	there := map[string][][]money{}
 	// Which of two currencies an account is used in more, which is asked for only when a
 	// picture has an amount in two.
 	var usual func(account, one, other string) string
@@ -241,21 +240,22 @@ func (s *Service) note(ctx context.Context, scan model.Scan, picture advisor.Pic
 			continue
 		}
 
-		key := entry.Day.Format(time.DateOnly) + "\x00" + entry.Account + "\x00" + entry.Currency + "\x00" + entry.Amount.String()
-		if also != nil {
-			key += "\x00" + also.currency + "\x00" + also.amount.String()
-		}
-		same := likes[key]
-		if same == nil {
-			there, err := s.there(ctx, entry, also)
-			if err != nil {
+		key := entry.Day.Format(time.DateOnly) + "\x00" + entry.Account
+		left, looked := there[key]
+		if !looked {
+			if left, err = s.charged(ctx, *entry.Day, entry.Account); err != nil {
 				return result, fmt.Errorf("look for what is there already: %w", err)
 			}
-			same = &like{there: there}
-			likes[key] = same
 		}
-		if same.stoodFor < same.there {
-			same.stoodFor++
+		at := like(left, moneyOf(entry))
+		if at < 0 {
+			at = like(left, also)
+		}
+		if at >= 0 {
+			left = slices.Delete(left, at, at+1)
+		}
+		there[key] = left
+		if at >= 0 {
 			skip(model.ScanSkippedTwice)
 			continue
 		}
@@ -342,36 +342,44 @@ func (s *Service) usualCurrency(ctx context.Context) (func(account, one, other s
 	}, nil
 }
 
-// there counts the transactions that are there already and are like the entry: of its day,
-// charging its account its amount in its currency, at once or in instalments, and not void.
-// Those that a scan noted are among them, which is what a picture given twice is told by.
-// One that was noted in the other currency of the picture is like it as well.
-func (s *Service) there(ctx context.Context, entry model.ScanEntry, also *money) (int, error) {
-	n := 0
+// like is where the first transaction is that charged the amount, or -1.
+func like(there [][]money, m *money) int {
+	if m == nil {
+		return -1
+	}
+	return slices.IndexFunc(there, func(charged []money) bool {
+		return slices.ContainsFunc(charged, func(c money) bool { return c.currency == m.currency && c.amount.Equal(m.amount) })
+	})
+}
+
+// charged is what each transaction of a day that is not void charged an account, at once or
+// in instalments. Those that a scan noted are among them, which is what a picture given
+// twice is told by.
+func (s *Service) charged(ctx context.Context, day time.Time, account string) ([][]money, error) {
+	var out [][]money
 	for offset := 0; ; offset += usecase.MaxListLimit {
 		page, err := s.books.Find.FindTransactions(ctx, usecase.FindTransactionsInput{
-			From: entry.Day, To: entry.Day, Account: entry.Account, Limit: usecase.MaxListLimit, Offset: offset,
+			From: &day, To: &day, Account: account, Limit: usecase.MaxListLimit, Offset: offset,
 		})
 		if err != nil {
-			return 0, err
+			return nil, err
 		}
 		for _, t := range page.Transactions {
 			if t.Status == string(model.StatusVoid) {
 				continue
 			}
-			if slices.ContainsFunc(t.Postings, func(p usecase.NamedPosting) bool {
+			var charged []money
+			for _, p := range t.Postings {
 				// What is paid in instalments is charged whole to the card on the list of
 				// the card, and in the ledger is owed there, not yet charged.
-				charged := p.Book == string(model.BookAccount) || p.Book == string(model.BookInstalment)
-				paid := p.Quantity.Neg()
-				return charged && p.Name == entry.Account && (p.Currency == entry.Currency && paid.Equal(*entry.Amount) ||
-					also != nil && p.Currency == also.currency && paid.Equal(also.amount))
-			}) {
-				n++
+				if (p.Book == string(model.BookAccount) || p.Book == string(model.BookInstalment)) && p.Name == account {
+					charged = append(charged, money{amount: p.Quantity.Neg(), currency: p.Currency})
+				}
 			}
+			out = append(out, charged)
 		}
 		if !page.HasMore {
-			return n, nil
+			return out, nil
 		}
 	}
 }
