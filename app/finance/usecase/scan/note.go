@@ -68,6 +68,7 @@ const system = `你是記帳助理。使用者給你一張圖片：收據或發�
 - date：YYYY-MM-DD。圖上是民國年就換成西元年（民國年加 1911）。只有月日沒有年時，用今天之前最近的那一個。完全沒有日期時留空。
 - amount：只寫數字，不要千分位與貨幣符號，例如 1250 或 85.5。
 - currency：從「幣別」清單裡選。圖上沒有標示而且看起來是台灣的消費時用 TWD。
+- other_amount、other_currency：同一筆在圖上同時寫了兩種幣別的金額時（例如 -$690.00 TWD 下面還有 -$21.15 USD），amount 與 currency 寫比較顯眼的那個，這兩欄寫另一個，寫法與規則相同。回饋、手續費、餘額與匯率都不是另一個金額。只有一種金額時兩欄都留空，不要自己換算。
 - account：從「帳戶」清單裡選名稱，要一字不差。只有圖上看得出付款方式時才選（卡片名稱、銀行名稱、支付工具、卡號末幾碼對得上帳戶名稱等）；看不出來就留空，不要猜。
 - amount 的小數點是句點。圖上用逗號當小數點時（例如 85,50）改寫成句點（85.50）。
 - category：從「支出類別」清單裡選最符合的一個，要一字不差，有子類別時優先選子類別（「上層/子類別」整段照寫）。真的判斷不出來才留空。
@@ -94,12 +95,14 @@ const schema = `{
           "date": {"type": "string"},
           "amount": {"type": "string"},
           "currency": {"type": "string"},
+          "other_amount": {"type": "string"},
+          "other_currency": {"type": "string"},
           "account": {"type": "string"},
           "category": {"type": "string"},
           "abroad": {"type": "string", "enum": ["yes", "no"]},
           "kind": {"type": "string", "enum": ["expense", "other"]}
         },
-        "required": ["merchant", "description", "date", "amount", "currency", "account", "category", "abroad", "kind"],
+        "required": ["merchant", "description", "date", "amount", "currency", "other_amount", "other_currency", "account", "category", "abroad", "kind"],
         "additionalProperties": false
       }
     }
@@ -111,14 +114,18 @@ const schema = `{
 // answer is what the model answers with.
 type answer struct {
 	Entries []struct {
-		Kind        string `json:"kind"`
-		Date        string `json:"date"`
-		Amount      string `json:"amount"`
-		Currency    string `json:"currency"`
-		Account     string `json:"account"`
-		Category    string `json:"category"`
-		Merchant    string `json:"merchant"`
-		Description string `json:"description"`
+		Kind     string `json:"kind"`
+		Date     string `json:"date"`
+		Amount   string `json:"amount"`
+		Currency string `json:"currency"`
+		// The same amount in another currency, when the picture has both: what was paid
+		// and what the account was charged.
+		OtherAmount   string `json:"other_amount"`
+		OtherCurrency string `json:"other_currency"`
+		Account       string `json:"account"`
+		Category      string `json:"category"`
+		Merchant      string `json:"merchant"`
+		Description   string `json:"description"`
 		// Abroad is "yes" for what was bought abroad: the rule of the account then
 		// notes the fee of that with it.
 		Abroad string `json:"abroad"`
@@ -161,6 +168,9 @@ func (s *Service) note(ctx context.Context, scan model.Scan, picture advisor.Pic
 	// the same coffee twice.
 	type like struct{ there, stoodFor int }
 	likes := map[string]*like{}
+	// What each account is used in the most, which is asked for only when a picture has
+	// an amount in two currencies.
+	var usual map[string]string
 
 	for i, e := range read.Entries {
 		entry := model.ScanEntry{
@@ -181,6 +191,17 @@ func (s *Service) note(ctx context.Context, scan model.Scan, picture advisor.Pic
 		}
 		if entry.Account == "" {
 			entry.Account = fallback
+		}
+		if other, currency := amountOf(e.OtherAmount), oneLine(e.OtherCurrency, maxText); other != nil && other.IsPositive() && currency != "" && currency != entry.Currency {
+			if usual == nil {
+				if usual, err = s.usualCurrencies(ctx); err != nil {
+					return result, fmt.Errorf("look for the currencies of the accounts: %w", err)
+				}
+			}
+			// The account is charged in its own currency, whichever the picture shows first.
+			if usual[entry.Account] == currency {
+				entry.Amount, entry.Currency = other, currency
+			}
 		}
 		_, payable := accounts[oneLine(entry.Account, maxText)]
 		_, known := categories[oneLine(entry.Category, maxText)]
@@ -264,6 +285,36 @@ func (s *Service) note(ctx context.Context, scan model.Scan, picture advisor.Pic
 		result.Entries = append(result.Entries, entry)
 	}
 	return result, nil
+}
+
+// usualCurrencies is the currency each account was used in the most of late, by the name of
+// the account. One that was not used has none.
+func (s *Service) usualCurrencies(ctx context.Context) (map[string]string, error) {
+	use, err := s.books.Use.GetUse(ctx)
+	if err != nil {
+		return nil, err
+	}
+	accounts, err := s.books.Accounts.ListAccounts(ctx, usecase.ListAccountsInput{})
+	if err != nil {
+		return nil, err
+	}
+	instruments, err := s.books.Instruments.ListInstruments(ctx, usecase.ListInstrumentsInput{})
+	if err != nil {
+		return nil, err
+	}
+	codes := make(map[uuid.UUID]string, len(instruments.Instruments))
+	for _, i := range instruments.Instruments {
+		if i.IsCurrency {
+			codes[i.ID] = i.Code
+		}
+	}
+	out := make(map[string]string, len(use.In))
+	for _, a := range accounts.Accounts {
+		if id, ok := model.Use(use).Usual(a.ID, func(id uuid.UUID) bool { return codes[id] != "" }); ok {
+			out[a.Name] = codes[id]
+		}
+	}
+	return out, nil
 }
 
 // there counts the transactions that are there already and are like the entry: of its day,
