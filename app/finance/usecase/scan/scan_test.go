@@ -570,7 +570,7 @@ func TestANameThatIsToldAsOneLineIsStillChosen(t *testing.T) {
 	}
 }
 
-var cube, cash, yen = uuid.New(), uuid.New(), uuid.New()
+var cube, cash, yen, coin = uuid.New(), uuid.New(), uuid.New(), uuid.New()
 
 func (d *desk) GetUse(context.Context) (usecase.GetUseOutput, error) {
 	return usecase.GetUseOutput{In: d.used}, d.usedErr
@@ -581,7 +581,7 @@ func (d *desk) ListAccounts(context.Context, usecase.ListAccountsInput) (usecase
 }
 
 func (d *desk) ListInstruments(context.Context, usecase.ListInstrumentsInput) (usecase.ListInstrumentsOutput, error) {
-	return usecase.ListInstrumentsOutput{Instruments: []usecase.Instrument{{ID: model.BaseCurrencyID, Code: "TWD", IsCurrency: true}, {ID: yen, Code: "JPY", IsCurrency: true}}}, nil
+	return usecase.ListInstrumentsOutput{Instruments: []usecase.Instrument{{ID: model.BaseCurrencyID, Code: "TWD", IsCurrency: true}, {ID: yen, Code: "JPY", IsCurrency: true}, {ID: coin, Code: "USDT", IsCurrency: true}}}, nil
 }
 
 // A card that is charged in a currency of its own shows what was paid and what it was
@@ -609,6 +609,8 @@ func TestAnAmountInTwoCurrenciesIsNotedInThatOfTheAccount(t *testing.T) {
 		"another amount of nothing":            {mostly(yen), both("690", "TWD", "0", "JPY"), "690 TWD"},
 		"another amount in the same currency":  {mostly(yen), both("3150", "JPY", "3000", "JPY"), "3150 JPY"},
 		"only the other amount could be read":  {mostly(yen), both("", "TWD", "3150", "JPY"), "3150 JPY"},
+		"topped up with coins more than used":  {map[uuid.UUID]map[uuid.UUID]int{cube: {coin: 20, yen: 9, model.BaseCurrencyID: 1}}, both("690", "TWD", "3150", "JPY"), "3150 JPY"},
+		"used in neither of the two":           {map[uuid.UUID]map[uuid.UUID]int{cube: {coin: 20}}, both("690", "TWD", "3150", "JPY"), "690 TWD"},
 		"another currency that is none in use": {mostly(yen), both("690", "TWD", "20", "EUR"), "690 TWD"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -637,6 +639,25 @@ func TestAnAmountInTwoCurrenciesIsNotedInThatOfTheAccount(t *testing.T) {
 	given.Account = "現金"
 	if _, err := d.service().RequestScan(t.Context(), given); err != nil || len(d.notes) != 1 || d.notes[0].Currency != "JPY" {
 		t.Errorf("on the account that was given: %v, noted %+v", err, d.notes)
+	}
+
+	// What was noted in the other currency before is the same purchase, once for each.
+	d = newDesk()
+	d.used = mostly(yen)
+	d.there = []usecase.NamedTransaction{{ID: uuid.New(), Status: "draft", OccurredOn: date(2026, 11, 13), Postings: []usecase.NamedPosting{
+		{Book: "account", Name: "國泰Cube 信用卡", Currency: "TWD", Quantity: dec("-690")},
+	}}}
+	d.entries = []read{lunch(both("690", "TWD", "3150", "JPY")), lunch(both("690", "TWD", "3150", "JPY"))}
+	if _, err := d.service().RequestScan(t.Context(), png); err != nil || len(d.notes) != 1 || d.notes[0].Currency != "JPY" {
+		t.Errorf("with one of the two there in the other currency: %v, noted %+v", err, d.notes)
+	}
+
+	// What is not noted anyway needs no currency of an account.
+	d = newDesk()
+	d.usedErr = errors.New("the database is away")
+	d.entries = []read{lunch(func(r *read) { both("690", "TWD", "3150", "JPY")(r); r.Kind = "other" }), lunch(nil)}
+	if _, err := d.service().RequestScan(t.Context(), png); err != nil || len(d.notes) != 1 {
+		t.Errorf("a refund in two currencies and a lunch: %v, noted %+v", err, d.notes)
 	}
 
 	// Without knowing what the account is used in, nothing is noted in the wrong currency.

@@ -168,9 +168,9 @@ func (s *Service) note(ctx context.Context, scan model.Scan, picture advisor.Pic
 	// the same coffee twice.
 	type like struct{ there, stoodFor int }
 	likes := map[string]*like{}
-	// What each account is used in the most, which is asked for only when a picture has
-	// an amount in two currencies.
-	var usual map[string]string
+	// Which of two currencies an account is used in more, which is asked for only when a
+	// picture has an amount in two.
+	var usual func(account, one, other string) string
 
 	for i, e := range read.Entries {
 		entry := model.ScanEntry{
@@ -192,15 +192,19 @@ func (s *Service) note(ctx context.Context, scan model.Scan, picture advisor.Pic
 		if entry.Account == "" {
 			entry.Account = fallback
 		}
-		if other, currency := amountOf(e.OtherAmount), oneLine(e.OtherCurrency, maxText); other != nil && other.IsPositive() && currency != "" && currency != entry.Currency {
+		// The same amount in the currency it is not noted in, when the picture has both.
+		var also *money
+		if other, currency := amountOf(e.OtherAmount), oneLine(e.OtherCurrency, maxText); i < usecase.MaxScanEntries && e.Kind == kindExpense &&
+			other != nil && other.IsPositive() && currency != "" && currency != entry.Currency {
 			if usual == nil {
-				if usual, err = s.usualCurrencies(ctx); err != nil {
+				if usual, err = s.usualCurrency(ctx); err != nil {
 					return result, fmt.Errorf("look for the currencies of the accounts: %w", err)
 				}
 			}
+			also = &money{amount: *other, currency: currency}
 			// The account is charged in its own currency, whichever the picture shows first.
-			if usual[entry.Account] == currency {
-				entry.Amount, entry.Currency = other, currency
+			if usual(entry.Account, entry.Currency, currency) == currency {
+				entry.Amount, entry.Currency, also = other, currency, moneyOf(entry)
 			}
 		}
 		_, payable := accounts[oneLine(entry.Account, maxText)]
@@ -238,9 +242,12 @@ func (s *Service) note(ctx context.Context, scan model.Scan, picture advisor.Pic
 		}
 
 		key := entry.Day.Format(time.DateOnly) + "\x00" + entry.Account + "\x00" + entry.Currency + "\x00" + entry.Amount.String()
+		if also != nil {
+			key += "\x00" + also.currency + "\x00" + also.amount.String()
+		}
 		same := likes[key]
 		if same == nil {
-			there, err := s.there(ctx, entry)
+			there, err := s.there(ctx, entry, also)
 			if err != nil {
 				return result, fmt.Errorf("look for what is there already: %w", err)
 			}
@@ -287,9 +294,24 @@ func (s *Service) note(ctx context.Context, scan model.Scan, picture advisor.Pic
 	return result, nil
 }
 
-// usualCurrencies is the currency each account was used in the most of late, by the name of
-// the account. One that was not used has none.
-func (s *Service) usualCurrencies(ctx context.Context) (map[string]string, error) {
+// money is an amount in a currency.
+type money struct {
+	amount   decimal.Decimal
+	currency string
+}
+
+// moneyOf is the amount of an entry, or nothing when it was not read.
+func moneyOf(e model.ScanEntry) *money {
+	if e.Amount == nil {
+		return nil
+	}
+	return &money{amount: *e.Amount, currency: e.Currency}
+}
+
+// usualCurrency returns what tells which of two currencies an account was used in more of
+// late, by its name and their codes: nothing for one that was used in neither. What else
+// it was used in does not count, such as the coins it is topped up with.
+func (s *Service) usualCurrency(ctx context.Context) (func(account, one, other string) string, error) {
 	use, err := s.books.Use.GetUse(ctx)
 	if err != nil {
 		return nil, err
@@ -302,25 +324,29 @@ func (s *Service) usualCurrencies(ctx context.Context) (map[string]string, error
 	if err != nil {
 		return nil, err
 	}
+	ids := make(map[string]uuid.UUID, len(accounts.Accounts))
+	for _, a := range accounts.Accounts {
+		ids[a.Name] = a.ID
+	}
 	codes := make(map[uuid.UUID]string, len(instruments.Instruments))
 	for _, i := range instruments.Instruments {
 		if i.IsCurrency {
 			codes[i.ID] = i.Code
 		}
 	}
-	out := make(map[string]string, len(use.In))
-	for _, a := range accounts.Accounts {
-		if id, ok := model.Use(use).Usual(a.ID, func(id uuid.UUID) bool { return codes[id] != "" }); ok {
-			out[a.Name] = codes[id]
-		}
-	}
-	return out, nil
+	return func(account, one, other string) string {
+		id, _ := model.Use(use).Usual(ids[account], func(id uuid.UUID) bool {
+			return codes[id] != "" && (codes[id] == one || codes[id] == other)
+		})
+		return codes[id]
+	}, nil
 }
 
 // there counts the transactions that are there already and are like the entry: of its day,
 // charging its account its amount in its currency, at once or in instalments, and not void.
 // Those that a scan noted are among them, which is what a picture given twice is told by.
-func (s *Service) there(ctx context.Context, entry model.ScanEntry) (int, error) {
+// One that was noted in the other currency of the picture is like it as well.
+func (s *Service) there(ctx context.Context, entry model.ScanEntry, also *money) (int, error) {
 	n := 0
 	for offset := 0; ; offset += usecase.MaxListLimit {
 		page, err := s.books.Find.FindTransactions(ctx, usecase.FindTransactionsInput{
@@ -337,7 +363,9 @@ func (s *Service) there(ctx context.Context, entry model.ScanEntry) (int, error)
 				// What is paid in instalments is charged whole to the card on the list of
 				// the card, and in the ledger is owed there, not yet charged.
 				charged := p.Book == string(model.BookAccount) || p.Book == string(model.BookInstalment)
-				return charged && p.Name == entry.Account && p.Currency == entry.Currency && p.Quantity.Neg().Equal(*entry.Amount)
+				paid := p.Quantity.Neg()
+				return charged && p.Name == entry.Account && (p.Currency == entry.Currency && paid.Equal(*entry.Amount) ||
+					also != nil && p.Currency == also.currency && paid.Equal(also.amount))
 			}) {
 				n++
 			}
