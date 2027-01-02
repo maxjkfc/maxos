@@ -18,6 +18,7 @@ import (
 	"github.com/maxjkfc/maxos/app/finance/usecase/port/out/advisor"
 	"github.com/maxjkfc/maxos/app/finance/usecase/port/out/invoices"
 	"github.com/maxjkfc/maxos/app/finance/usecase/port/out/repo"
+	"github.com/maxjkfc/maxos/app/finance/usecase/usualarea"
 )
 
 const (
@@ -119,7 +120,7 @@ func (s *Service) run(ctx context.Context, fetch model.InvoiceFetch) (repo.Invoi
 	if !slices.Contains(paying(names), s.settings.Account) {
 		return result, fmt.Errorf("%w: %q", errAccount, s.settings.Account)
 	}
-	n := &noting{s: s, fetch: fetch, names: names, now: s.clock.Now(), ofInvoices: map[uuid.UUID]bool{}, likes: map[string]*like{}}
+	n := &noting{s: s, fetch: fetch, names: names, now: s.clock.Now(), ofInvoices: map[uuid.UUID]bool{}, likes: map[string]*like{}, areas: usualarea.New(s.books.Find, names)}
 	fresh, err := n.fresh(ctx, &result)
 	if err != nil || len(fresh) == 0 {
 		return result, err
@@ -416,6 +417,7 @@ type noting struct {
 	// ofInvoices are the transactions that invoices were noted as.
 	ofInvoices map[uuid.UUID]bool
 	likes      map[string]*like
+	areas      *usualarea.Areas
 }
 
 // invoice is an invoice as it is stored. One whose noting was begun is as it was stored
@@ -511,7 +513,15 @@ func (n *noting) note(ctx context.Context, f found, category string) error {
 	if err != nil {
 		return fmt.Errorf("look for what paid the seller of invoice %s: %w: %w", inv.Number, errStore, err)
 	}
-	out, err := s.books.Note.NoteExpense(ctx, usecase.NoteExpenseInput{
+	area, err := n.areas.Of(ctx, category, inv.Day)
+	if err != nil {
+		if ctx.Err() != nil {
+			return fmt.Errorf("look for the area of invoice %s: %w: %w", inv.Number, errStore, err)
+		}
+		// An expense without an area is one the owner can still give it.
+		s.logger.Warn("invoices: the area of a category was not found out", "invoice", inv.Number, "err", err)
+	}
+	in := usecase.NoteExpenseInput{
 		NoteDetails: usecase.NoteDetails{
 			Source: source, Actor: n.fetch.Actor,
 			// The same invoice notes once, however often it is fetched.
@@ -519,10 +529,18 @@ func (n *noting) note(ctx context.Context, f found, category string) error {
 			Words:          words(inv),
 			OccurredOn:     inv.Day,
 			Description:    inv.Description,
+			Area:           area,
 		},
 		Account: account, Currency: inv.Currency,
 		Lines: []usecase.NoteLine{{Category: category, Amount: inv.Amount}},
-	})
+	}
+	out, err := s.books.Note.NoteExpense(ctx, in)
+	// An area that cannot be used after all is no reason to lose the expense.
+	if usualarea.Refused(err) {
+		s.logger.Warn("invoices: the area of a category cannot be used", "invoice", inv.Number, "err", err)
+		in.Area = ""
+		out, err = s.books.Note.NoteExpense(ctx, in)
+	}
 	if err != nil {
 		if ctx.Err() != nil {
 			return fmt.Errorf("note invoice %s: %w", inv.Number, err)

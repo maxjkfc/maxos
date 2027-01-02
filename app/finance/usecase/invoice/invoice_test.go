@@ -80,6 +80,10 @@ type desk struct {
 	// putFails makes storing an invoice fail so many times, after so many that go well.
 	putsBefore, putFails int
 
+	// projects are those under way, and noAreas makes looking up a category fail.
+	projects []usecase.BookkeepingProject
+	noAreas  error
+
 	inTx, locked bool
 }
 
@@ -325,6 +329,8 @@ func (d *desk) GetBookkeepingContext(context.Context) (usecase.BookkeepingContex
 		},
 		ExpenseCategories: []string{"交通", "飲食", "飲食/午餐", "個人/服務訂閱"},
 		Currencies:        []string{"TWD", "USD"},
+		Areas:             []string{"生活", "工作", "拒絕的"},
+		Projects:          d.projects,
 	}, nil
 }
 
@@ -340,6 +346,9 @@ func (d *desk) NoteExpense(_ context.Context, in usecase.NoteExpenseInput) (usec
 	if i := slices.IndexFunc(d.there, func(t usecase.NamedTransaction) bool { return t.ID == id }); i >= 0 {
 		return usecase.NoteOutput{Transaction: d.there[i]}, nil
 	}
+	if in.Area == "拒絕的" {
+		return usecase.NoteOutput{}, &usecase.UnknownNameError{What: "area", Name: in.Area}
+	}
 	if err := d.refuses[in.Description]; err != nil {
 		return usecase.NoteOutput{}, err
 	}
@@ -352,11 +361,16 @@ func (d *desk) NoteExpense(_ context.Context, in usecase.NoteExpenseInput) (usec
 	return usecase.NoteOutput{Transaction: noted}, nil
 }
 
-// FindTransactions returns the transactions of the day a page at a time, as it is asked.
+// FindTransactions returns the transactions of the days a page at a time, as it is asked.
 func (d *desk) FindTransactions(_ context.Context, in usecase.FindTransactionsInput) (usecase.FindTransactionsOutput, error) {
+	if in.Category != "" && d.noAreas != nil {
+		return usecase.FindTransactionsOutput{}, d.noAreas
+	}
 	var out []usecase.NamedTransaction
 	for _, t := range d.there {
-		if t.OccurredOn.Equal(*in.From) && t.OccurredOn.Equal(*in.To) && (in.Kind == "" || t.Kind == in.Kind) {
+		if !t.OccurredOn.Before(*in.From) && !t.OccurredOn.After(*in.To) && (in.Kind == "" || t.Kind == in.Kind) &&
+			(in.Status == "" || t.Status == in.Status) &&
+			(in.Category == "" || slices.ContainsFunc(t.Postings, func(p usecase.NamedPosting) bool { return p.Name == in.Category })) {
 			out = append(out, t)
 		}
 	}
@@ -1068,5 +1082,45 @@ func TestTheTermsFromADayToToday(t *testing.T) {
 		if got := termsBetween(tt.since, tt.today); !reflect.DeepEqual(got, tt.want) {
 			t.Errorf("from %s to %s: %v, want %v", tt.since.Format(time.DateOnly), tt.today.Format(time.DateOnly), got, tt.want)
 		}
+	}
+}
+
+// An expense counts in the budget of an area only when it has one: a draft has that of most
+// of the last of its category, and is noted without when there is none to be had.
+func TestADraftHasTheAreaOfWhatItsCategoryWasBefore(t *testing.T) {
+	lunch := func(area string) usecase.NamedTransaction {
+		out := spent(date(2026, 10, 1), "現金", "1")
+		out.Area = area
+		out.Postings = append(out.Postings, usecase.NamedPosting{Book: "expense", Name: "飲食/午餐"})
+		return out
+	}
+	from, to := date(2026, 12, 20), date(2026, 12, 21)
+	trip := []usecase.BookkeepingProject{{Name: "東京行", ActiveFrom: &from, ActiveTo: &to, DefaultArea: "工作"}}
+	for name, c := range map[string]struct {
+		past     []usecase.NamedTransaction
+		projects []usecase.BookkeepingProject
+		noAreas  error
+		want     []string
+	}{
+		"most of them":              {past: []usecase.NamedTransaction{lunch("生活"), lunch("工作"), lunch("生活")}, want: []string{"生活", "生活"}},
+		"none":                      {want: []string{"", ""}},
+		"a day of a project":        {past: []usecase.NamedTransaction{lunch("生活")}, projects: trip, want: []string{"", "生活"}},
+		"an area that is refused":   {past: []usecase.NamedTransaction{lunch("拒絕的")}, want: []string{"", ""}},
+		"one that is not found out": {past: []usecase.NamedTransaction{lunch("生活")}, noAreas: errors.New("no answer"), want: []string{"", ""}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := newDesk()
+			d.there, d.projects, d.noAreas = c.past, c.projects, c.noAreas
+			d.terms["11512"] = []invoices.Invoice{issued("AA1", 12, 20, "90", "麵店"), issued("AA2", 12, 22, "95", "飯館")}
+			d.choose = map[string]string{"麵店": "飲食/午餐", "飯館": "飲食/午餐"}
+			fetched(t, d.service())
+			var got []string
+			for _, n := range d.notes {
+				got = append(got, n.Area)
+			}
+			if !slices.Equal(got, c.want) {
+				t.Errorf("the drafts have the areas %q, want %q", got, c.want)
+			}
+		})
 	}
 }

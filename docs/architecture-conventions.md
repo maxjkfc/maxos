@@ -80,7 +80,7 @@ adapter  →  usecase  →  domain
 ```
 
 1. `domain` 不依賴任何其他層。
-2. `usecase` 只依賴自己 context 的 `domain` 和 `usecase/port`。
+2. `usecase` 只依賴自己 context 的 `domain` 和 `usecase/port`。 例外：多個 use case 共用的規則可以是 `usecase/` 下的一個套件（目前只有 finance 的 `usecase/usualarea`），在 depguard 逐一列出；它自己也守這條。
 3. `adapter` 可以依賴自己 context 的 `usecase/port`、`domain/model` 和 `pkg`。
 4. **跨 context 只能 import 對方的 `usecase/port/in`。** 不能 import 對方的 `domain`、`adapter` 或 use case 實作。這比 admin-service 嚴格，原因見第 9 節。
 5. 跨 context 的資料關聯用一般的 `uuid` 欄位存放對方的 id，不加外鍵；寫入前由 use case 經對方的 `usecase/port/in` 驗證存在（例如 `finance` 的 `project_id`、`area_id`、`party_id`、`tag_id`）。種類不固定的多對多關聯才用 `catalog_link`。同一個 context 內的資料表可以加外鍵。
