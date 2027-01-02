@@ -306,7 +306,7 @@ func (d *desk) Ask(ctx context.Context, q advisor.Question) (advisor.Answer, err
 		for _, line := range strings.Split(list, "\n") {
 			if fields := strings.Split(line, "｜"); len(fields) == 4 {
 				if d.declines[fields[1]] {
-					return advisor.Answer{}, advisor.ErrRefused
+					return advisor.Answer{Model: "claude-test", InputTokens: 900, OutputTokens: 5}, advisor.ErrRefused
 				}
 				var n int
 				_, _ = fmt.Sscan(fields[0], &n)
@@ -1125,5 +1125,16 @@ func TestADraftHasTheAreaOfWhatItsCategoryWasBefore(t *testing.T) {
 				t.Errorf("the drafts have the areas %q, want %q", got, c.want)
 			}
 		})
+	}
+}
+
+// What the model declined to answer took something too, and is in what the fetch took.
+func TestWhatADeclinedAnswerTookCounts(t *testing.T) {
+	d := newDesk()
+	d.terms["11512"] = []invoices.Invoice{issued("AA1", 12, 20, "90", "不答的店")}
+	d.declines = map[string]bool{"不答的店": true}
+	fetched(t, d.service())
+	if f := d.fetches[0]; len(d.asked) != 1 || f.Model != "claude-test" || f.InputTokens != 900 || f.OutputTokens != 5 {
+		t.Errorf("asked %d times, the fetch took %d and %d of %q", len(d.asked), f.InputTokens, f.OutputTokens, f.Model)
 	}
 }

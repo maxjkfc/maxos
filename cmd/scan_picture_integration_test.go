@@ -133,6 +133,10 @@ func TestThePictureOfADraftIsKeptUntilTheLastIsDealtWith(t *testing.T) {
 	b.spend("5", nil)
 	kept(0, "after the next that is confirmed")
 	give() // Nothing new: it is there already.
+	// It is deleted right after the scan is told as done.
+	for deadline := time.Now().Add(10 * time.Second); b.count(`SELECT count(*) FROM fin_scan_picture`) != 0 && time.Now().Before(deadline); {
+		time.Sleep(20 * time.Millisecond)
+	}
 	kept(0, "of a scan that noted nothing")
 
 	// Three readings, of a model whose price is not known.

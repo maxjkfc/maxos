@@ -266,7 +266,7 @@ func (h *handlers) note(r *http.Request, kind string, known bool) (string, error
 		again := done == "already"
 		// An invoice that was noted as the old draft is noted as the new one from now
 		// on, before the old one goes and takes that with it. A picture is of both, until
-		// the old one goes: when it stays, neither is without.
+		// the old one goes: one that could not be discarded still has it.
 		h.moveInvoice(r, old.ID, noted.Transaction.ID)
 		h.sharePicture(r, old.ID, noted.Transaction.ID)
 		// The new draft is there already: the one who sent the form going away does not
