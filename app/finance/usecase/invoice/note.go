@@ -159,7 +159,7 @@ func (s *Service) run(ctx context.Context, fetch model.InvoiceFetch) (repo.Invoi
 	}
 
 	// The names as the model is told them, which are one line each, and the names they are.
-	a := &asking{s: s, names: names, categories: map[string]string{}, result: &result, left: (len(ask)+batch-1)/batch + moreAsks}
+	a := &asking{s: s, fetch: fetch.ID, names: names, categories: map[string]string{}, result: &result, left: (len(ask)+batch-1)/batch + moreAsks}
 	for _, name := range names.ExpenseCategories {
 		a.categories[oneLine(name, maxName)] = name
 	}
@@ -331,6 +331,7 @@ type choice struct {
 // asking asks the model the categories of the invoices of one fetch.
 type asking struct {
 	s          *Service
+	fetch      uuid.UUID
 	names      usecase.BookkeepingContext
 	categories map[string]string
 	result     *repo.InvoiceFetchResult
@@ -352,11 +353,16 @@ func (a *asking) choose(ctx context.Context, part []found) ([]choice, error) {
 		return out, nil
 	}
 	a.left--
-	said, err := a.s.advisor.Ask(ctx, advisor.Question{System: system, Prompt: brief(a.names, part), Schema: []byte(schema)})
-	if err == nil {
+	said, err := a.s.advisor.Ask(ctx, advisor.Question{
+		System: system, Prompt: brief(a.names, part), Schema: []byte(schema), For: model.ModelForInvoices, Subject: a.fetch,
+	})
+	// One that the model declined took something too.
+	if said.Model != "" {
 		a.result.Model = said.Model
 		a.result.InputTokens += said.InputTokens
 		a.result.OutputTokens += said.OutputTokens
+	}
+	if err == nil {
 		// An answer that was cut short is no JSON to the end.
 		var read answer
 		if said.Truncated || json.Unmarshal([]byte(said.Text), &read) != nil {

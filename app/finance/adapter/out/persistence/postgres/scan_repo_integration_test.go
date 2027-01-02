@@ -97,3 +97,42 @@ func TestAScanKeepsWhatWasReadAndWhatCameOfIt(t *testing.T) {
 		}
 	}
 }
+
+// A picture without a draft goes, but not that of a scan whose drafts may be to come.
+func TestThePictureOfAScanThatIsBeingNotedIsNotDropped(t *testing.T) {
+	ctx := t.Context()
+	scans := postgres.NewScanRepo(testpg.New(t))
+	give := func(at time.Time) uuid.UUID {
+		t.Helper()
+		s := model.NewScan(uuid.New(), "max@example.com", at)
+		if err := scans.Create(ctx, s); err != nil {
+			t.Fatal(err)
+		}
+		if err := scans.KeepPicture(ctx, s.ID, repo.ScanPicture{MediaType: "image/jpeg", Data: []byte("x")}); err != nil {
+			t.Fatal(err)
+		}
+		return s.ID
+	}
+	// The database tells how long ago it was by its own clock.
+	pending, done := give(time.Now()), give(time.Now())
+	cut := give(time.Now().Add(-2 * time.Hour))
+	if ok, err := scans.Finish(ctx, done, repo.ScanResult{}, time.Now()); err != nil || !ok {
+		t.Fatalf("Finish: %v, %v", ok, err)
+	}
+	if err := scans.DropPictures(ctx); err != nil {
+		t.Fatal(err)
+	}
+	// One that is still there cannot be kept again.
+	again := func(id uuid.UUID) error {
+		return scans.KeepPicture(ctx, id, repo.ScanPicture{MediaType: "image/jpeg", Data: []byte("x")})
+	}
+	if err := again(pending); err == nil {
+		t.Error("the picture of a scan that is being noted was dropped")
+	}
+	if err := again(done); err != nil {
+		t.Errorf("the picture of a scan that is done was not dropped: %v", err)
+	}
+	if err := again(cut); err != nil {
+		t.Errorf("the picture of a scan that was cut off was not dropped: %v", err)
+	}
+}

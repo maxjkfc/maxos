@@ -61,6 +61,8 @@ type notedDraftRow struct {
 	Lines []notedDraftLine
 	// Twice is the expense that it may be once more; nil when it is like none.
 	Twice *twiceView
+	// Picture is the picture it was read off, and empty for none.
+	Picture string
 }
 
 type notedDraftLine struct {
@@ -157,6 +159,10 @@ func (h *handlers) noted(r *http.Request) (webserver.Page, error) {
 	if err != nil {
 		return webserver.Page{}, fail(err)
 	}
+	pictures, err := h.pictures(ctx)
+	if err != nil {
+		return webserver.Page{}, fail(err)
+	}
 	beyond := ""
 	if len(listed) > notedListed {
 		listed, beyond = listed[:notedListed], listed[notedListed].ID
@@ -172,6 +178,7 @@ func (h *handlers) noted(r *http.Request) (webserver.Page, error) {
 			}
 			v.Done, v.Also = "", ""
 		}
+		row.Picture = pictures[row.ID]
 		if row.Twice = twice[row.ID]; row.Twice != nil {
 			v.Twice++
 		}

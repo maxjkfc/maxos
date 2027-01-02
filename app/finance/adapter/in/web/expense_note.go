@@ -21,7 +21,8 @@ import (
 // discardWait is how long the draft that a change takes the place of is given to go.
 const discardWait = 10 * time.Second
 
-// moveWait is how long an invoice is given to go with the draft its draft was changed into.
+// moveWait is how long what a draft was noted from is given to go with the draft that it
+// was changed into.
 const moveWait = 5 * time.Second
 
 // moveInvoice has the invoice that was noted as from, if there is one, noted as to. It
@@ -35,6 +36,19 @@ func (h *handlers) moveInvoice(r *http.Request, from, to uuid.UUID) {
 	defer cancel()
 	if err := h.p.MoveInvoice.MoveInvoice(ctx, from, to); err != nil {
 		slog.ErrorContext(r.Context(), "keep the invoice with the draft that its draft was changed into", "from", from, "to", to, "err", err)
+	}
+}
+
+// sharePicture has the picture that from was read off, if it is kept, kept for to as well.
+// What is not is logged: the change is made without.
+func (h *handlers) sharePicture(r *http.Request, from, to uuid.UUID) {
+	if h.p.ShareScanPicture == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), moveWait)
+	defer cancel()
+	if err := h.p.ShareScanPicture.ShareScanPicture(ctx, from, to); err != nil {
+		slog.ErrorContext(r.Context(), "keep the picture for the draft that its draft was changed into", "from", from, "to", to, "err", err)
 	}
 }
 
@@ -251,8 +265,10 @@ func (h *handlers) note(r *http.Request, kind string, known bool) (string, error
 		// may say that it was.
 		again := done == "already"
 		// An invoice that was noted as the old draft is noted as the new one from now
-		// on, before the old one goes and takes that with it.
+		// on, before the old one goes and takes that with it. A picture is of both, until
+		// the old one goes: one that could not be discarded still has it.
 		h.moveInvoice(r, old.ID, noted.Transaction.ID)
+		h.sharePicture(r, old.ID, noted.Transaction.ID)
 		// The new draft is there already: the one who sent the form going away does not
 		// leave the old one beside it.
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), discardWait)

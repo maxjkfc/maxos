@@ -30,6 +30,7 @@ import (
 	financeinstrument "github.com/maxjkfc/maxos/app/finance/usecase/instrument"
 	financeinvoice "github.com/maxjkfc/maxos/app/finance/usecase/invoice"
 	financeledger "github.com/maxjkfc/maxos/app/finance/usecase/ledger"
+	financemodelcost "github.com/maxjkfc/maxos/app/finance/usecase/modelcost"
 	financenetworth "github.com/maxjkfc/maxos/app/finance/usecase/networth"
 	financeperiod "github.com/maxjkfc/maxos/app/finance/usecase/period"
 	financeusecase "github.com/maxjkfc/maxos/app/finance/usecase/port/in/usecase"
@@ -200,14 +201,19 @@ func ModelModule(model config.Advisor) fx.Option {
 	return ModelModuleWith(financeclaude.New(financeclaude.URL, model.Key, model.Model))
 }
 
-// ModelModuleWith is ModelModule with the model that is given.
+// ModelModuleWith is ModelModule with the model that is given. What each call costs is kept,
+// at the prices of the Claude API.
 func ModelModuleWith(model financeadvisor.Advisor) fx.Option {
 	return fx.Module("model",
 		fx.Provide(
 			fx.Annotate(financepg.NewAnalysisRepo, fx.As(new(financerepo.AnalysisRepo))),
 			fx.Annotate(financepg.NewScanRepo, fx.As(new(financerepo.ScanRepo))),
-			func() financeadvisor.Advisor { return model },
+			fx.Annotate(financepg.NewModelCallRepo, fx.As(new(financerepo.ModelCallRepo))),
+			func(calls financerepo.ModelCallRepo, clk financeclock.Clock, logger *slog.Logger) financeadvisor.Advisor {
+				return financemodelcost.NewMeter(model, financeclaude.Cost, calls, clk, logger)
+			},
 		),
+		financemodelcost.Module(),
 		financeanalysis.Module(),
 		financescan.Module(),
 	)

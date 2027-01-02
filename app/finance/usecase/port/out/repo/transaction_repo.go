@@ -153,6 +153,9 @@ type TransactionRepo interface {
 	// delete the periods first. The inbox item of the transaction, when it has one, is
 	// remembered for InboxItemDiscarded.
 	Delete(ctx context.Context, id uuid.UUID) error
+	// DropPictures deletes the pictures that drafts were read off and of which no draft is
+	// left, but those of a scan that is pending: it is called once drafts were confirmed or discarded, in their transaction.
+	DropPictures(ctx context.Context) error
 	// LockInboxItem makes any other call for the same inbox item wait until the
 	// database transaction ends, which it must be called in.
 	LockInboxItem(ctx context.Context, itemID uuid.UUID) error

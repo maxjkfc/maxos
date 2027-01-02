@@ -8,6 +8,10 @@
 # None of them writes to a database that exists.
 set -euo pipefail
 
+# The pictures of the drafts are left out: they are deleted once the drafts are dealt with,
+# and a backup would keep them. A dump names them so that they are not in it.
+left_out=(--exclude-table-data=fin_scan_picture --exclude-table-data=fin_scan_draft)
+
 pg() { docker compose exec -T postgres "$@"; }
 
 # The lines of a dump, sorted, since the order of the tables is not kept, and without
@@ -48,7 +52,7 @@ check() {
 	fill "$1" "maxos_backup_check_$$"
 	pg pg_restore --data-only -f - <"$1" | data >"$tmp/file"
 	# It warns of tables that refer to themselves, which does not matter here.
-	if ! pg pg_dump -U maxos --data-only "$aside" 2>"$tmp/errors" | data >"$tmp/restored"; then
+	if ! pg pg_dump -U maxos --data-only "${left_out[@]}" "$aside" 2>"$tmp/errors" | data >"$tmp/restored"; then
 		cat "$tmp/errors" >&2
 		return 1
 	fi
@@ -76,7 +80,7 @@ backup)
 	mkdir -p "$dir"
 	file="$dir/maxos-$(date +%Y%m%d-%H%M%S).dump"
 	unfinished="$file.part"
-	pg pg_dump -U maxos -Fc maxos >"$unfinished"
+	pg pg_dump -U maxos -Fc "${left_out[@]}" maxos >"$unfinished"
 	check "$unfinished"
 	mv "$unfinished" "$file"
 	unfinished=""

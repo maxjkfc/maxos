@@ -158,9 +158,9 @@ func TestAnAnswerThatReachedTheMostItMayBeIsSaidToBeCutShort(t *testing.T) {
 		}
 	}
 
-	declined := &api{status: http.StatusOK, answer: `{"model":"m","content":[{"type":"text","text":"我不能"}],"stop_reason":"refusal","usage":{}}`}
-	if _, err := declined.serve(t).Ask(t.Context(), advisor.Question{Prompt: "x"}); !errors.Is(err, advisor.ErrRefused) {
-		t.Errorf("a model that declines: %v, want ErrRefused", err)
+	declined := &api{status: http.StatusOK, answer: `{"model":"m","content":[{"type":"text","text":"我不能"}],"stop_reason":"refusal","usage":{"input_tokens":12,"output_tokens":3}}`}
+	if got, err := declined.serve(t).Ask(t.Context(), advisor.Question{Prompt: "x"}); !errors.Is(err, advisor.ErrRefused) || got.Text != "" || got.Model != "m" || got.InputTokens != 12 || got.OutputTokens != 3 {
+		t.Errorf("a model that declines: %+v, %v, want ErrRefused and what it took", got, err)
 	}
 	// A 200 that cannot be read is an error, not an answer of nothing.
 	garbled := &api{status: http.StatusOK, answer: `{"model":"m","content":[{"type":"text","te`}

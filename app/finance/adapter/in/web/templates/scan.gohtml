@@ -7,7 +7,7 @@
 {{end}}<p class="notice" role="status">AI 還在讀這張圖，通常不到一分鐘。這一頁每 {{.Refresh}} 秒會自己再載入一次，也可以<a href="{{.Href}}">現在就再載入</a>。</p>
 {{else}}{{if .Failed}}{{template "refused" .Failure}}{{end}}{{with .Remark}}<p class="notice">AI 說：{{.}}</p>
 {{end}}
-<h2>記成草稿的（{{len .Noted}} 筆）</h2>
+{{template "shot" .Picture}}<h2>記成草稿的（{{len .Noted}} 筆）</h2>
 {{if .Noted}}<ul class="noted">
 {{range .Noted}}<li class="card">
 {{template "scanrow" .}}
@@ -25,6 +25,6 @@
 </li>
 {{end}}</ul>
 {{end}}
-{{if .Model}}<p class="muted small ask-note">這是 AI（{{.Model}}）從圖片讀出來的，可能讀錯：確認前請對一下金額、日期與帳戶。這次用了 {{.Input}} 個輸入 token、{{.Output}} 個輸出 token。</p>
+{{if .Model}}<p class="muted small ask-note">這是 AI（{{.Model}}）從圖片讀出來的，可能讀錯：確認前請對一下金額、日期與帳戶。這次用了 {{.Input}} 個輸入 token、{{.Output}} 個輸出 token{{.Cost}}。</p>
 {{end}}{{end}}<p class="notice-more"><a href="{{.New}}">再給一張</a></p>
 {{end}}{{end}}

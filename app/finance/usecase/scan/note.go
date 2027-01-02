@@ -141,7 +141,9 @@ func (s *Service) note(ctx context.Context, scan model.Scan, picture advisor.Pic
 	if err != nil {
 		return repo.ScanResult{}, fmt.Errorf("read the names: %w", err)
 	}
-	said, err := s.advisor.Ask(ctx, advisor.Question{System: system, Prompt: brief(names), Picture: &picture, Schema: []byte(schema)})
+	said, err := s.advisor.Ask(ctx, advisor.Question{
+		System: system, Prompt: brief(names), Picture: &picture, Schema: []byte(schema), For: model.ModelForScan, Subject: scan.ID,
+	})
 	if err != nil {
 		return repo.ScanResult{}, err
 	}
@@ -154,6 +156,8 @@ func (s *Service) note(ctx context.Context, scan model.Scan, picture advisor.Pic
 		Remark: oneLine(read.Remark, maxRemark), Model: said.Model, InputTokens: said.InputTokens, OutputTokens: said.OutputTokens,
 		Entries: make([]model.ScanEntry, 0, len(read.Entries)),
 	}
+
+	kept := len(read.Entries) > 0 && s.keep(ctx, scan, picture)
 
 	// The names as the model is told them, which are one line each, and the names they
 	// are: what it chooses is looked up as it was told, and noted as it is called.
@@ -308,6 +312,9 @@ func (s *Service) note(ctx context.Context, scan model.Scan, picture advisor.Pic
 			s.logger.Error("scan: what the rule of the account gives with an entry was not noted", "scan", scan.ID, "entry", i, "expense", out.Transaction.ID, "err", out.FollowErr)
 		}
 		entry.TransactionID = &out.Transaction.ID
+		if kept {
+			s.link(ctx, scan, out.Transaction.ID)
+		}
 		result.Entries = append(result.Entries, entry)
 	}
 	return result, nil

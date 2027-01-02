@@ -123,6 +123,17 @@ type FinMatchedBalance struct {
 	CreatedAt      time.Time
 }
 
+type FinModelCall struct {
+	ID           uuid.UUID
+	Purpose      string
+	SubjectID    uuid.UUID
+	Model        string
+	InputTokens  int32
+	OutputTokens int32
+	CostUsd      decimal.NullDecimal
+	AskedAt      time.Time
+}
+
 type FinPosting struct {
 	ID            uuid.UUID
 	TransactionID uuid.UUID
@@ -170,6 +181,11 @@ type FinScan struct {
 	Actor        string
 	RequestedAt  time.Time
 	FinishedAt   *time.Time
+}
+
+type FinScanDraft struct {
+	TransactionID uuid.UUID
+	ScanID        uuid.UUID
 }
 
 type FinTransaction struct {

@@ -272,6 +272,9 @@ func TestAnAnalysisIsAskedOfTheModelWithTheFiguresOfTheMonth(t *testing.T) {
 		t.Fatalf("the model was asked %d times", len(d.asked))
 	}
 	q := d.asked[0]
+	if q.For != model.ModelForAnalysis || q.Subject != d.analyses[0].ID {
+		t.Errorf("the model is asked for %s of %s", q.For, q.Subject)
+	}
 	if !strings.Contains(q.System, "繁體中文") || !strings.Contains(q.System, "## ") {
 		t.Errorf("the model is not told how to answer:\n%s", q.System)
 	}

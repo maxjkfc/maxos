@@ -3777,6 +3777,16 @@ html:has(.entry-main .entry-submit) {
   gap: 0.75rem;
 }
 
+/* The picture that a draft was read off, opened under it: as wide as there is room for, and
+   no taller than the screen, so that the draft is not far from it. */
+.shot img {
+  display: block;
+  max-inline-size: 100%;
+  max-block-size: 80vh;
+  margin-block-start: 0.5rem;
+  border-radius: 0.5rem;
+}
+
 /* The buttons of a draft or a rule share the width of its card, and go on to a next line
    where the card is too narrow for their words. */
 .noted-actions {

@@ -143,7 +143,7 @@ func wantSameSchema(t *testing.T, name string, got, want []string) {
 // latestVersion is the version of the newest migration, which the test database is
 // at. The tests of an older migration begin at its version, by rolling the newer
 // ones back, which an empty database lets them do.
-const latestVersion = 23
+const latestVersion = 24
 
 // atVersion returns a database that has the migrations up to the version applied:
 // the template has them all, so the newer ones are rolled back.
@@ -1134,6 +1134,60 @@ func TestMigration0015GoesDownUnlessAGoalIsSet(t *testing.T) {
 		t.Fatalf("up to 0015 again: %v", err)
 	}
 	wantSameSchema(t, "the schema after up again", schema(t, pool), atFifteen)
+}
+
+// What was asked of a model before 0024 is taken over with what it cost, and 0024 goes down
+// only when nothing is kept in what it made.
+func TestMigration0024TakesOverWhatWasAskedAndGoesDownUnlessSomethingIsKept(t *testing.T) {
+	ctx := context.Background()
+	pool, provider := atVersion(t, 24)
+	if _, err := provider.DownTo(ctx, 23); err != nil {
+		t.Fatalf("down with nothing kept: %v", err)
+	}
+	for _, sql := range []string{
+		`INSERT INTO fin_scan (id, actor, requested_at, status, finished_at, model, input_tokens, output_tokens) VALUES
+			('018f0000-0000-7000-8000-000000000241', 'x', '2026-12-31 15:00Z', 'done', now(), 'claude-sonnet-5-6', 6750, 467),
+			('018f0000-0000-7000-8000-000000000242', 'x', now(), 'failed', now(), '', 0, 0)`,
+		`INSERT INTO fin_invoice_fetch (id, actor, requested_at, status, finished_at, model, input_tokens, output_tokens) VALUES
+			('018f0000-0000-7000-8000-000000000243', 'x', now(), 'done', now(), 'another', 100, 10)`,
+	} {
+		if _, err := pool.Exec(ctx, sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := provider.UpTo(ctx, 24); err != nil {
+		t.Fatalf("up to 0024: %v", err)
+	}
+	var got []string
+	rows, err := pool.Query(ctx, `SELECT concat_ws(' ', purpose, right(subject_id::text, 3), model, input_tokens, output_tokens, COALESCE(trim_scale(cost_usd)::text, '?')) FROM fin_model_call ORDER BY purpose`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var row string
+		if err := rows.Scan(&row); err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, row)
+	}
+	if want := []string{"invoices 243 another 100 10 ?", "scan 241 claude-sonnet-5-6 6750 467 0.01817"}; rows.Err() != nil || !slices.Equal(got, want) {
+		t.Errorf("taken over: %q, %v, want %q", got, rows.Err(), want)
+	}
+	if _, err := provider.DownTo(ctx, 23); err == nil {
+		t.Error("0024 went down with calls kept")
+	}
+	if v := version(t, provider); v != 24 {
+		t.Errorf("the version after the refusal is %d", v)
+	}
+	if _, err := pool.Exec(ctx, `DELETE FROM fin_model_call`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO fin_scan_picture (scan_id, media_type, data) VALUES ('018f0000-0000-7000-8000-000000000241', 'image/jpeg', 'x')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.DownTo(ctx, 23); err == nil {
+		t.Error("0024 went down with a picture kept")
+	}
 }
 
 func TestMigration0023GoesDownUnlessAFeeWasSwitchedOff(t *testing.T) {

@@ -32,7 +32,9 @@ var ErrScanPicture = errors.New("the picture is of no kind that is read, or too 
 // told with why it was not noted (ScanEntry.Skipped).
 //
 // The picture leaves this machine, with the names of the accounts and of the categories of
-// expenses, which the model chooses among. It is not kept.
+// expenses, which the model chooses among. It is kept here, as it was sent, while a draft
+// that was read off it waits, and deleted as the last of them is confirmed or discarded; one
+// that nothing was noted from is not kept at all.
 //
 // While a scan is pending no other is begun: the one that is pending is returned
 // (Already). A picture that is not taken is ErrScanPicture, an account to fall back on
@@ -66,6 +68,32 @@ type RequestScanOutput struct {
 // GetScan returns one scan, or model.ErrNotFound.
 type GetScan interface {
 	GetScan(ctx context.Context, id uuid.UUID) (Scan, error)
+}
+
+// GetScanPicture returns the picture of a scan, or model.ErrNotFound when it is not kept: no
+// draft that was read off it waits any more.
+type GetScanPicture interface {
+	GetScanPicture(ctx context.Context, id uuid.UUID) (ScanPicture, error)
+}
+
+// ScanPicture is a picture as it was sent to the model.
+type ScanPicture struct {
+	// MediaType is "image/jpeg" or "image/png".
+	MediaType string
+	Data      []byte
+}
+
+// ListScanPictures returns the drafts that the picture they were read off is kept for, each
+// with the scan of it.
+type ListScanPictures interface {
+	ListScanPictures(ctx context.Context) (map[uuid.UUID]uuid.UUID, error)
+}
+
+// ShareScanPicture has the picture that is kept for the draft from, if there is one, kept for
+// the draft to as well, which from was changed into: before from is discarded, which may
+// delete it. from has it still when it turns out that it stays.
+type ShareScanPicture interface {
+	ShareScanPicture(ctx context.Context, from, to uuid.UUID) error
 }
 
 // Scan is a picture that was given, and what came of it.

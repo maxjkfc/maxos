@@ -101,6 +101,16 @@ type Ports struct {
 	// What the pages that give a picture to a model call, on the same terms.
 	RequestScan usecase.RequestScan
 	GetScan     usecase.GetScan
+	// GetScanPicture and ListScanPictures have the pictures that drafts were read off, and
+	// ShareScanPicture has one kept for what its draft was changed into.
+	GetScanPicture   usecase.GetScanPicture
+	ListScanPictures usecase.ListScanPictures
+	ShareScanPicture usecase.ShareScanPicture
+
+	// What the page of what asking the model cost calls, on the same terms, and the pages
+	// of what it was asked for.
+	GetModelCosts usecase.GetModelCosts
+	GetModelCost  usecase.GetModelCost
 
 	// What the page of the invoices calls, on the same terms; an app has them when it
 	// has a key of where the invoices are kept as well.
@@ -208,6 +218,13 @@ func NewRegistrar(p Ports) webserver.Registrar {
 			site.PostFiles(scansHref, maxUpload, h.requestScan)
 			site.PostBody(shortcutHref, maxUpload, h.shortcutScan)
 			site.Get(scansHref+"/{id}", h.scan)
+			if p.GetScanPicture != nil {
+				site.GetFile(scansHref+"/{id}/picture", h.scanPicture)
+			}
+		}
+		if site.Writes() && p.GetModelCosts != nil {
+			site.Nav(webserver.NavItem{Order: 43, Key: navCosts, Label: "AI 花費", Href: costsHref, Icon: "coins", Group: groupSources})
+			site.Get(costsHref, h.costs)
 		}
 		if site.Writes() && p.FetchInvoices != nil && p.GetInvoices != nil && p.GetInvoiceFetch != nil {
 			site.Nav(webserver.NavItem{Order: 40, Key: navInvoices, Label: "發票", Href: invoicesHref, Icon: "receipt", Group: groupSources})
@@ -246,6 +263,7 @@ const (
 	navScan         = "scan"
 	navInvoices     = "invoices"
 	navRules        = "rules"
+	navCosts        = "costs"
 )
 
 // today is the day it is for the user, as a date at midnight UTC.

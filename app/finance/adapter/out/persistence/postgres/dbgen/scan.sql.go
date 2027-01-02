@@ -23,6 +23,25 @@ func (q *Queries) CountScansSince(ctx context.Context, requestedAt time.Time) (i
 	return count, err
 }
 
+const dropSettledPictures = `-- name: DropSettledPictures :exec
+DELETE FROM fin_scan_picture p
+WHERE NOT EXISTS (
+    SELECT 1 FROM fin_scan_draft d JOIN fin_transaction t ON t.id = d.transaction_id
+    WHERE d.scan_id = p.scan_id AND t.status = 'draft')
+  AND NOT EXISTS (
+    SELECT 1 FROM fin_scan s
+    WHERE s.id = p.scan_id AND s.status = 'pending' AND s.requested_at > now() - interval '1 hour')
+`
+
+// Not that of a scan that is still being noted, whose drafts may be to come; one that was
+// cut off is no such scan after a while. Of two transactions that settle the last two drafts
+// of a picture at the same moment, neither sees the other's: the picture is then no longer
+// shown, and goes the next time.
+func (q *Queries) DropSettledPictures(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, dropSettledPictures)
+	return err
+}
+
 const failScan = `-- name: FailScan :execrows
 UPDATE fin_scan
 SET status = 'failed', failure = $2, entries = $3, finished_at = $4
@@ -121,6 +140,26 @@ func (q *Queries) GetScan(ctx context.Context, id uuid.UUID) (FinScan, error) {
 	return i, err
 }
 
+const getScanPicture = `-- name: GetScanPicture :one
+SELECT p.media_type, p.data FROM fin_scan_picture p
+WHERE p.scan_id = $1 AND EXISTS (
+    SELECT 1 FROM fin_scan_draft d JOIN fin_transaction t ON t.id = d.transaction_id
+    WHERE d.scan_id = p.scan_id AND t.status = 'draft')
+`
+
+type GetScanPictureRow struct {
+	MediaType string
+	Data      []byte
+}
+
+// One whose drafts are all dealt with is none, though it may not be deleted yet.
+func (q *Queries) GetScanPicture(ctx context.Context, scanID uuid.UUID) (GetScanPictureRow, error) {
+	row := q.db.QueryRow(ctx, getScanPicture, scanID)
+	var i GetScanPictureRow
+	err := row.Scan(&i.MediaType, &i.Data)
+	return i, err
+}
+
 const insertScan = `-- name: InsertScan :exec
 INSERT INTO fin_scan (id, actor, requested_at)
 VALUES ($1, $2, $3)
@@ -137,6 +176,60 @@ func (q *Queries) InsertScan(ctx context.Context, arg InsertScanParams) error {
 	return err
 }
 
+const keepScanPicture = `-- name: KeepScanPicture :exec
+INSERT INTO fin_scan_picture (scan_id, media_type, data) VALUES ($1, $2, $3)
+`
+
+type KeepScanPictureParams struct {
+	ScanID    uuid.UUID
+	MediaType string
+	Data      []byte
+}
+
+func (q *Queries) KeepScanPicture(ctx context.Context, arg KeepScanPictureParams) error {
+	_, err := q.db.Exec(ctx, keepScanPicture, arg.ScanID, arg.MediaType, arg.Data)
+	return err
+}
+
+const linkScanDraft = `-- name: LinkScanDraft :exec
+INSERT INTO fin_scan_draft (transaction_id, scan_id) VALUES ($1, $2)
+`
+
+type LinkScanDraftParams struct {
+	TransactionID uuid.UUID
+	ScanID        uuid.UUID
+}
+
+func (q *Queries) LinkScanDraft(ctx context.Context, arg LinkScanDraftParams) error {
+	_, err := q.db.Exec(ctx, linkScanDraft, arg.TransactionID, arg.ScanID)
+	return err
+}
+
+const listPicturedDrafts = `-- name: ListPicturedDrafts :many
+SELECT d.transaction_id, d.scan_id FROM fin_scan_draft d
+JOIN fin_transaction t ON t.id = d.transaction_id AND t.status = 'draft'
+`
+
+func (q *Queries) ListPicturedDrafts(ctx context.Context) ([]FinScanDraft, error) {
+	rows, err := q.db.Query(ctx, listPicturedDrafts)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []FinScanDraft
+	for rows.Next() {
+		var i FinScanDraft
+		if err := rows.Scan(&i.TransactionID, &i.ScanID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockScans = `-- name: LockScans :exec
 SELECT pg_advisory_xact_lock(hashtextextended('fin_scan', 0))
 `
@@ -145,5 +238,22 @@ SELECT pg_advisory_xact_lock(hashtextextended('fin_scan', 0))
 // looks at the pictures that were given and takes one more.
 func (q *Queries) LockScans(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, lockScans)
+	return err
+}
+
+const shareScanPicture = `-- name: ShareScanPicture :exec
+INSERT INTO fin_scan_draft (transaction_id, scan_id)
+SELECT $1::uuid, scan_id FROM fin_scan_draft WHERE transaction_id = $2::uuid
+ON CONFLICT (transaction_id) DO NOTHING
+`
+
+type ShareScanPictureParams struct {
+	ToID   uuid.UUID
+	FromID uuid.UUID
+}
+
+// The picture that is kept for one draft is kept for another as well.
+func (q *Queries) ShareScanPicture(ctx context.Context, arg ShareScanPictureParams) error {
+	_, err := q.db.Exec(ctx, shareScanPicture, arg.ToID, arg.FromID)
 	return err
 }
