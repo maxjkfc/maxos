@@ -16,6 +16,7 @@ import (
 
 	"go.uber.org/fx"
 
+	"github.com/maxjkfc/maxos/app/finance/usecase/port/in/usecase"
 	financerate "github.com/maxjkfc/maxos/app/finance/usecase/port/out/rate"
 	"github.com/maxjkfc/maxos/cmd"
 )
@@ -158,9 +159,16 @@ func TestAPictureGivenOnThePagesBecomesDrafts(t *testing.T) {
 		t.Errorf("%d scans are stored as done for the owner, want 2", n)
 	}
 
+	b.spend("50", map[string]any{"area": "旅遊", "no_project": true, "lines": []any{map[string]any{"category": "飲食/午餐", "amount": "50"}}})
+	// What is found by a category is of it or of one under it.
+	for category, want := range map[string]int{"飲食/午餐": 2, "飲食": 2, "娛樂": 0} {
+		got, err := b.find.FindTransactions(t.Context(), usecase.FindTransactionsInput{Category: category})
+		if err != nil || len(got.Transactions) != want {
+			t.Errorf("%d transactions of %s, %v, want %d", len(got.Transactions), category, err, want)
+		}
+	}
 	// The next lunch is of the area that the last one was given, and the form of the draft
 	// changes it.
-	b.spend("50", map[string]any{"area": "旅遊", "no_project": true, "lines": []any{map[string]any{"category": "飲食/午餐", "amount": "50"}}})
 	model.read = `{"entries": [
 		{"kind": "expense", "date": "2026-11-13", "amount": "90", "currency": "TWD", "account": "國泰Cube 信用卡", "category": "飲食/午餐", "merchant": "麵店", "description": "乾麵"}
 	], "remark": ""}`

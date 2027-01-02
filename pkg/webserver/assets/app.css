@@ -3550,6 +3550,15 @@ main > p.small a {
 .entry-main .entry-rows select {
   width: auto;
   min-width: 0;
+  padding-inline: 0;
+  text-align: end;
+  text-align-last: end;
+  background: none;
+  border: 0;
+}
+
+.entry-main .entry-rows select:focus {
+  box-shadow: none;
 }
 
 .entry .entry-rows > .entry-check {

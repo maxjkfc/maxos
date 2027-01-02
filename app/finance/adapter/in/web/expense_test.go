@@ -984,7 +984,23 @@ func TestADraftIsChangedByNotingItAgain(t *testing.T) {
 	if res := s.send("/app/expenses", anExpense(fieldArea, "舊的")); refusedFor(res) != "gone" || !strings.Contains(res.Header.Get("Location"), "area=") {
 		t.Errorf("an area that is in use no more goes to %q", res.Header.Get("Location"))
 	}
+	n.noteErr = &usecase.UnknownNameError{What: "area", Name: "work", Ambiguous: true}
+	if res := s.send("/app/expenses", anExpense(fieldArea, "work")); refusedFor(res) != "ambiguous" {
+		t.Errorf("an area whose name is that of two goes to %q", res.Header.Get("Location"))
+	}
 	n.noteErr = nil
+	// Of a draft that has a project, none is the one of the project.
+	wantIn(t, s.page(expenseHref+"?replaces="+seqID(11).String()), `<option value="">照專案的預設領域</option>`)
+	// An income keeps its area, which its form says and has no field for; a transfer says
+	// its area where it is confirmed, though it has no category.
+	n.drafts[1].Area, n.drafts[2].Area = "工作", "家庭"
+	wantIn(t, s.page(expenseHref+"?replaces="+seqID(2).String()), "領域「工作」、沒有專案")
+	wantIn(t, s.page(notedHref), `<div class="muted small">領域：家庭</div>`)
+	n.incomes = nil
+	s.send("/app/expenses", anExpense(fieldReplaces, seqID(2).String(), fieldKind, "income", fieldCategory, "薪水", fieldAccount, "活期戶頭", fieldArea, "家庭"))
+	if len(n.incomes) != 1 || n.incomes[0].Area != "工作" {
+		t.Errorf("the change of an income noted %+v, want its area kept", n.incomes)
+	}
 	// An area or a project of the draft that is in use no more is not something to choose again.
 	n.duplicate, n.status, n.noteErr = false, "", &usecase.UnknownNameError{What: "project", Name: "東京行"}
 	if res := s.send("/app/expenses", anExpense(fieldReplaces, seqID(11).String())); refusedFor(res) != "place" {

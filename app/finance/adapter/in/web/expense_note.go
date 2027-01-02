@@ -51,7 +51,7 @@ var refusedMessages = map[refusal]string{
 	"date":      "日期要是 YYYY-MM-DD，例如 2026-11-14。",
 	"choose":    "帳戶、類別與幣別都要選。",
 	"same":      "轉出與轉入要是兩個不同的帳戶。",
-	"ambiguous": "有兩個名稱只差大小寫或空白的帳戶或類別，這裡分不出選的是哪一個。這筆請 AI 記。",
+	"ambiguous": "有兩個名稱只差大小寫或空白的帳戶、類別或領域，這裡分不出選的是哪一個。這筆請 AI 記。",
 	"gone":      "選的帳戶、類別、幣別或領域已經不能用了。請再選一次。",
 	"text":      "說明裡有不能存的字元。",
 	"rate":      "查不到這一天的匯率，這筆外幣的沒有記下來。請稍後再試，或請 AI 記並給它台幣金額。",
@@ -206,6 +206,9 @@ func (h *handlers) note(r *http.Request, kind string, known bool) (string, error
 	}
 	var name *usecase.UnknownNameError
 	if errors.As(err, &name) && name.What == "area" && kind == entryExpense && f.Has(fieldArea) {
+		if name.Ambiguous {
+			return "", refusal("ambiguous")
+		}
 		return "", refusal("gone")
 	}
 	if err != nil {

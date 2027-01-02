@@ -51,6 +51,7 @@ type books struct {
 	prices   fakeHistory
 	ledger   ledgerApp
 	invested usecase.GetInvestments
+	find     usecase.FindTransactions
 	cash     usecase.Account
 	lunch    usecase.Category
 	trip     catalogusecase.Project
@@ -70,7 +71,7 @@ func newBooks(t *testing.T) *books {
 			func() financerate.History { return b.prices },
 		),
 		cmd.InboxModule(), cmd.CatalogModule(), cmd.FinanceModule(), cmd.BookkeepingModule(), cmd.MCPModule(),
-		fx.Populate(&registry, &b.ledger, &b.invested),
+		fx.Populate(&registry, &b.ledger, &b.invested, &b.find),
 	)
 	if err := app.Err(); err != nil {
 		t.Fatalf("assemble the modules: %v", err)

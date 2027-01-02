@@ -327,6 +327,11 @@ func (s *Service) GetBookkeepingContext(ctx context.Context) (usecase.Bookkeepin
 			if p.ActivePeriod != nil {
 				project.ActiveFrom, project.ActiveTo = &p.ActivePeriod.From, &p.ActivePeriod.To
 			}
+			if p.DefaultAreaID != nil {
+				if area := nameOf(*p.DefaultAreaID, dir.areas); slices.Contains(out.Areas, area) {
+					project.DefaultArea = area
+				}
+			}
 			out.Projects = append(out.Projects, project)
 		}
 	}

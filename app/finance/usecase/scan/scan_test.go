@@ -191,7 +191,7 @@ func (d *desk) GetBookkeepingContext(context.Context) (usecase.BookkeepingContex
 		IncomeCategories:  []string{"薪水"},
 		Currencies:        []string{"JPY", "TWD"},
 		Parties:           []string{"房東"},
-		Areas:             []string{"工作", "情侶", "生活"},
+		Areas:             []string{"工作", "情侶", "生活", "拒絕的"},
 		Projects:          d.projects,
 	}, nil
 }
@@ -199,6 +199,9 @@ func (d *desk) GetBookkeepingContext(context.Context) (usecase.BookkeepingContex
 func (d *desk) NoteExpense(_ context.Context, in usecase.NoteExpenseInput) (usecase.NoteOutput, error) {
 	if err := d.refuses[in.Description]; err != nil {
 		return usecase.NoteOutput{}, err
+	}
+	if in.Area == "拒絕的" {
+		return usecase.NoteOutput{}, &usecase.UnknownNameError{What: "area", Name: in.Area, Ambiguous: true}
 	}
 	d.notes = append(d.notes, in)
 	noted := usecase.NamedTransaction{
@@ -212,7 +215,9 @@ func (d *desk) NoteExpense(_ context.Context, in usecase.NoteExpenseInput) (usec
 func (d *desk) FindTransactions(_ context.Context, in usecase.FindTransactionsInput) (usecase.FindTransactionsOutput, error) {
 	if in.Category != "" {
 		d.pastIn = append(d.pastIn, in)
-		return usecase.FindTransactionsOutput{Transactions: d.past}, d.pastErr
+		rest := d.past[min(in.Offset, len(d.past)):]
+		n := min(in.Limit, len(rest))
+		return usecase.FindTransactionsOutput{Transactions: rest[:n], HasMore: n < len(rest)}, d.pastErr
 	}
 	d.foundIn = append(d.foundIn, in)
 	var out []usecase.NamedTransaction
@@ -730,8 +735,13 @@ func TestADraftHasTheAreaOfWhatItsCategoryWasBefore(t *testing.T) {
 		"an area that is used no more": {past: slices.Concat(times(3, was("舊的")), times(1, was("生活"))), want: "生活"},
 		"none before":                  {},
 		"cannot be looked for":         {err: errors.New("the database is away")},
-		"a day of a project":           {past: times(3, was("生活")), projects: []usecase.BookkeepingProject{{Name: "東京行", ActiveFrom: &from, ActiveTo: &to}}},
-		"a day after a project":        {past: times(3, was("生活")), projects: []usecase.BookkeepingProject{{Name: "東京行", ActiveFrom: &from, ActiveTo: &from}, {Name: "沒有日期"}}, want: "生活"},
+		"a day of a project":           {past: times(3, was("生活")), projects: []usecase.BookkeepingProject{{Name: "東京行", ActiveFrom: &from, ActiveTo: &to, DefaultArea: "工作"}}},
+		"a project without an area":    {past: times(3, was("生活")), projects: []usecase.BookkeepingProject{{Name: "東京行", ActiveFrom: &from, ActiveTo: &to}}, want: "生活"},
+		"two projects at once": {past: times(3, was("生活")), projects: []usecase.BookkeepingProject{
+			{Name: "東京行", ActiveFrom: &from, ActiveTo: &to, DefaultArea: "工作"}, {Name: "搬家", ActiveFrom: &to, ActiveTo: &to, DefaultArea: "工作"}}, want: "生活"},
+		"an area that is refused": {past: times(3, was("拒絕的"))},
+		"after the first page":    {past: slices.Concat(times(usecase.MaxListLimit, was("工作", other)), times(1, was("生活"))), want: "生活"},
+		"a day after a project":   {past: times(3, was("生活")), projects: []usecase.BookkeepingProject{{Name: "東京行", ActiveFrom: &from, ActiveTo: &from, DefaultArea: "工作"}, {Name: "沒有日期"}}, want: "生活"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			d := newDesk()
@@ -743,7 +753,7 @@ func TestADraftHasTheAreaOfWhatItsCategoryWasBefore(t *testing.T) {
 			if d.notes[0].Area != c.want || d.notes[1].Area != c.want {
 				t.Errorf("the drafts have the areas %q and %q, want %q", d.notes[0].Area, d.notes[1].Area, c.want)
 			}
-			if c.projects == nil && (len(d.pastIn) != 1 || d.pastIn[0].Category != "飲食/午餐" || d.pastIn[0].Status != "confirmed" || d.pastIn[0].Kind != "expense") {
+			if c.projects == nil && len(c.past) <= usecase.MaxListLimit && (len(d.pastIn) != 1 || !d.pastIn[0].From.Equal(date(2025, 11, 14)) || !d.pastIn[0].To.Equal(date(2026, 11, 14)) || d.pastIn[0].Category != "飲食/午餐" || d.pastIn[0].Status != "confirmed" || d.pastIn[0].Kind != "expense") {
 				t.Errorf("what was before was looked for as %+v, want once", d.pastIn)
 			}
 		})

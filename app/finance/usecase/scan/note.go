@@ -267,7 +267,7 @@ func (s *Service) note(ctx context.Context, scan model.Scan, picture advisor.Pic
 		// On a day of a project the area is that of the project, which one given here would
 		// take the place of.
 		area := ""
-		if !slices.ContainsFunc(names.Projects, func(p usecase.BookkeepingProject) bool { return under(p, *entry.Day) }) {
+		if !givesArea(names.Projects, *entry.Day) {
 			guessed, looked := areas[entry.Category]
 			if !looked {
 				if guessed, err = s.usualArea(ctx, names, entry.Category); err != nil {
@@ -282,7 +282,7 @@ func (s *Service) note(ctx context.Context, scan model.Scan, picture advisor.Pic
 			area = guessed
 		}
 
-		out, err := s.books.Note.NoteExpense(ctx, usecase.NoteExpenseInput{
+		in := usecase.NoteExpenseInput{
 			NoteDetails: usecase.NoteDetails{
 				Source: source, Actor: scan.Actor,
 				// The same entry of the same scan notes once, however often it is tried.
@@ -295,7 +295,13 @@ func (s *Service) note(ctx context.Context, scan model.Scan, picture advisor.Pic
 			Account: entry.Account, Currency: entry.Currency,
 			Lines:   []usecase.NoteLine{{Category: entry.Category, Amount: *entry.Amount}},
 			Foreign: e.Abroad == "yes",
-		})
+		}
+		out, err := s.books.Note.NoteExpense(ctx, in)
+		// An area that cannot be used after all is no reason to lose the expense.
+		if unknown := (*usecase.UnknownNameError)(nil); errors.As(err, &unknown) && unknown.What == "area" {
+			in.Area = ""
+			out, err = s.books.Note.NoteExpense(ctx, in)
+		}
 		if err != nil {
 			if ctx.Err() != nil {
 				return result, fmt.Errorf("note what was read: %w", err)
@@ -317,9 +323,16 @@ func (s *Service) note(ctx context.Context, scan model.Scan, picture advisor.Pic
 	return result, nil
 }
 
-// under reports whether the day is one of the active period of the project.
-func under(p usecase.BookkeepingProject, day time.Time) bool {
-	return p.ActiveFrom != nil && p.ActiveTo != nil && !day.Before(model.DateOf(*p.ActiveFrom)) && !day.After(model.DateOf(*p.ActiveTo))
+// givesArea reports whether what is noted on the day gets an area from a project by
+// itself: from the one under way then, when there is only one and it has one to give.
+func givesArea(projects []usecase.BookkeepingProject, day time.Time) bool {
+	var under []usecase.BookkeepingProject
+	for _, p := range projects {
+		if p.ActiveFrom != nil && p.ActiveTo != nil && !day.Before(model.DateOf(*p.ActiveFrom)) && !day.After(model.DateOf(*p.ActiveTo)) {
+			under = append(under, p)
+		}
+	}
+	return len(under) == 1 && under[0].DefaultArea != ""
 }
 
 // usualArea is the area in use that most of the last confirmed expenses of the category
@@ -327,27 +340,29 @@ func under(p usecase.BookkeepingProject, day time.Time) bool {
 // empty when none has one. What the owner corrects tells from then on.
 func (s *Service) usualArea(ctx context.Context, names usecase.BookkeepingContext, category string) (string, error) {
 	since := names.Today.AddDate(-1, 0, 0)
-	page, err := s.books.Find.FindTransactions(ctx, usecase.FindTransactionsInput{
-		Status: string(model.StatusConfirmed), Kind: string(model.KindExpense), Category: category,
-		From: &since, To: &names.Today, Limit: usecase.MaxListLimit,
-	})
-	if err != nil {
-		return "", err
-	}
 	times := map[string]int{}
 	var order []string
-	looked := 0
-	for _, t := range page.Transactions {
-		// Those of a category under it are listed too, and tell of that one.
-		if t.Project != "" || !slices.Contains(names.Areas, t.Area) ||
-			!slices.ContainsFunc(t.Postings, func(p usecase.NamedPosting) bool { return p.Book == string(model.BookExpense) && p.Name == category }) {
-			continue
+	for looked, offset := 0, 0; looked < likeIt; offset += usecase.MaxListLimit {
+		page, err := s.books.Find.FindTransactions(ctx, usecase.FindTransactionsInput{
+			Status: string(model.StatusConfirmed), Kind: string(model.KindExpense), Category: category,
+			From: &since, To: &names.Today, Limit: usecase.MaxListLimit, Offset: offset,
+		})
+		if err != nil {
+			return "", err
 		}
-		if times[t.Area] == 0 {
-			order = append(order, t.Area)
+		for _, t := range page.Transactions {
+			// Those of a category under it are listed too, and tell of that one.
+			if looked == likeIt || t.Project != "" || !slices.Contains(names.Areas, t.Area) ||
+				!slices.ContainsFunc(t.Postings, func(p usecase.NamedPosting) bool { return p.Book == string(model.BookExpense) && p.Name == category }) {
+				continue
+			}
+			if times[t.Area] == 0 {
+				order = append(order, t.Area)
+			}
+			times[t.Area]++
+			looked++
 		}
-		times[t.Area]++
-		if looked++; looked == likeIt {
+		if !page.HasMore {
 			break
 		}
 	}
