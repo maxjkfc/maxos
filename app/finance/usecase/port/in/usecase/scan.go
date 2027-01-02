@@ -89,10 +89,11 @@ type ListScanPictures interface {
 	ListScanPictures(ctx context.Context) (map[uuid.UUID]uuid.UUID, error)
 }
 
-// MoveScanDraft has the picture that is kept for the draft from, if there is one, kept for
-// the draft to, which from was changed into: before from is discarded, which would delete it.
-type MoveScanDraft interface {
-	MoveScanDraft(ctx context.Context, from, to uuid.UUID) error
+// ShareScanPicture has the picture that is kept for the draft from, if there is one, kept for
+// the draft to as well, which from was changed into: before from is discarded, which may
+// delete it. from has it still when it turns out that it stays.
+type ShareScanPicture interface {
+	ShareScanPicture(ctx context.Context, from, to uuid.UUID) error
 }
 
 // Scan is a picture that was given, and what came of it.

@@ -151,9 +151,17 @@ func (r *ScanRepo) PendingSince(ctx context.Context, since time.Time) (*uuid.UUI
 }
 
 // KeepPicture implements repo.ScanRepo.
-func (r *ScanRepo) KeepPicture(ctx context.Context, id uuid.UUID, picture repo.ScanPicture, drafts []uuid.UUID) error {
-	return r.q.KeepScanPicture(ctx, dbgen.KeepScanPictureParams{ScanID: id, MediaType: picture.MediaType, Data: picture.Data, Drafts: drafts})
+func (r *ScanRepo) KeepPicture(ctx context.Context, id uuid.UUID, picture repo.ScanPicture) error {
+	return r.q.KeepScanPicture(ctx, dbgen.KeepScanPictureParams{ScanID: id, MediaType: picture.MediaType, Data: picture.Data})
 }
+
+// LinkDraft implements repo.ScanRepo.
+func (r *ScanRepo) LinkDraft(ctx context.Context, id, draft uuid.UUID) error {
+	return r.q.LinkScanDraft(ctx, dbgen.LinkScanDraftParams{ScanID: id, TransactionID: draft})
+}
+
+// DropPictures implements repo.ScanRepo.
+func (r *ScanRepo) DropPictures(ctx context.Context) error { return r.q.DropSettledPictures(ctx) }
 
 // Picture implements repo.ScanRepo.
 func (r *ScanRepo) Picture(ctx context.Context, id uuid.UUID) (repo.ScanPicture, error) {
@@ -177,9 +185,9 @@ func (r *ScanRepo) PicturedDrafts(ctx context.Context) (map[uuid.UUID]uuid.UUID,
 	return out, nil
 }
 
-// MoveDraft implements repo.ScanRepo.
-func (r *ScanRepo) MoveDraft(ctx context.Context, from, to uuid.UUID) error {
-	return r.q.MoveScanDraft(ctx, dbgen.MoveScanDraftParams{FromID: from, ToID: to})
+// SharePicture implements repo.ScanRepo.
+func (r *ScanRepo) SharePicture(ctx context.Context, from, to uuid.UUID) error {
+	return r.q.ShareScanPicture(ctx, dbgen.ShareScanPictureParams{FromID: from, ToID: to})
 }
 
 func scanOf(row dbgen.FinScan) (model.Scan, error) {

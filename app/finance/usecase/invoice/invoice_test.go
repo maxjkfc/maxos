@@ -461,6 +461,9 @@ func TestTheNewInvoicesSinceTheDayAreNotedAsDrafts(t *testing.T) {
 
 	// The model is told the categories and of each invoice the seller, what was bought and
 	// the amount: no number, no day and no account.
+	if len(d.asked) > 0 && (d.asked[0].For != model.ModelForInvoices || d.asked[0].Subject != d.fetches[0].ID) {
+		t.Errorf("the model is asked for %s of %s", d.asked[0].For, d.asked[0].Subject)
+	}
 	if len(d.asked) != 1 || len(d.asked[0].Schema) == 0 || d.asked[0].Picture != nil {
 		t.Fatalf("the model was asked %d times", len(d.asked))
 	}

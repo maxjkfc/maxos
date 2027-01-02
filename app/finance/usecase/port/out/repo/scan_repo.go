@@ -45,14 +45,18 @@ type ScanRepo interface {
 	// PendingSince returns the last scan asked for at since or after it that is still
 	// pending, or nil when there is none.
 	PendingSince(ctx context.Context, since time.Time) (*uuid.UUID, error)
-	// KeepPicture keeps the picture of a scan for the drafts, unless none of them is a
-	// draft any more. It goes with the last of them: TransactionRepo.DropPictures.
-	KeepPicture(ctx context.Context, id uuid.UUID, picture ScanPicture, drafts []uuid.UUID) error
+	// KeepPicture keeps the picture of a scan that is pending, and LinkDraft has it kept for
+	// a draft that was read off it. It goes with the last of them (DropPictures).
+	KeepPicture(ctx context.Context, id uuid.UUID, picture ScanPicture) error
+	LinkDraft(ctx context.Context, id, draft uuid.UUID) error
+	// DropPictures deletes the pictures of which no draft is left, but those of a scan that
+	// is pending, as TransactionRepo.DropPictures does.
+	DropPictures(ctx context.Context) error
 	// Picture returns the picture of a scan, or model.ErrNotFound when none is kept.
 	Picture(ctx context.Context, id uuid.UUID) (ScanPicture, error)
 	// PicturedDrafts returns the scan of each draft that a picture is kept for.
 	PicturedDrafts(ctx context.Context) (map[uuid.UUID]uuid.UUID, error)
-	// MoveDraft has the picture that is kept for the draft from, if there is one, kept for
-	// to.
-	MoveDraft(ctx context.Context, from, to uuid.UUID) error
+	// SharePicture has the picture that is kept for the draft from, if there is one, kept for
+	// to as well.
+	SharePicture(ctx context.Context, from, to uuid.UUID) error
 }

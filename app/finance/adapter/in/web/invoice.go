@@ -159,9 +159,7 @@ func (h *handlers) invoices(r *http.Request) (webserver.Page, error) {
 		}
 		if last.Model != "" {
 			v.Model, v.Input, v.Output = last.Model, countText(last.InputTokens), countText(last.OutputTokens)
-			if v.Cost, err = h.costOf(r.Context(), last.ID); err != nil {
-				return webserver.Page{}, fail(err)
-			}
+			v.Cost = h.costOf(r.Context(), last.ID)
 		}
 		switch last.Status {
 		case string(model.AnalysisDone):

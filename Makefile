@@ -74,13 +74,14 @@ test-db: up
 
 # Makes maxos_trial, a copy of the real database to try the bookkeeping tools on
 # (MAXOS_DB_NAME in .env). It fails when there is one already: drop it first. The
+# pictures of the drafts are left out, as of a backup: nothing deletes them there. The
 # service is stopped, so that it does not migrate the copy before it is filled: start it
 # again afterwards.
 trial-db: up
 	docker compose stop maxos
 	docker compose exec -T postgres createdb -U maxos maxos_trial
 	docker compose exec -T postgres sh -c \
-		'set -o pipefail; pg_dump -U maxos -Fc maxos | pg_restore -U maxos -d maxos_trial --exit-on-error' \
+		'set -o pipefail; pg_dump -U maxos -Fc --exclude-table-data=fin_scan_picture --exclude-table-data=fin_scan_draft maxos | pg_restore -U maxos -d maxos_trial --exit-on-error' \
 		|| { docker compose exec -T postgres dropdb -U maxos --force maxos_trial; exit 1; }
 
 # Writes the real ledger to a file in MAXOS_BACKUP_DIR (default ~/maxos-backups) and checks

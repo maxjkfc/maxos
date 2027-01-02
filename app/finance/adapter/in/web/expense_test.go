@@ -47,6 +47,7 @@ type notes struct {
 	// moves are the invoices that were moved, each with how many drafts were discarded
 	// before it, and moveErr what moving one answers.
 	moves   []invoiceMove
+	shares  []invoiceMove
 	moveErr error
 }
 
@@ -58,6 +59,12 @@ type invoiceMove struct {
 func (n *notes) MoveInvoice(_ context.Context, from, to uuid.UUID) error {
 	n.moves = append(n.moves, invoiceMove{from: from, to: to, discarded: len(n.discarded)})
 	return n.moveErr
+}
+
+// ShareScanPicture keeps what was asked of it with the moves of the invoices.
+func (n *notes) ShareScanPicture(_ context.Context, from, to uuid.UUID) error {
+	n.shares = append(n.shares, invoiceMove{from: from, to: to, discarded: len(n.discarded)})
+	return nil
 }
 
 func (n *notes) NoteExpense(_ context.Context, in usecase.NoteExpenseInput) (usecase.NoteOutput, error) {
@@ -114,7 +121,7 @@ func (f *fake) writingSite(t *testing.T, n *notes, more ...func(*Ports)) *site {
 	t.Helper()
 	p := f.ports()
 	p.NoteExpense, p.NoteIncome, p.NoteTransfer, p.ListNotedDrafts, p.ConfirmNotedDrafts, p.DiscardNotedDraft = n, n, n, n, n, n
-	p.MoveInvoice = n
+	p.MoveInvoice, p.ShareScanPicture = n, n
 	for _, add := range more {
 		add(&p)
 	}
@@ -904,9 +911,13 @@ func TestADraftIsChangedByNotingItAgain(t *testing.T) {
 	n.moveErr = nil
 	// The draft is confirmed meanwhile: it is left, and the page says that both are there.
 	// The invoice stays with it: it is moved back.
-	n.draftErr = model.ErrNotDraft
+	n.draftErr, n.shares = model.ErrNotDraft, nil
 	if done := change(); done != "kept" || !slices.Equal(n.moves, []invoiceMove{there, back}) {
 		t.Errorf("a change of a draft that was confirmed meanwhile: %s, moved %v, want kept, there and back", done, n.moves)
+	}
+	// The picture is of both, and is not taken back from the new one, which waits.
+	if !slices.Equal(n.shares, []invoiceMove{there}) {
+		t.Errorf("the picture is shared %v, want with the new draft and not back", n.shares)
 	}
 	// It went between being found and being discarded: there may be two now, and that is said.
 	n.draftErr, n.gone = nil, true

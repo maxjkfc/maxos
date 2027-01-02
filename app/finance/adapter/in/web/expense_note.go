@@ -25,22 +25,30 @@ const discardWait = 10 * time.Second
 // was changed into.
 const moveWait = 5 * time.Second
 
-// moveOrigin has the invoice that was noted as from, and the picture that from was read
-// off, if there is one, be of the draft to. It is not what the change is for: one that is
-// not moved is logged, and the page of the invoices tells it as one whose draft is gone; a
-// picture goes with the draft it is of.
-func (h *handlers) moveOrigin(r *http.Request, from, to uuid.UUID) {
+// moveInvoice has the invoice that was noted as from, if there is one, noted as to. It
+// is not what the change is for: one that is not moved is logged, and the page of the
+// invoices tells it as one whose draft is gone.
+func (h *handlers) moveInvoice(r *http.Request, from, to uuid.UUID) {
+	if h.p.MoveInvoice == nil {
+		return
+	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), moveWait)
 	defer cancel()
-	if h.p.MoveInvoice != nil {
-		if err := h.p.MoveInvoice.MoveInvoice(ctx, from, to); err != nil {
-			slog.ErrorContext(r.Context(), "keep the invoice with the draft that its draft was changed into", "from", from, "to", to, "err", err)
-		}
+	if err := h.p.MoveInvoice.MoveInvoice(ctx, from, to); err != nil {
+		slog.ErrorContext(r.Context(), "keep the invoice with the draft that its draft was changed into", "from", from, "to", to, "err", err)
 	}
-	if h.p.MoveScanDraft != nil {
-		if err := h.p.MoveScanDraft.MoveScanDraft(ctx, from, to); err != nil {
-			slog.ErrorContext(r.Context(), "keep the picture with the draft that its draft was changed into", "from", from, "to", to, "err", err)
-		}
+}
+
+// sharePicture has the picture that from was read off, if it is kept, kept for to as well.
+// What is not is logged: the change is made without.
+func (h *handlers) sharePicture(r *http.Request, from, to uuid.UUID) {
+	if h.p.ShareScanPicture == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), moveWait)
+	defer cancel()
+	if err := h.p.ShareScanPicture.ShareScanPicture(ctx, from, to); err != nil {
+		slog.ErrorContext(r.Context(), "keep the picture for the draft that its draft was changed into", "from", from, "to", to, "err", err)
 	}
 }
 
@@ -256,9 +264,11 @@ func (h *handlers) note(r *http.Request, kind string, known bool) (string, error
 		// again is whether the key noted before: nothing was noted now, and no outcome
 		// may say that it was.
 		again := done == "already"
-		// What the old draft was noted from, an invoice or a picture, is that of the new
-		// one from now on, before the old one goes and takes that with it.
-		h.moveOrigin(r, old.ID, noted.Transaction.ID)
+		// An invoice that was noted as the old draft is noted as the new one from now
+		// on, before the old one goes and takes that with it. A picture is of both, until
+		// the old one goes: when it stays, neither is without.
+		h.moveInvoice(r, old.ID, noted.Transaction.ID)
+		h.sharePicture(r, old.ID, noted.Transaction.ID)
 		// The new draft is there already: the one who sent the form going away does not
 		// leave the old one beside it.
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), discardWait)
@@ -269,7 +279,7 @@ func (h *handlers) note(r *http.Request, kind string, known bool) (string, error
 		if refused {
 			// The old one stays, as what the invoice was noted as: it may be confirmed,
 			// and the new draft is the one the owner is told to look at.
-			h.moveOrigin(r, noted.Transaction.ID, old.ID)
+			h.moveInvoice(r, noted.Transaction.ID, old.ID)
 		}
 		switch {
 		case err == nil && discarded && again:

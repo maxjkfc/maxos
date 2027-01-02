@@ -356,10 +356,13 @@ func (a *asking) choose(ctx context.Context, part []found) ([]choice, error) {
 	said, err := a.s.advisor.Ask(ctx, advisor.Question{
 		System: system, Prompt: brief(a.names, part), Schema: []byte(schema), For: model.ModelForInvoices, Subject: a.fetch,
 	})
-	if err == nil {
+	// One that the model declined took something too.
+	if said.Model != "" {
 		a.result.Model = said.Model
 		a.result.InputTokens += said.InputTokens
 		a.result.OutputTokens += said.OutputTokens
+	}
+	if err == nil {
 		// An answer that was cut short is no JSON to the end.
 		var read answer
 		if said.Truncated || json.Unmarshal([]byte(said.Text), &read) != nil {

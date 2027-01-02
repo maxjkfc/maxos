@@ -433,9 +433,7 @@ func (h *handlers) scan(r *http.Request) (webserver.Page, error) {
 	switch s.Status {
 	case string(model.AnalysisDone):
 		v.Model, v.Input, v.Output = s.Model, countText(s.InputTokens), countText(s.OutputTokens)
-		if v.Cost, err = h.costOf(r.Context(), s.ID); err != nil {
-			return webserver.Page{}, fail(err)
-		}
+		v.Cost = h.costOf(r.Context(), s.ID)
 	case string(model.AnalysisFailed):
 		v.Failed, v.Failure = true, scanFailure(s.Failure)
 	default:

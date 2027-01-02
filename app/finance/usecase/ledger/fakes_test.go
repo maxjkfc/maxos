@@ -248,8 +248,6 @@ func (f *fakeTransactions) SetStatus(ctx context.Context, id uuid.UUID, status m
 	return txn, nil
 }
 
-// Delete deletes the transaction, which the table does not let be the origin of a
-// plan while a period of the plan is stored.
 func (f *fakeTransactions) DropPictures(ctx context.Context) error {
 	if !inTx(ctx) {
 		return errNotInTx
@@ -257,6 +255,8 @@ func (f *fakeTransactions) DropPictures(ctx context.Context) error {
 	return nil
 }
 
+// Delete deletes the transaction, which the table does not let be the origin of a
+// plan while a period of the plan is stored.
 func (f *fakeTransactions) Delete(ctx context.Context, id uuid.UUID) error {
 	if !inTx(ctx) {
 		return errNotInTx

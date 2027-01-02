@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"net/http"
 
 	"github.com/google/uuid"
@@ -41,28 +42,33 @@ func spendText(s usecase.ModelSpend) string {
 // costOf says what was asked for one analysis, scan or fetch cost, as the end of a
 // sentence; empty when that is not known. It is not what the page is for: when it cannot be
 // had, the page is without it.
-func (h *handlers) costOf(ctx context.Context, subject uuid.UUID) (string, error) {
+func (h *handlers) costOf(ctx context.Context, subject uuid.UUID) string {
 	if h.p.GetModelCost == nil {
-		return "", nil
+		return ""
 	}
 	spend, err := h.p.GetModelCost.GetModelCost(ctx, subject)
-	if err != nil || spend.Calls == spend.Unpriced {
-		return "", err
+	if err != nil {
+		slog.ErrorContext(ctx, "get what asking the model cost", "subject", subject, "err", err)
+		return ""
 	}
-	return "，照公告價約 " + costText(spend.Cost) + " 美元", nil
+	if spend.Calls == spend.Unpriced {
+		return ""
+	}
+	return "，照公告價約 " + costText(spend.Cost) + " 美元"
 }
 
 // costsView is the page of what asking the model cost.
 type costsView struct {
 	// Month is this month, Total what its calls cost, and Calls how many they are.
 	Month, Total, Calls string
-	// Unpriced is how many calls of the months are in no sum; empty for none.
+	// Unpriced is how many calls of this month are in no sum; empty for none.
 	Unpriced string
 	Months   []costMonthRow
 	Recent   []costCallRow
 }
 
-type costMonthRow struct{ Month, Calls, Scan, Invoices, Analysis, Total string }
+// costMonthRow is a month. Unpriced is how many of its calls are in no sum; empty for none.
+type costMonthRow struct{ Month, Scan, Invoices, Analysis, Total, Unpriced string }
 
 type costCallRow struct{ At, Purpose, Href, Model, Input, Output, Cost string }
 
@@ -79,22 +85,20 @@ func (h *handlers) costs(r *http.Request) (webserver.Page, error) {
 		return webserver.Page{}, fail(err)
 	}
 	var v costsView
-	unpriced := 0
 	for i, m := range got.Months {
 		row := costMonthRow{
-			Month: webserver.FormatMonth(m.Month), Calls: countText(m.Calls), Total: spendText(m.ModelSpend),
+			Month: webserver.FormatMonth(m.Month), Total: spendText(m.ModelSpend),
 			Scan: spendText(m.Scan), Invoices: spendText(m.Invoices), Analysis: spendText(m.Analysis),
 		}
-		if i == 0 {
-			v.Month, v.Calls, v.Total = row.Month, row.Calls, costText(m.Cost)
+		if m.Unpriced > 0 {
+			row.Unpriced = countText(m.Unpriced)
 		}
-		unpriced += m.Unpriced
+		if i == 0 {
+			v.Month, v.Calls, v.Total, v.Unpriced = row.Month, countText(m.Calls), costText(m.Cost), row.Unpriced
+		}
 		if m.Calls > 0 {
 			v.Months = append(v.Months, row)
 		}
-	}
-	if unpriced > 0 {
-		v.Unpriced = countText(unpriced)
 	}
 	for _, c := range got.Recent {
 		row := costCallRow{

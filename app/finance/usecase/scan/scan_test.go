@@ -145,17 +145,29 @@ func (d *desk) Fail(_ context.Context, id uuid.UUID, why model.AnalysisFailure, 
 	return true, nil
 }
 
-func (d *desk) KeepPicture(_ context.Context, id uuid.UUID, picture repo.ScanPicture, drafts []uuid.UUID) error {
-	if s := d.find(id); s == nil || s.Status != model.AnalysisPending {
-		return errors.New("the picture is kept after the scan is done")
-	}
+func (d *desk) KeepPicture(_ context.Context, id uuid.UUID, picture repo.ScanPicture) error {
 	if d.keepErr != nil {
 		return d.keepErr
 	}
-	if d.kept == nil {
-		d.kept, d.keptFor = map[uuid.UUID]repo.ScanPicture{}, map[uuid.UUID][]uuid.UUID{}
+	d.kept, d.keptFor = map[uuid.UUID]repo.ScanPicture{id: picture}, map[uuid.UUID][]uuid.UUID{}
+	return nil
+}
+
+func (d *desk) LinkDraft(_ context.Context, id, draft uuid.UUID) error {
+	if _, ok := d.kept[id]; !ok {
+		return errors.New("no such picture")
 	}
-	d.kept[id], d.keptFor[id] = picture, drafts
+	d.keptFor[id] = append(d.keptFor[id], draft)
+	return nil
+}
+
+// DropPictures drops those without a draft, of scans that are over.
+func (d *desk) DropPictures(context.Context) error {
+	for id := range d.kept {
+		if s := d.find(id); s.Status != model.AnalysisPending && len(d.keptFor[id]) == 0 {
+			delete(d.kept, id)
+		}
+	}
 	return nil
 }
 
@@ -168,7 +180,7 @@ func (d *desk) Picture(_ context.Context, id uuid.UUID) (repo.ScanPicture, error
 
 func (d *desk) PicturedDrafts(context.Context) (map[uuid.UUID]uuid.UUID, error) { return nil, nil }
 
-func (d *desk) MoveDraft(context.Context, uuid.UUID, uuid.UUID) error { return nil }
+func (d *desk) SharePicture(context.Context, uuid.UUID, uuid.UUID) error { return nil }
 
 func (d *desk) Get(_ context.Context, id uuid.UUID) (model.Scan, error) {
 	if s := d.find(id); s != nil {

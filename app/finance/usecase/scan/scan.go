@@ -49,7 +49,7 @@ type Books struct {
 }
 
 // Service implements usecase.RequestScan, GetScan, GetScanPicture, ListScanPictures and
-// MoveScanDraft.
+// ShareScanPicture.
 type Service struct {
 	repo    repo.ScanRepo
 	tx      tx.Transactor
@@ -66,7 +66,7 @@ var (
 	_ usecase.GetScan          = (*Service)(nil)
 	_ usecase.GetScanPicture   = (*Service)(nil)
 	_ usecase.ListScanPictures = (*Service)(nil)
-	_ usecase.MoveScanDraft    = (*Service)(nil)
+	_ usecase.ShareScanPicture = (*Service)(nil)
 )
 
 // New returns the use cases. A picture is read in a goroutine of its own.
@@ -75,7 +75,7 @@ func New(r repo.ScanRepo, t tx.Transactor, a advisor.Advisor, books Books, clk c
 }
 
 // Module provides the use cases to the Fx graph as usecase.RequestScan, GetScan,
-// GetScanPicture, ListScanPictures and MoveScanDraft, backed by one Service. It needs a repo.ScanRepo, a tx.Transactor, an advisor.Advisor, the use
+// GetScanPicture, ListScanPictures and ShareScanPicture, backed by one Service. It needs a repo.ScanRepo, a tx.Transactor, an advisor.Advisor, the use
 // cases of Books, the clock and the logger.
 func Module() fx.Option {
 	return fx.Provide(fx.Annotate(
@@ -91,7 +91,7 @@ func Module() fx.Option {
 		fx.As(new(usecase.GetScan)),
 		fx.As(new(usecase.GetScanPicture)),
 		fx.As(new(usecase.ListScanPictures)),
-		fx.As(new(usecase.MoveScanDraft)),
+		fx.As(new(usecase.ShareScanPicture)),
 	))
 }
 
@@ -151,9 +151,10 @@ func (s *Service) RequestScan(ctx context.Context, in usecase.RequestScanInput) 
 func (s *Service) read(scan model.Scan, picture advisor.Picture, fallback string) {
 	ctx, cancel := context.WithTimeout(context.Background(), readTimeout)
 	defer cancel()
+	// Once the scan is over, whatever came of it.
+	defer s.drop()
 
 	result, err := s.note(ctx, scan, picture, fallback)
-	s.keep(scan, picture, noted(result.Entries))
 	why := advisor.WhyNot(err)
 	if errors.Is(err, errUnread) {
 		why = model.AnalysisFailedUnread
@@ -175,21 +176,30 @@ func (s *Service) read(scan model.Scan, picture advisor.Picture, fallback string
 	}
 }
 
-// keep keeps the picture beside the drafts that were read off it, before the scan is done
-// and the owner is told of them. A picture that nothing was noted from is not kept, and one
-// that could not be is no reason for the scan to fail.
-func (s *Service) keep(scan model.Scan, picture advisor.Picture, noted []model.ScanEntry) {
-	if len(noted) == 0 {
-		return
+// keep keeps the picture, before anything is noted from it: a draft can be dealt with the
+// moment it is noted. It reports whether it did, which is no reason for the scan to fail.
+func (s *Service) keep(ctx context.Context, scan model.Scan, picture advisor.Picture) bool {
+	err := s.repo.KeepPicture(ctx, scan.ID, repo.ScanPicture(picture))
+	if err != nil {
+		s.logger.Error("scan: the picture was not kept", "scan", scan.ID, "err", err)
 	}
-	drafts := make([]uuid.UUID, len(noted))
-	for i, e := range noted {
-		drafts[i] = *e.TransactionID
+	return err == nil
+}
+
+// link has the picture kept for a draft that was noted from it.
+func (s *Service) link(ctx context.Context, scan model.Scan, draft uuid.UUID) {
+	if err := s.repo.LinkDraft(ctx, scan.ID, draft); err != nil {
+		s.logger.Warn("scan: the picture is not kept for a draft", "scan", scan.ID, "draft", draft, "err", err)
 	}
+}
+
+// drop deletes the picture of a scan that is over when nothing was noted from it, or what was
+// is dealt with already.
+func (s *Service) drop() {
 	ctx, cancel := context.WithTimeout(context.Background(), storeTimeout)
 	defer cancel()
-	if err := s.repo.KeepPicture(ctx, scan.ID, repo.ScanPicture(picture), drafts); err != nil {
-		s.logger.Error("scan: the picture was not kept", "scan", scan.ID, "err", err)
+	if err := s.repo.DropPictures(ctx); err != nil {
+		s.logger.Error("scan: the pictures that are not needed were not deleted", "err", err)
 	}
 }
 
@@ -245,9 +255,9 @@ func (s *Service) ListScanPictures(ctx context.Context) (map[uuid.UUID]uuid.UUID
 	return scans, nil
 }
 
-// MoveScanDraft implements usecase.MoveScanDraft.
-func (s *Service) MoveScanDraft(ctx context.Context, from, to uuid.UUID) error {
-	if err := s.repo.MoveDraft(ctx, from, to); err != nil {
+// ShareScanPicture implements usecase.ShareScanPicture.
+func (s *Service) ShareScanPicture(ctx context.Context, from, to uuid.UUID) error {
+	if err := s.repo.SharePicture(ctx, from, to); err != nil {
 		return fmt.Errorf("keep the picture of a draft that was changed: %w", err)
 	}
 	return nil

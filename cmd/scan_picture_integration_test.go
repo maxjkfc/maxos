@@ -73,6 +73,7 @@ func TestThePictureOfADraftIsKeptUntilTheLastIsDealtWith(t *testing.T) {
 
 	// Changed, the new draft has the picture of the old.
 	first := draftForm.FindStringSubmatch(drafts)[1]
+	kept(1, "with two drafts")
 	edit := get("/app/expenses/new?replaces=" + first)
 	if !strings.Contains(edit, shown) {
 		t.Errorf("the form of a draft does not show its picture:\n%s", edit)
@@ -118,30 +119,25 @@ func TestThePictureOfADraftIsKeptUntilTheLastIsDealtWith(t *testing.T) {
 
 	// The other way round: the last one is confirmed.
 	model.read = `{"entries": [{"kind": "expense", "date": "2026-11-10", "amount": "77", "currency": "TWD", "account": "國泰Cube 信用卡", "category": "飲食/午餐", "merchant": "", "description": "麵"}], "remark": ""}`
-	give()
+	second := give()
 	kept(1, "with a draft")
-	// Two moments that settle the last drafts do not see each other: what is left is not shown.
-	id := waiting()
-	if _, err := b.pool.Exec(t.Context(), `UPDATE fin_transaction SET status = 'confirmed', confirmed_at = now() WHERE id = $1`, id); err != nil {
+	// Two moments that settle the last drafts do not see each other: what is left is not
+	// shown, and goes the next time.
+	if _, err := b.pool.Exec(t.Context(), `UPDATE fin_transaction SET status = 'confirmed', confirmed_at = now() WHERE id = $1`, waiting()); err != nil {
 		t.Fatal(err)
 	}
-	give() // Nothing new: it is there already.
-	if n := b.count(`SELECT count(*) FROM fin_scan_picture`); n != 1 {
-		t.Errorf("%d pictures, want the one that is left and none of a scan that noted nothing", n)
-	}
-	var left string
-	if err := b.pool.QueryRow(t.Context(), `SELECT scan_id::text FROM fin_scan_picture`).Scan(&left); err != nil {
-		t.Fatal(err)
-	}
-	if rec := served(pages, servedRequest("GET", "/app/scans/"+left+"/picture")); rec.Code != http.StatusNotFound {
+	kept(1, "that no draft waits for")
+	if rec := served(pages, servedRequest("GET", second+"/picture")); rec.Code != http.StatusNotFound {
 		t.Errorf("a picture whose drafts are dealt with: %d, want 404", rec.Code)
 	}
 	b.spend("5", nil)
 	kept(0, "after the next that is confirmed")
+	give() // Nothing new: it is there already.
+	kept(0, "of a scan that noted nothing")
 
 	// Three readings, of a model whose price is not known.
 	costs := get("/app/costs")
-	for _, want := range []string{"問了 3 次", "有 3 次用的模型不知道單價", `<a href="` + scan + `">圖片記帳</a>`, "輸入 1,500、輸出 120 token", "不明 美元"} {
+	for _, want := range []string{"問了 3 次", "其中 3 次用的模型不知道單價", `<a href="` + scan + `">圖片記帳</a>`, "輸入 1,500、輸出 120 token", "不明 美元"} {
 		if !strings.Contains(costs, want) {
 			t.Errorf("the page of the costs lacks %q:\n%s", want, costs)
 		}

@@ -3,15 +3,14 @@
 <section class="card hero" aria-labelledby="cost-month">
 <h2 class="card-title" id="cost-month">{{.Month}} 的花費</h2>
 <p class="hero-figure"><span class="num">{{.Total}}</span> 美元</p>
-<p class="muted small">問了 {{.Calls}} 次。</p>
+<p class="muted small">問了 {{.Calls}} 次。{{with .Unpriced}}其中 {{.}} 次用的模型不知道單價，沒有算進去。{{end}}</p>
 </section>
-{{with .Unpriced}}<p class="notice">有 {{.}} 次用的模型不知道單價，沒有算進合計。</p>
-{{end}}{{if .Months}}<div class="table-wrap compact">
+{{if .Months}}<div class="table-wrap compact">
 <table>
 <caption>每個月的花費（美元）</caption>
 <thead><tr><th scope="col">月份</th><th scope="col" class="num">圖片</th><th scope="col" class="num">發票</th><th scope="col" class="num">分析</th><th scope="col" class="num">合計</th></tr></thead>
 <tbody>
-{{range .Months}}<tr><th scope="row">{{.Month}}</th><td class="num">{{.Scan}}</td><td class="num">{{.Invoices}}</td><td class="num">{{.Analysis}}</td><td class="num">{{.Total}}</td></tr>
+{{range .Months}}<tr><th scope="row">{{.Month}}</th><td class="num">{{.Scan}}</td><td class="num">{{.Invoices}}</td><td class="num">{{.Analysis}}</td><td class="num">{{.Total}}{{with .Unpriced}}<br><span class="muted small">{{.}} 次不明</span>{{end}}</td></tr>
 {{end}}</tbody>
 </table>
 </div>

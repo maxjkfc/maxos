@@ -102,10 +102,10 @@ type Ports struct {
 	RequestScan usecase.RequestScan
 	GetScan     usecase.GetScan
 	// GetScanPicture and ListScanPictures have the pictures that drafts were read off, and
-	// MoveScanDraft keeps one with the draft that its draft was changed into.
+	// ShareScanPicture has one kept for what its draft was changed into.
 	GetScanPicture   usecase.GetScanPicture
 	ListScanPictures usecase.ListScanPictures
-	MoveScanDraft    usecase.MoveScanDraft
+	ShareScanPicture usecase.ShareScanPicture
 
 	// What the page of what asking the model cost calls, on the same terms, and the pages
 	// of what it was asked for.

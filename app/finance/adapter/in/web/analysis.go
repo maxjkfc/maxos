@@ -209,9 +209,7 @@ func (h *handlers) analysis(r *http.Request) (webserver.Page, error) {
 	case string(model.AnalysisDone):
 		v.Blocks, v.Truncated = blocksOf(a.Answer), a.Truncated
 		v.Model, v.Input, v.Output = a.Model, countText(a.InputTokens), countText(a.OutputTokens)
-		if v.Cost, err = h.costOf(r.Context(), a.ID); err != nil {
-			return webserver.Page{}, fail(err)
-		}
+		v.Cost = h.costOf(r.Context(), a.ID)
 	case string(model.AnalysisFailed):
 		v.Failed = true
 		if v.Failure = analysisFailures[a.Failure]; v.Failure == "" {
