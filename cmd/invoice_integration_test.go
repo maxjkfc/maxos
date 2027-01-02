@@ -15,6 +15,7 @@ import (
 	"go.uber.org/fx"
 	"go.uber.org/fx/fxtest"
 
+	catalogusecase "github.com/maxjkfc/maxos/app/catalog/usecase/port/in/usecase"
 	financeinvoice "github.com/maxjkfc/maxos/app/finance/usecase/invoice"
 	financeusecase "github.com/maxjkfc/maxos/app/finance/usecase/port/in/usecase"
 	financeinvoices "github.com/maxjkfc/maxos/app/finance/usecase/port/out/invoices"
@@ -80,6 +81,11 @@ func TestTheInvoicesFetchedOnThePagesBecomeDrafts(t *testing.T) {
 	if rec := served(pages, fetch("not-the-token")); rec.Code != http.StatusForbidden {
 		t.Errorf("a fetch without the token: %d, want 403", rec.Code)
 	}
+	// A lunch of before tells the area of the next.
+	made(b.ledger.CreateArea.CreateArea(t.Context(), catalogusecase.CreateAreaInput{Name: "日常"}))
+	b.spend("1", map[string]any{"area": "日常", "date": "2026-10-01"})
+	before := b.balances()
+
 	fetched := func() string {
 		t.Helper()
 		rec := served(pages, fetch(token[1]))
@@ -124,12 +130,12 @@ func TestTheInvoicesFetchedOnThePagesBecomeDrafts(t *testing.T) {
 	if n := b.count(`SELECT count(*) FROM fin_transaction WHERE status = 'draft'`); n != 1 {
 		t.Fatalf("%d drafts, want the one", n)
 	}
-	if got := b.balances(); len(got) != 0 {
+	if got := b.balances(); !slices.Equal(got, before) {
 		t.Errorf("the accounts hold %v before anything is confirmed", got)
 	}
 	drafts := served(pages, servedRequest("GET", "/app/expenses/drafts")).Body.String()
 	id := draftForm.FindStringSubmatch(drafts)
-	if id == nil || !strings.Contains(drafts, "池上便當 招牌便當") || !strings.Contains(drafts, "replaces="+id[1]) {
+	if id == nil || !strings.Contains(drafts, "池上便當 招牌便當") || !strings.Contains(drafts, "類別：飲食/午餐・領域：日常") || !strings.Contains(drafts, "replaces="+id[1]) {
 		t.Fatalf("the draft is not where drafts are confirmed and changed:\n%s", drafts)
 	}
 	if n := b.count(`SELECT count(*) FROM inbox_item WHERE source = 'invoice' AND payload::text LIKE '%從發票抓下%AB00000001%135%'`); n != 1 {
@@ -144,8 +150,8 @@ func TestTheInvoicesFetchedOnThePagesBecomeDrafts(t *testing.T) {
 	if !strings.Contains(again, "找到 0 張新發票") || len(model.questions()) != 1 {
 		t.Errorf("fetched again, the model was asked %d times:\n%s", len(model.questions()), again)
 	}
-	if n := b.count(`SELECT count(*) FROM fin_transaction`); n != 1 {
-		t.Errorf("%d transactions after the second fetch, want 1", n)
+	if n := b.count(`SELECT count(*) FROM fin_transaction`); n != 2 {
+		t.Errorf("%d transactions after the second fetch, want 2", n)
 	}
 
 	// Changed where drafts are changed, it is another draft, and the invoice goes with it.
@@ -173,7 +179,7 @@ func TestTheInvoicesFetchedOnThePagesBecomeDrafts(t *testing.T) {
 	if rec := served(pages, sentForm("/app/expenses/"+id[1]+"/confirm", url.Values{"token": {token[1]}})); rec.Code != http.StatusSeeOther {
 		t.Fatalf("confirm the draft: %d\n%s", rec.Code, rec.Body)
 	}
-	if got := b.balances(); !slices.Equal(got, []string{"國泰Cube 信用卡 -135 TWD"}) {
+	if got := b.balances(); !slices.Equal(got, []string{"國泰Cube 信用卡 -136 TWD"}) {
 		t.Errorf("the accounts hold %v, want what was confirmed", got)
 	}
 }
