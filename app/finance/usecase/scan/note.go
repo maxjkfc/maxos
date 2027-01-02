@@ -68,6 +68,7 @@ const system = `你是記帳助理。使用者給你一張圖片：收據或發�
 - date：YYYY-MM-DD。圖上是民國年就換成西元年（民國年加 1911）。只有月日沒有年時，用今天之前最近的那一個。完全沒有日期時留空。
 - amount：只寫數字，不要千分位與貨幣符號，例如 1250 或 85.5。
 - currency：從「幣別」清單裡選。圖上沒有標示而且看起來是台灣的消費時用 TWD。
+- other_amount、other_currency：同一筆在圖上同時寫了兩種幣別的金額時（例如 -$690.00 TWD 下面還有 -$21.15 USD），amount 與 currency 寫比較顯眼的那個，這兩欄寫另一個，寫法與規則相同。回饋、手續費、餘額與匯率都不是另一個金額。只有一種金額時兩欄都留空，不要自己換算。
 - account：從「帳戶」清單裡選名稱，要一字不差。只有圖上看得出付款方式時才選（卡片名稱、銀行名稱、支付工具、卡號末幾碼對得上帳戶名稱等）；看不出來就留空，不要猜。
 - amount 的小數點是句點。圖上用逗號當小數點時（例如 85,50）改寫成句點（85.50）。
 - category：從「支出類別」清單裡選最符合的一個，要一字不差，有子類別時優先選子類別（「上層/子類別」整段照寫）。真的判斷不出來才留空。
@@ -94,12 +95,14 @@ const schema = `{
           "date": {"type": "string"},
           "amount": {"type": "string"},
           "currency": {"type": "string"},
+          "other_amount": {"type": "string"},
+          "other_currency": {"type": "string"},
           "account": {"type": "string"},
           "category": {"type": "string"},
           "abroad": {"type": "string", "enum": ["yes", "no"]},
           "kind": {"type": "string", "enum": ["expense", "other"]}
         },
-        "required": ["merchant", "description", "date", "amount", "currency", "account", "category", "abroad", "kind"],
+        "required": ["merchant", "description", "date", "amount", "currency", "other_amount", "other_currency", "account", "category", "abroad", "kind"],
         "additionalProperties": false
       }
     }
@@ -111,14 +114,18 @@ const schema = `{
 // answer is what the model answers with.
 type answer struct {
 	Entries []struct {
-		Kind        string `json:"kind"`
-		Date        string `json:"date"`
-		Amount      string `json:"amount"`
-		Currency    string `json:"currency"`
-		Account     string `json:"account"`
-		Category    string `json:"category"`
-		Merchant    string `json:"merchant"`
-		Description string `json:"description"`
+		Kind     string `json:"kind"`
+		Date     string `json:"date"`
+		Amount   string `json:"amount"`
+		Currency string `json:"currency"`
+		// The same amount in another currency, when the picture has both: what was paid
+		// and what the account was charged.
+		OtherAmount   string `json:"other_amount"`
+		OtherCurrency string `json:"other_currency"`
+		Account       string `json:"account"`
+		Category      string `json:"category"`
+		Merchant      string `json:"merchant"`
+		Description   string `json:"description"`
 		// Abroad is "yes" for what was bought abroad: the rule of the account then
 		// notes the fee of that with it.
 		Abroad string `json:"abroad"`
@@ -156,11 +163,13 @@ func (s *Service) note(ctx context.Context, scan model.Scan, picture advisor.Pic
 	for _, name := range names.ExpenseCategories {
 		categories[oneLine(name, maxText)] = name
 	}
-	// How many transactions like an entry were there before this scan, and how many of
-	// them the entries so far stand for: a list has what was noted before, and may have
-	// the same coffee twice.
-	type like struct{ there, stoodFor int }
-	likes := map[string]*like{}
+	// What was charged to an account on a day before this scan noted anything on it, less
+	// what the entries so far stand for: a list has what was noted before, and may have the
+	// same coffee twice.
+	there := map[string][][]money{}
+	// Which of two currencies an account is used in more, which is asked for only when a
+	// picture has an amount in two.
+	var usual func(account, one, other string) string
 
 	for i, e := range read.Entries {
 		entry := model.ScanEntry{
@@ -181,6 +190,21 @@ func (s *Service) note(ctx context.Context, scan model.Scan, picture advisor.Pic
 		}
 		if entry.Account == "" {
 			entry.Account = fallback
+		}
+		// The same amount in the currency it is not noted in, when the picture has both.
+		var also *money
+		if other, currency := amountOf(e.OtherAmount), oneLine(e.OtherCurrency, maxText); i < usecase.MaxScanEntries && e.Kind == kindExpense &&
+			other != nil && other.IsPositive() && currency != "" && currency != entry.Currency {
+			if usual == nil {
+				if usual, err = s.usualCurrency(ctx); err != nil {
+					return result, fmt.Errorf("look for the currencies of the accounts: %w", err)
+				}
+			}
+			also = &money{amount: *other, currency: currency}
+			// The account is charged in its own currency, whichever the picture shows first.
+			if usual(entry.Account, entry.Currency, currency) == currency {
+				entry.Amount, entry.Currency, also = other, currency, moneyOf(entry)
+			}
 		}
 		_, payable := accounts[oneLine(entry.Account, maxText)]
 		_, known := categories[oneLine(entry.Category, maxText)]
@@ -216,18 +240,22 @@ func (s *Service) note(ctx context.Context, scan model.Scan, picture advisor.Pic
 			continue
 		}
 
-		key := entry.Day.Format(time.DateOnly) + "\x00" + entry.Account + "\x00" + entry.Currency + "\x00" + entry.Amount.String()
-		same := likes[key]
-		if same == nil {
-			there, err := s.there(ctx, entry)
-			if err != nil {
+		key := entry.Day.Format(time.DateOnly) + "\x00" + entry.Account
+		left, looked := there[key]
+		if !looked {
+			if left, err = s.charged(ctx, *entry.Day, entry.Account); err != nil {
 				return result, fmt.Errorf("look for what is there already: %w", err)
 			}
-			same = &like{there: there}
-			likes[key] = same
 		}
-		if same.stoodFor < same.there {
-			same.stoodFor++
+		at := like(left, moneyOf(entry))
+		if at < 0 {
+			at = like(left, also)
+		}
+		if at >= 0 {
+			left = slices.Delete(left, at, at+1)
+		}
+		there[key] = left
+		if at >= 0 {
 			skip(model.ScanSkippedTwice)
 			continue
 		}
@@ -266,33 +294,92 @@ func (s *Service) note(ctx context.Context, scan model.Scan, picture advisor.Pic
 	return result, nil
 }
 
-// there counts the transactions that are there already and are like the entry: of its day,
-// charging its account its amount in its currency, at once or in instalments, and not void.
-// Those that a scan noted are among them, which is what a picture given twice is told by.
-func (s *Service) there(ctx context.Context, entry model.ScanEntry) (int, error) {
-	n := 0
+// money is an amount in a currency.
+type money struct {
+	amount   decimal.Decimal
+	currency string
+}
+
+// moneyOf is the amount of an entry, or nothing when it was not read.
+func moneyOf(e model.ScanEntry) *money {
+	if e.Amount == nil {
+		return nil
+	}
+	return &money{amount: *e.Amount, currency: e.Currency}
+}
+
+// usualCurrency returns what tells which of two currencies an account was used in more of
+// late, by its name and their codes: nothing for one that was used in neither. What else
+// it was used in does not count, such as the coins it is topped up with.
+func (s *Service) usualCurrency(ctx context.Context) (func(account, one, other string) string, error) {
+	use, err := s.books.Use.GetUse(ctx)
+	if err != nil {
+		return nil, err
+	}
+	accounts, err := s.books.Accounts.ListAccounts(ctx, usecase.ListAccountsInput{})
+	if err != nil {
+		return nil, err
+	}
+	instruments, err := s.books.Instruments.ListInstruments(ctx, usecase.ListInstrumentsInput{})
+	if err != nil {
+		return nil, err
+	}
+	ids := make(map[string]uuid.UUID, len(accounts.Accounts))
+	for _, a := range accounts.Accounts {
+		ids[a.Name] = a.ID
+	}
+	codes := make(map[uuid.UUID]string, len(instruments.Instruments))
+	for _, i := range instruments.Instruments {
+		if i.IsCurrency {
+			codes[i.ID] = i.Code
+		}
+	}
+	return func(account, one, other string) string {
+		id, _ := model.Use(use).Usual(ids[account], func(id uuid.UUID) bool {
+			return codes[id] != "" && (codes[id] == one || codes[id] == other)
+		})
+		return codes[id]
+	}, nil
+}
+
+// like is where the first transaction is that charged the amount, or -1.
+func like(there [][]money, m *money) int {
+	if m == nil {
+		return -1
+	}
+	return slices.IndexFunc(there, func(charged []money) bool {
+		return slices.ContainsFunc(charged, func(c money) bool { return c.currency == m.currency && c.amount.Equal(m.amount) })
+	})
+}
+
+// charged is what each transaction of a day that is not void charged an account, at once or
+// in instalments. Those that a scan noted are among them, which is what a picture given
+// twice is told by.
+func (s *Service) charged(ctx context.Context, day time.Time, account string) ([][]money, error) {
+	var out [][]money
 	for offset := 0; ; offset += usecase.MaxListLimit {
 		page, err := s.books.Find.FindTransactions(ctx, usecase.FindTransactionsInput{
-			From: entry.Day, To: entry.Day, Account: entry.Account, Limit: usecase.MaxListLimit, Offset: offset,
+			From: &day, To: &day, Account: account, Limit: usecase.MaxListLimit, Offset: offset,
 		})
 		if err != nil {
-			return 0, err
+			return nil, err
 		}
 		for _, t := range page.Transactions {
 			if t.Status == string(model.StatusVoid) {
 				continue
 			}
-			if slices.ContainsFunc(t.Postings, func(p usecase.NamedPosting) bool {
+			var charged []money
+			for _, p := range t.Postings {
 				// What is paid in instalments is charged whole to the card on the list of
 				// the card, and in the ledger is owed there, not yet charged.
-				charged := p.Book == string(model.BookAccount) || p.Book == string(model.BookInstalment)
-				return charged && p.Name == entry.Account && p.Currency == entry.Currency && p.Quantity.Neg().Equal(*entry.Amount)
-			}) {
-				n++
+				if (p.Book == string(model.BookAccount) || p.Book == string(model.BookInstalment)) && p.Name == account {
+					charged = append(charged, money{amount: p.Quantity.Neg(), currency: p.Currency})
+				}
 			}
+			out = append(out, charged)
 		}
 		if !page.HasMore {
-			return n, nil
+			return out, nil
 		}
 	}
 }

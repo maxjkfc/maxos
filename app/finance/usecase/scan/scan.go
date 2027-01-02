@@ -42,6 +42,10 @@ type Books struct {
 	Context usecase.GetBookkeepingContext
 	Note    usecase.NoteExpense
 	Find    usecase.FindTransactions
+	// Use, Accounts and Instruments tell the currency an account is used in the most.
+	Use         usecase.GetUse
+	Accounts    usecase.ListAccounts
+	Instruments usecase.ListInstruments
 }
 
 // Service implements usecase.RequestScan and GetScan.
@@ -74,9 +78,10 @@ func Module() fx.Option {
 		func(
 			r repo.ScanRepo, t tx.Transactor, a advisor.Advisor,
 			names usecase.GetBookkeepingContext, note usecase.NoteExpense, find usecase.FindTransactions,
+			use usecase.GetUse, accounts usecase.ListAccounts, instruments usecase.ListInstruments,
 			clk clock.Clock, logger *slog.Logger,
 		) *Service {
-			return New(r, t, a, Books{Context: names, Note: note, Find: find}, clk, logger)
+			return New(r, t, a, Books{Context: names, Note: note, Find: find, Use: use, Accounts: accounts, Instruments: instruments}, clk, logger)
 		},
 		fx.As(new(usecase.RequestScan)),
 		fx.As(new(usecase.GetScan)),
