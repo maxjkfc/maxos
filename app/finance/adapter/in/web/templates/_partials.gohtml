@@ -77,7 +77,7 @@
 
 {{/* What a noted draft says of itself, above its buttons: what it is, its day and kind, its categories, and what it does to each account. */}}
 {{define "noted-draft"}}<div class="noted-head"><a href="{{.Href}}">{{.Title}}</a><span class="muted small">{{.Day}}・{{.Kind}}</span></div>
-{{with .Categories}}<div class="muted small">類別：{{range $i, $c := .}}{{if $i}}、{{end}}{{$c}}{{end}}</div>
+{{with .Categories}}<div class="muted small">類別：{{range $i, $c := .}}{{if $i}}、{{end}}{{$c}}{{end}}{{with $.Area}}・領域：{{.}}{{end}}</div>
 {{end}}
 {{range .Lines}}<div class="noted-head"><span class="muted small">{{.Account}}</span>{{template "amount" .Amount}}</div>
 {{end}}{{range .With}}{{$with := .}}<div id="d-{{.ID}}">{{range .Lines}}<div class="noted-head"><span class="muted small">{{$with.Label}}・{{.Account}}</span>{{template "amount" .Amount}}</div>

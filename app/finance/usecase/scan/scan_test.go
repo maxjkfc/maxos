@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -72,9 +73,14 @@ type desk struct {
 	notes   []usecase.NoteExpenseInput
 	refuses map[string]error
 	foundIn []usecase.FindTransactionsInput
+	pastIn  []usecase.FindTransactionsInput
 	// used is how often each account was used in each currency, and usedErr fails asking it.
 	used    map[uuid.UUID]map[uuid.UUID]int
 	usedErr error
+	// past are the confirmed expenses of a category that are found, newest first.
+	past     []usecase.NamedTransaction
+	pastErr  error
+	projects []usecase.BookkeepingProject
 
 	inTx, locked bool
 }
@@ -185,6 +191,8 @@ func (d *desk) GetBookkeepingContext(context.Context) (usecase.BookkeepingContex
 		IncomeCategories:  []string{"薪水"},
 		Currencies:        []string{"JPY", "TWD"},
 		Parties:           []string{"房東"},
+		Areas:             []string{"工作", "情侶", "生活"},
+		Projects:          d.projects,
 	}, nil
 }
 
@@ -202,6 +210,10 @@ func (d *desk) NoteExpense(_ context.Context, in usecase.NoteExpenseInput) (usec
 }
 
 func (d *desk) FindTransactions(_ context.Context, in usecase.FindTransactionsInput) (usecase.FindTransactionsOutput, error) {
+	if in.Category != "" {
+		d.pastIn = append(d.pastIn, in)
+		return usecase.FindTransactionsOutput{Transactions: d.past}, d.pastErr
+	}
 	d.foundIn = append(d.foundIn, in)
 	var out []usecase.NamedTransaction
 	for _, t := range d.there {
@@ -684,5 +696,56 @@ func TestAnAmountInTwoCurrenciesIsNotedInThatOfTheAccount(t *testing.T) {
 	out, _ := s.RequestScan(t.Context(), png)
 	if got, _ := s.GetScan(t.Context(), out.ID); got.Status != "failed" || len(d.notes) != 0 {
 		t.Errorf("the scan is %s with %d drafts, want failed with none", got.Status, len(d.notes))
+	}
+}
+
+// An expense counts in the budget of an area only when it has one: a draft has that of most
+// of the last ten expenses of its category, and the owner can change it.
+func TestADraftHasTheAreaOfWhatItsCategoryWasBefore(t *testing.T) {
+	was := func(area string, changes ...func(*usecase.NamedTransaction)) usecase.NamedTransaction {
+		out := usecase.NamedTransaction{ID: uuid.New(), Status: "confirmed", Area: area, Postings: []usecase.NamedPosting{{Book: "expense", Name: "飲食/午餐"}}}
+		for _, change := range changes {
+			change(&out)
+		}
+		return out
+	}
+	times := func(n int, t usecase.NamedTransaction) []usecase.NamedTransaction {
+		return slices.Repeat([]usecase.NamedTransaction{t}, n)
+	}
+	trip := func(t *usecase.NamedTransaction) { t.Project = "東京行" }
+	other := func(t *usecase.NamedTransaction) { t.Postings[0].Name = "飲食" }
+	from, to := date(2026, 11, 12), date(2026, 11, 13)
+	for name, c := range map[string]struct {
+		past     []usecase.NamedTransaction
+		projects []usecase.BookkeepingProject
+		err      error
+		want     string
+	}{
+		"most of them":                 {past: []usecase.NamedTransaction{was("情侶"), was("生活"), was("生活")}, want: "生活"},
+		"as many: the latest":          {past: []usecase.NamedTransaction{was("情侶"), was("生活")}, want: "情侶"},
+		"only the last ten":            {past: slices.Concat(times(6, was("情侶")), times(4, was("生活")), times(20, was("生活"))), want: "情侶"},
+		"those without one":            {past: slices.Concat(times(12, was("")), times(1, was("生活"))), want: "生活"},
+		"those of a project":           {past: slices.Concat(times(3, was("工作", trip)), times(1, was("生活"))), want: "生活"},
+		"those of another category":    {past: slices.Concat(times(3, was("工作", other)), times(1, was("生活"))), want: "生活"},
+		"an area that is used no more": {past: slices.Concat(times(3, was("舊的")), times(1, was("生活"))), want: "生活"},
+		"none before":                  {},
+		"cannot be looked for":         {err: errors.New("the database is away")},
+		"a day of a project":           {past: times(3, was("生活")), projects: []usecase.BookkeepingProject{{Name: "東京行", ActiveFrom: &from, ActiveTo: &to}}},
+		"a day after a project":        {past: times(3, was("生活")), projects: []usecase.BookkeepingProject{{Name: "東京行", ActiveFrom: &from, ActiveTo: &from}, {Name: "沒有日期"}}, want: "生活"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := newDesk()
+			d.past, d.projects, d.pastErr = c.past, c.projects, c.err
+			d.entries = []read{lunch(nil), lunch(func(r *read) { r.Amount = "60" })}
+			if _, err := d.service().RequestScan(t.Context(), png); err != nil || len(d.notes) != 2 {
+				t.Fatalf("%v, %d drafts were noted, want both", err, len(d.notes))
+			}
+			if d.notes[0].Area != c.want || d.notes[1].Area != c.want {
+				t.Errorf("the drafts have the areas %q and %q, want %q", d.notes[0].Area, d.notes[1].Area, c.want)
+			}
+			if c.projects == nil && (len(d.pastIn) != 1 || d.pastIn[0].Category != "飲食/午餐" || d.pastIn[0].Status != "confirmed" || d.pastIn[0].Kind != "expense") {
+				t.Errorf("what was before was looked for as %+v, want once", d.pastIn)
+			}
+		})
 	}
 }

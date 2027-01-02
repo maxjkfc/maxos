@@ -259,8 +259,10 @@ func (s *Service) FindTransactions(ctx context.Context, in usecase.FindTransacti
 		PartyID:   look.optionalOfAny("party", in.Party, dir.parties),
 		ProjectID: look.optionalOfAny("project", in.Project, dir.projects),
 		AreaID:    look.optionalOfAny("area", in.Area, dir.areas),
-		Limit:     in.Limit,
-		Offset:    in.Offset,
+
+		CategoryID: look.optionalOfAny("expense category", in.Category, dir.expenseCategories),
+		Limit:      in.Limit,
+		Offset:     in.Offset,
 	}
 	if err := look.err(); err != nil {
 		return usecase.FindTransactionsOutput{}, err

@@ -157,4 +157,20 @@ func TestAPictureGivenOnThePagesBecomesDrafts(t *testing.T) {
 	if n := b.count(`SELECT count(*) FROM fin_scan WHERE status = 'done' AND actor = $1`, ownerLogin); n != 2 {
 		t.Errorf("%d scans are stored as done for the owner, want 2", n)
 	}
+
+	// The next lunch is of the area that the last one was given, and the form of the draft
+	// changes it.
+	b.spend("50", map[string]any{"area": "旅遊", "no_project": true, "lines": []any{map[string]any{"category": "飲食/午餐", "amount": "50"}}})
+	model.read = `{"entries": [
+		{"kind": "expense", "date": "2026-11-13", "amount": "90", "currency": "TWD", "account": "國泰Cube 信用卡", "category": "飲食/午餐", "merchant": "麵店", "description": "乾麵"}
+	], "remark": ""}`
+	give()
+	drafts = served(pages, servedRequest("GET", "/app/expenses/drafts")).Body.String()
+	if !strings.Contains(drafts, "麵店 乾麵") || !strings.Contains(drafts, "類別：飲食/午餐・領域：旅遊") {
+		t.Fatalf("the draft does not have the area of the last lunch:\n%s", drafts)
+	}
+	id = draftForm.FindStringSubmatch(drafts)
+	if form := served(pages, servedRequest("GET", "/app/expenses/new?replaces="+id[1])).Body.String(); !strings.Contains(form, `<option value="旅遊" selected>`) {
+		t.Errorf("the form of the draft does not have its area:\n%s", form)
+	}
 }

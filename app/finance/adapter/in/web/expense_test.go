@@ -958,8 +958,33 @@ func TestADraftIsChangedByNotingItAgain(t *testing.T) {
 		wantNoAvoidedWords(t, "done="+done, said)
 	}
 	// The form says what the change keeps and the form does not show.
-	wantIn(t, s.page(expenseHref+"?replaces="+seqID(11).String()), "領域「家庭」", "專案「東京行」", "改了日期也不會跟著換")
-	wantIn(t, s.page(expenseHref+"?replaces="+seqID(1).String()), "沒有領域、沒有專案")
+	wantIn(t, s.page(expenseHref+"?replaces="+seqID(11).String()), `<option value="家庭" selected>`, "專案「東京行」", "改了日期也不會跟著換")
+	wantIn(t, s.page(expenseHref+"?replaces="+seqID(1).String()), "沒有專案", `<option value="">不指定</option>`)
+	// The area of an expense is what the form says: another, or none; a form without the
+	// field keeps that of the draft. What the form has no such field for keeps it too.
+	n.duplicate, n.status = false, ""
+	for _, c := range []struct {
+		form url.Values
+		want string
+	}{
+		{anExpense(fieldReplaces, seqID(11).String(), fieldArea, "工作"), "工作"},
+		{anExpense(fieldReplaces, seqID(11).String(), fieldArea, ""), ""},
+		{anExpense(fieldReplaces, seqID(11).String()), "家庭"},
+		{anExpense(fieldArea, "工作"), "工作"},
+	} {
+		n.noted = nil
+		if s.send("/app/expenses", c.form); len(n.noted) != 1 || n.noted[0].Area != c.want {
+			t.Errorf("the form %v noted %+v, want the area %q", c.form, n.noted, c.want)
+		}
+	}
+	wantIn(t, s.page(notedHref), "類別：飲食/午餐・領域：家庭")
+	wantNotIn(t, s.page(expenseHref+"?kind=income"), `name="area"`)
+	wantIn(t, s.page(expenseHref+"?area=舊的"), "不指定（「舊的」已經不能用了）")
+	n.noteErr = &usecase.UnknownNameError{What: "area", Name: "舊的"}
+	if res := s.send("/app/expenses", anExpense(fieldArea, "舊的")); refusedFor(res) != "gone" || !strings.Contains(res.Header.Get("Location"), "area=") {
+		t.Errorf("an area that is in use no more goes to %q", res.Header.Get("Location"))
+	}
+	n.noteErr = nil
 	// An area or a project of the draft that is in use no more is not something to choose again.
 	n.duplicate, n.status, n.noteErr = false, "", &usecase.UnknownNameError{What: "project", Name: "東京行"}
 	if res := s.send("/app/expenses", anExpense(fieldReplaces, seqID(11).String())); refusedFor(res) != "place" {

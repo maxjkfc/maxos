@@ -387,7 +387,9 @@ type FindTransactionsInput struct {
 	Status, Kind                  string
 	From, To                      *time.Time
 	Account, Party, Project, Area string
-	Limit, Offset                 int
+	// Category is an expense category: those under it count as well.
+	Category      string
+	Limit, Offset int
 }
 
 // FindTransactionsOutput is a page of transactions.

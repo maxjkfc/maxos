@@ -29,6 +29,8 @@ const (
 	maxAmount = 24
 	// maxRemark is the most characters of what a model said of the picture as a whole.
 	maxRemark = 300
+	// likeIt is how many of the last expenses of a category tell the area of the next.
+	likeIt = 10
 	// oldest is how far back, in years, a day that was read may be: further is a misreading.
 	oldest = 2
 	// kindExpense is what the model calls an entry that is an expense.
@@ -167,6 +169,8 @@ func (s *Service) note(ctx context.Context, scan model.Scan, picture advisor.Pic
 	// what the entries so far stand for: a list has what was noted before, and may have the
 	// same coffee twice.
 	there := map[string][][]money{}
+	// The area of each category that was noted so far.
+	areas := map[string]string{}
 	// Which of two currencies an account is used in more, which is asked for only when a
 	// picture has an amount in two.
 	var usual func(account, one, other string) string
@@ -260,6 +264,24 @@ func (s *Service) note(ctx context.Context, scan model.Scan, picture advisor.Pic
 			continue
 		}
 
+		// On a day of a project the area is that of the project, which one given here would
+		// take the place of.
+		area := ""
+		if !slices.ContainsFunc(names.Projects, func(p usecase.BookkeepingProject) bool { return under(p, *entry.Day) }) {
+			guessed, looked := areas[entry.Category]
+			if !looked {
+				if guessed, err = s.usualArea(ctx, names, entry.Category); err != nil {
+					if ctx.Err() != nil {
+						return result, fmt.Errorf("look for the area of a category: %w", err)
+					}
+					// An expense without an area is one the owner can still give it.
+					s.logger.Warn("scan: the area of a category was not found out", "scan", scan.ID, "err", err)
+				}
+				areas[entry.Category] = guessed
+			}
+			area = guessed
+		}
+
 		out, err := s.books.Note.NoteExpense(ctx, usecase.NoteExpenseInput{
 			NoteDetails: usecase.NoteDetails{
 				Source: source, Actor: scan.Actor,
@@ -268,6 +290,7 @@ func (s *Service) note(ctx context.Context, scan model.Scan, picture advisor.Pic
 				Words:          words(entry),
 				OccurredOn:     *entry.Day,
 				Description:    entry.Description,
+				Area:           area,
 			},
 			Account: entry.Account, Currency: entry.Currency,
 			Lines:   []usecase.NoteLine{{Category: entry.Category, Amount: *entry.Amount}},
@@ -292,6 +315,49 @@ func (s *Service) note(ctx context.Context, scan model.Scan, picture advisor.Pic
 		result.Entries = append(result.Entries, entry)
 	}
 	return result, nil
+}
+
+// under reports whether the day is one of the active period of the project.
+func under(p usecase.BookkeepingProject, day time.Time) bool {
+	return p.ActiveFrom != nil && p.ActiveTo != nil && !day.Before(model.DateOf(*p.ActiveFrom)) && !day.After(model.DateOf(*p.ActiveTo))
+}
+
+// usualArea is the area in use that most of the last confirmed expenses of the category
+// have, of a year and of no project, and of those as many have the one of the latest. It is
+// empty when none has one. What the owner corrects tells from then on.
+func (s *Service) usualArea(ctx context.Context, names usecase.BookkeepingContext, category string) (string, error) {
+	since := names.Today.AddDate(-1, 0, 0)
+	page, err := s.books.Find.FindTransactions(ctx, usecase.FindTransactionsInput{
+		Status: string(model.StatusConfirmed), Kind: string(model.KindExpense), Category: category,
+		From: &since, To: &names.Today, Limit: usecase.MaxListLimit,
+	})
+	if err != nil {
+		return "", err
+	}
+	times := map[string]int{}
+	var order []string
+	looked := 0
+	for _, t := range page.Transactions {
+		// Those of a category under it are listed too, and tell of that one.
+		if t.Project != "" || !slices.Contains(names.Areas, t.Area) ||
+			!slices.ContainsFunc(t.Postings, func(p usecase.NamedPosting) bool { return p.Book == string(model.BookExpense) && p.Name == category }) {
+			continue
+		}
+		if times[t.Area] == 0 {
+			order = append(order, t.Area)
+		}
+		times[t.Area]++
+		if looked++; looked == likeIt {
+			break
+		}
+	}
+	usual := ""
+	for _, area := range order {
+		if times[area] > times[usual] {
+			usual = area
+		}
+	}
+	return usual, nil
 }
 
 // money is an amount in a currency.

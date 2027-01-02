@@ -52,7 +52,7 @@ var refusedMessages = map[refusal]string{
 	"choose":    "帳戶、類別與幣別都要選。",
 	"same":      "轉出與轉入要是兩個不同的帳戶。",
 	"ambiguous": "有兩個名稱只差大小寫或空白的帳戶或類別，這裡分不出選的是哪一個。這筆請 AI 記。",
-	"gone":      "選的帳戶、類別或幣別已經不能用了。請再選一次。",
+	"gone":      "選的帳戶、類別、幣別或領域已經不能用了。請再選一次。",
 	"text":      "說明裡有不能存的字元。",
 	"rate":      "查不到這一天的匯率，這筆外幣的沒有記下來。請稍後再試，或請 AI 記並給它台幣金額。",
 	"decimals":  "金額的小數位數比這個幣別能有的多。",
@@ -100,7 +100,7 @@ func (h *handlers) noteEntry(r *http.Request) (string, error) {
 	if _, err := uuid.Parse(f.Get(fieldReplaces)); err == nil && why != "changed" {
 		back.Set(fieldReplaces, f.Get(fieldReplaces))
 	}
-	for _, name := range []string{fieldAccount, fieldTo, fieldCategory, fieldCurrency, fieldAmount, fieldDate, fieldDescription, fieldForeign} {
+	for _, name := range []string{fieldAccount, fieldTo, fieldCategory, fieldCurrency, fieldAmount, fieldDate, fieldDescription, fieldArea, fieldForeign} {
 		if value := f.Get(name); len(value) <= maxFieldLength {
 			back.Set(name, value)
 		}
@@ -165,7 +165,8 @@ func (h *handlers) note(r *http.Request, kind string, known bool) (string, error
 		Description: strings.TrimSpace(f.Get(fieldDescription)),
 	}
 	// The form is a change of a draft, which has to be there still and of the kind of the
-	// form. What the draft has and the form does not is carried over: its area, and its
+	// form. What the draft has and the form does not is carried over: its area when the
+	// form has no field for it, and its
 	// project or that it has none.
 	var old *usecase.NamedTransaction
 	if raw := f.Get(fieldReplaces); raw != "" {
@@ -183,6 +184,11 @@ func (h *handlers) note(r *http.Request, kind string, known bool) (string, error
 		old = found
 		details.Area, details.Project, details.NoProject = old.Area, old.Project, old.Project == ""
 	}
+	// Only the form of an expense has a field for the area, and one that was open since
+	// before it had is no answer to it.
+	if kind == entryExpense && f.Has(fieldArea) {
+		details.Area = f.Get(fieldArea)
+	}
 	lines := []usecase.NoteLine{{Category: category, Amount: amount}}
 	var noted usecase.NoteOutput
 	switch kind {
@@ -197,6 +203,10 @@ func (h *handlers) note(r *http.Request, kind string, known bool) (string, error
 			in.Replaces = &old.ID
 		}
 		noted, err = h.p.NoteExpense.NoteExpense(r.Context(), in)
+	}
+	var name *usecase.UnknownNameError
+	if errors.As(err, &name) && name.What == "area" && kind == entryExpense && f.Has(fieldArea) {
+		return "", refusal("gone")
 	}
 	if err != nil {
 		return "", noteRefused(err)
@@ -336,7 +346,7 @@ func noteRefused(err error) error {
 	switch {
 	case errors.As(err, &name) && (name.What == "area" || name.What == "project"):
 		// Only a change carries these, from its draft: the form has no field to choose
-		// another in.
+		// another in (an area that an expense was given in the form is not one).
 		return refusal("place")
 	case errors.As(err, &name) && name.Ambiguous:
 		return refusal("ambiguous")
