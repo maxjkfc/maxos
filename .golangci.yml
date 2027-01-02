@@ -284,7 +284,8 @@ linters:
             - go.uber.org/fx
             - github.com/maxjkfc/maxos/app/finance/domain/
             - github.com/maxjkfc/maxos/app/finance/usecase/port/
-            - github.com/maxjkfc/maxos/app/finance/usecase/usualarea
+            # A rule that several use cases share; not a use case itself.
+            - github.com/maxjkfc/maxos/app/finance/usecase/usualarea$
             - github.com/maxjkfc/maxos/app/catalog/usecase/port/in/
             - github.com/maxjkfc/maxos/app/inbox/usecase/port/in/
         finance-usecase:
