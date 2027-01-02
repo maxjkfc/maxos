@@ -299,6 +299,7 @@ func (s *Service) note(ctx context.Context, scan model.Scan, picture advisor.Pic
 		out, err := s.books.Note.NoteExpense(ctx, in)
 		// An area that cannot be used after all is no reason to lose the expense.
 		if unknown := (*usecase.UnknownNameError)(nil); errors.As(err, &unknown) && unknown.What == "area" {
+			s.logger.Warn("scan: the area of a category cannot be used", "scan", scan.ID, "entry", i, "err", err)
 			in.Area = ""
 			out, err = s.books.Note.NoteExpense(ctx, in)
 		}

@@ -49,7 +49,7 @@
 <label><span>日期</span><input type="date" name="date" value="{{.Day}}" required></label>
 <label><span>說明</span><input type="text" name="description" value="{{.Description}}" maxlength="200" autocomplete="off" enterkeyhint="done"></label>
 {{if eq .Kind "expense"}}<label><span>領域</span><select name="area">
-<option value="">{{if .AreaGone}}不指定（「{{.AreaGone}}」已經不能用了）{{else if .EditingProject}}照專案的預設領域{{else}}不指定{{end}}</option>
+<option value="">{{if .EditingProject}}照專案的預設領域{{else}}不指定{{end}}{{with .AreaGone}}（「{{.}}」已經不能用了）{{end}}</option>
 {{range .Areas}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>
 {{end}}</select></label>
 {{end}}{{if .AsksForeign}}<label class="entry-check"><input type="checkbox" name="foreign" value="1"{{if .Foreign}} checked{{end}}><span>國外交易（帳戶的規則有開手續費時，多記一筆手續費）</span></label>

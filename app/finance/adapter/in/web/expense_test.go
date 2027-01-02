@@ -991,6 +991,9 @@ func TestADraftIsChangedByNotingItAgain(t *testing.T) {
 	n.noteErr = nil
 	// Of a draft that has a project, none is the one of the project.
 	wantIn(t, s.page(expenseHref+"?replaces="+seqID(11).String()), `<option value="">照專案的預設領域</option>`)
+	n.drafts[10].Area = "舊的"
+	wantIn(t, s.page(expenseHref+"?replaces="+seqID(11).String()), `<option value="">照專案的預設領域（「舊的」已經不能用了）</option>`)
+	n.drafts[10].Area = "家庭"
 	// An income keeps its area, which its form says and has no field for; a transfer says
 	// its area where it is confirmed, though it has no category.
 	n.drafts[1].Area, n.drafts[2].Area = "工作", "家庭"
