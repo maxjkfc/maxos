@@ -259,8 +259,10 @@ func (s *Service) FindTransactions(ctx context.Context, in usecase.FindTransacti
 		PartyID:   look.optionalOfAny("party", in.Party, dir.parties),
 		ProjectID: look.optionalOfAny("project", in.Project, dir.projects),
 		AreaID:    look.optionalOfAny("area", in.Area, dir.areas),
-		Limit:     in.Limit,
-		Offset:    in.Offset,
+
+		CategoryID: look.optionalOfAny("expense category", in.Category, dir.expenseCategories),
+		Limit:      in.Limit,
+		Offset:     in.Offset,
 	}
 	if err := look.err(); err != nil {
 		return usecase.FindTransactionsOutput{}, err
@@ -324,6 +326,11 @@ func (s *Service) GetBookkeepingContext(ctx context.Context) (usecase.Bookkeepin
 			project := usecase.BookkeepingProject{Name: p.Name, ActiveToday: activeOn(p.ActivePeriod, out.Today)}
 			if p.ActivePeriod != nil {
 				project.ActiveFrom, project.ActiveTo = &p.ActivePeriod.From, &p.ActivePeriod.To
+			}
+			if p.DefaultAreaID != nil {
+				if area := nameOf(*p.DefaultAreaID, dir.areas); slices.Contains(out.Areas, area) {
+					project.DefaultArea = area
+				}
 			}
 			out.Projects = append(out.Projects, project)
 		}

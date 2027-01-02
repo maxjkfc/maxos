@@ -387,7 +387,9 @@ type FindTransactionsInput struct {
 	Status, Kind                  string
 	From, To                      *time.Time
 	Account, Party, Project, Area string
-	Limit, Offset                 int
+	// Category is an expense category: those under it count as well.
+	Category      string
+	Limit, Offset int
 }
 
 // FindTransactionsOutput is a page of transactions.
@@ -433,6 +435,9 @@ type BookkeepingProject struct {
 	Name                 string
 	ActiveToday          bool
 	ActiveFrom, ActiveTo *time.Time
+	// DefaultArea is the area that a transaction of the project goes to by itself; empty
+	// when it has none that is in use.
+	DefaultArea string
 }
 
 // NoteTrade notes something that is not a currency bought or sold for one.

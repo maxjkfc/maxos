@@ -16,6 +16,8 @@ import (
 
 	"go.uber.org/fx"
 
+	catalogusecase "github.com/maxjkfc/maxos/app/catalog/usecase/port/in/usecase"
+	"github.com/maxjkfc/maxos/app/finance/usecase/port/in/usecase"
 	financerate "github.com/maxjkfc/maxos/app/finance/usecase/port/out/rate"
 	"github.com/maxjkfc/maxos/cmd"
 )
@@ -156,5 +158,47 @@ func TestAPictureGivenOnThePagesBecomesDrafts(t *testing.T) {
 	}
 	if n := b.count(`SELECT count(*) FROM fin_scan WHERE status = 'done' AND actor = $1`, ownerLogin); n != 2 {
 		t.Errorf("%d scans are stored as done for the owner, want 2", n)
+	}
+
+	b.spend("50", map[string]any{"area": "旅遊", "no_project": true, "lines": []any{map[string]any{"category": "飲食/午餐", "amount": "50"}}})
+	// What is found by a category is of it or of one under it.
+	for category, want := range map[string]int{"飲食/午餐": 2, "飲食": 2, "娛樂": 0} {
+		got, err := b.find.FindTransactions(t.Context(), usecase.FindTransactionsInput{Category: category})
+		if err != nil || len(got.Transactions) != want {
+			t.Errorf("%d transactions of %s, %v, want %d", len(got.Transactions), category, err, want)
+		}
+	}
+	// The next lunch is of the area that the last one was given, and the form of the draft
+	// changes it.
+	model.read = `{"entries": [
+		{"kind": "expense", "date": "2026-11-13", "amount": "90", "currency": "TWD", "account": "國泰Cube 信用卡", "category": "飲食/午餐", "merchant": "麵店", "description": "乾麵"}
+	], "remark": ""}`
+	give()
+	drafts = served(pages, servedRequest("GET", "/app/expenses/drafts")).Body.String()
+	if !strings.Contains(drafts, "麵店 乾麵") || !strings.Contains(drafts, "類別：飲食/午餐・領域：旅遊") {
+		t.Fatalf("the draft does not have the area of the last lunch:\n%s", drafts)
+	}
+	id = draftForm.FindStringSubmatch(drafts)
+	if form := served(pages, servedRequest("GET", "/app/expenses/new?replaces="+id[1])).Body.String(); !strings.Contains(form, `<option value="旅遊" selected>`) {
+		t.Errorf("the form of the draft does not have its area:\n%s", form)
+	}
+
+	// On the day of the trip the area is that of the trip, whatever lunches are of.
+	made(b.ledger.CreateArea.CreateArea(t.Context(), catalogusecase.CreateAreaInput{Name: "工作"}))
+	for range 2 {
+		b.spend("70", map[string]any{"area": "工作", "no_project": true})
+	}
+	model.read = `{"entries": [
+		{"kind": "expense", "date": "2026-11-14", "amount": "91", "currency": "TWD", "account": "國泰Cube 信用卡", "category": "飲食/午餐", "merchant": "", "description": "旅途中"},
+		{"kind": "expense", "date": "2026-11-12", "amount": "92", "currency": "TWD", "account": "國泰Cube 信用卡", "category": "飲食/午餐", "merchant": "", "description": "平常日"}
+	], "remark": ""}`
+	give()
+	for _, d := range b.drafts() {
+		if want := map[string]string{"2026-11-14": "旅遊", "2026-11-12": "工作"}[d.Date]; want != "" && d.Area != want {
+			t.Errorf("the draft of %s has the area %q, want %q", d.Date, d.Area, want)
+		}
+	}
+	if n := len(b.drafts()); n != 3 {
+		t.Errorf("%d drafts wait, want 3", n)
 	}
 }

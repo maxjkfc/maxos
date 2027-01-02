@@ -55,6 +55,8 @@ type notedDraftRow struct {
 	With []notedFollower
 	// Categories are the categories it is of, each once.
 	Categories []string
+	// Area is the area it has, and empty for none.
+	Area string
 	// Lines are what it does to the accounts, and to what parties owe.
 	Lines []notedDraftLine
 	// Twice is the expense that it may be once more; nil when it is like none.
@@ -242,8 +244,8 @@ func (h *handlers) changeable(ctx context.Context, r *refs, id string) (*usecase
 // expense or an income of one category from one account, or a transfer between two, in a
 // currency that the form offers, with a description that fits its field and nothing that
 // the form has no field for (a merchant, tags, a discount, a memo, a share of a party, a
-// fee, an instalment plan, a dividend, a posting date). Its area and its project are not
-// in the form: the change carries them over (note). What it is worth in TWD is worked
+// fee, an instalment plan, a dividend, a posting date). Its project is not in the form, nor
+// is the area of what is no expense: the change carries them over (note). What it is worth in TWD is worked
 // out anew.
 func formOf(r *refs, t usecase.NamedTransaction) (url.Values, bool) {
 	if !t.Noted || t.Follows != nil || t.Status != string(model.StatusDraft) || t.Merchant != "" || len(t.Tags) > 0 || t.DividendOf != "" || t.PostedOn != nil ||
@@ -293,6 +295,7 @@ func formOf(r *refs, t usecase.NamedTransaction) (url.Values, bool) {
 	if !offered(accounts[0].Currency) {
 		return nil, false
 	}
+	filled.Set(fieldArea, t.Area)
 	filled.Set(fieldAccount, accounts[0].Name)
 	filled.Set(fieldCategory, categories[0].Name)
 	filled.Set(fieldCurrency, accounts[0].Currency)
@@ -303,7 +306,7 @@ func formOf(r *refs, t usecase.NamedTransaction) (url.Values, bool) {
 func notedDraft(r *refs, t usecase.NamedTransaction) notedDraftRow {
 	row := notedDraftRow{
 		ID: t.ID.String(), Href: "/app/transactions/" + t.ID.String(),
-		Day: webserver.FormatDate(t.OccurredOn), Kind: kindLabel(t.Kind), Title: t.Description,
+		Day: webserver.FormatDate(t.OccurredOn), Kind: kindLabel(t.Kind), Title: t.Description, Area: t.Area,
 	}
 	byCode := make(map[string]uuid.UUID, len(r.instruments))
 	for id, i := range r.instruments {

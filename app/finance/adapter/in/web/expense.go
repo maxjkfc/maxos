@@ -49,6 +49,7 @@ const (
 	fieldAccount     = "account"
 	fieldDate        = "date"
 	fieldDescription = "description"
+	fieldArea        = "area"
 )
 
 // The kinds of transaction the form notes, by the field kind; an expense when it is not
@@ -114,9 +115,14 @@ type expenseView struct {
 	// Gone says that the draft the form was to be a change of cannot be changed here.
 	Gone string
 	// EditingArea and EditingProject are the area and the project of the draft, which the
-	// change keeps whatever the form says; empty for none.
+	// change keeps whatever the form says; empty for none. An expense has a field for its
+	// area.
 	EditingArea, EditingProject string
-	Currencies                  []choice
+	// Areas are the areas that an expense can be given, and AreaGone the one that the form
+	// was to be filled with and that is in use no more.
+	Areas      []choice
+	AreaGone   string
+	Currencies []choice
 	// Categories are those of the kind; a transfer has none.
 	Categories []choiceGroup
 	// Accounts are the accounts that pay or are paid into, and ToAccounts those a
@@ -164,11 +170,11 @@ func entryKind(value string) (string, bool) {
 
 func (h *handlers) expenseForm(r *http.Request) (webserver.Page, error) {
 	ctx := r.Context()
-	q, err := queryOf(r, fieldKind, fieldKey, fieldReplaces, fieldAccount, fieldTo, fieldCategory, fieldCurrency, fieldAmount, fieldDate, fieldDescription, fieldForeign, "done", "also", "refused")
+	q, err := queryOf(r, fieldKind, fieldKey, fieldReplaces, fieldAccount, fieldTo, fieldCategory, fieldCurrency, fieldAmount, fieldDate, fieldDescription, fieldArea, fieldForeign, "done", "also", "refused")
 	if err != nil {
 		return webserver.Page{}, err
 	}
-	names, err := h.loadRefs(ctx, needAccounts|needCategories)
+	names, err := h.loadRefs(ctx, needAccounts|needCategories|needAreas)
 	if err != nil {
 		return webserver.Page{}, fail(err)
 	}
@@ -285,6 +291,15 @@ func (h *handlers) expenseForm(r *http.Request) (webserver.Page, error) {
 	}
 	if gone {
 		v.Gone = "要修改的那筆草稿已經不在了，或這裡改不了。這張表單會記成新的一筆。"
+	}
+	if kind == entryExpense {
+		asked := q.Get(fieldArea)
+		for _, area := range names.areas {
+			v.Areas = append(v.Areas, choice{Value: area, Label: area, Selected: area == asked})
+		}
+		if asked != "" && !slices.Contains(names.areas, asked) {
+			v.AreaGone = asked
+		}
 	}
 	if kind == entryExpense && h.p.GetAccountRules != nil {
 		rules, err := h.p.GetAccountRules.GetAccountRules(ctx)

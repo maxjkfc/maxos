@@ -39,6 +39,8 @@ type refs struct {
 	categories   map[uuid.UUID]usecase.Category
 	names        map[uuid.UUID]string // areas, projects, parties, tags and institutions, by id
 	accountByID  map[uuid.UUID]usecase.Account
+	// areas are the areas in use, by name.
+	areas []string
 	// notedAt is the page that the noted drafts are confirmed on, and empty when the
 	// site has none.
 	notedAt string
@@ -112,6 +114,9 @@ func (h *handlers) loadRefs(ctx context.Context, which need) (*refs, error) {
 		}
 		for _, a := range out.Areas {
 			r.names[a.ID] = a.Name
+			if a.ArchivedAt == nil {
+				r.areas = append(r.areas, a.Name)
+			}
 		}
 	}
 	if which&needProjects != 0 {
