@@ -371,6 +371,10 @@ type scanView struct {
 	Noted, Skipped []scanRow
 	Model          string
 	Input, Output  string
+	// Cost is what it cost, as the end of the sentence that says what it took.
+	Cost string
+	// Picture is the picture, and empty once it is not kept any more.
+	Picture string
 	// Drafts is the page where drafts are confirmed, and New the page that takes a picture.
 	Drafts, New string
 }
@@ -416,10 +420,22 @@ func (h *handlers) scan(r *http.Request) (webserver.Page, error) {
 		row.Why = skippedWhy(e.Skipped)
 		v.Skipped = append(v.Skipped, row)
 	}
+	pictures, err := h.pictures(r.Context())
+	if err != nil {
+		return webserver.Page{}, fail(err)
+	}
+	for _, href := range pictures {
+		if href == pictureHref(s.ID) {
+			v.Picture = href
+		}
+	}
 	page := webserver.Page{Name: "scan", Title: "圖片記帳的結果", Nav: navScan}
 	switch s.Status {
 	case string(model.AnalysisDone):
 		v.Model, v.Input, v.Output = s.Model, countText(s.InputTokens), countText(s.OutputTokens)
+		if v.Cost, err = h.costOf(r.Context(), s.ID); err != nil {
+			return webserver.Page{}, fail(err)
+		}
 	case string(model.AnalysisFailed):
 		v.Failed, v.Failure = true, scanFailure(s.Failure)
 	default:
@@ -429,4 +445,41 @@ func (h *handlers) scan(r *http.Request) (webserver.Page, error) {
 	}
 	page.Data = v
 	return page, nil
+}
+
+// pictureHref is the address of the picture of a scan.
+func pictureHref(scan uuid.UUID) string { return scansHref + "/" + scan.String() + "/picture" }
+
+// pictures are the addresses of the pictures that drafts were read off, by the ids of the
+// drafts; none on a site that is given no pictures.
+func (h *handlers) pictures(ctx context.Context) (map[string]string, error) {
+	if h.p.ListScanPictures == nil {
+		return nil, nil
+	}
+	scans, err := h.p.ListScanPictures.ListScanPictures(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]string, len(scans))
+	for draft, scan := range scans {
+		out[draft.String()] = pictureHref(scan)
+	}
+	return out, nil
+}
+
+// scanPicture is the picture of a scan, while it is kept.
+func (h *handlers) scanPicture(r *http.Request) (webserver.File, error) {
+	const gone = "這張圖已經刪掉了：從它記的草稿都確認或丟掉了。"
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		return webserver.File{}, webserver.NotFound(gone)
+	}
+	kept, err := h.p.GetScanPicture.GetScanPicture(r.Context(), id)
+	if errors.Is(err, model.ErrNotFound) {
+		return webserver.File{}, webserver.NotFound(gone)
+	}
+	if err != nil {
+		return webserver.File{}, fail(err)
+	}
+	return webserver.File{ContentType: kept.MediaType, Data: kept.Data}, nil
 }

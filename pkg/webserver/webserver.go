@@ -306,6 +306,35 @@ func (s *Site) Get(pattern string, h Handler) {
 	s.handle("GET", pattern, s.page(h))
 }
 
+// File is what a FileHandler answers with.
+type File struct {
+	// ContentType is what the data is: a browser does not guess it (Secure).
+	ContentType string
+	Data        []byte
+}
+
+// FileHandler makes the file of a request, or says why it cannot, as a Handler does.
+type FileHandler func(r *http.Request) (File, error)
+
+// GetFile serves what a page shows and is no page, such as a picture, at the pattern, as
+// Get serves a page: to the same user behind the same guard, and stored nowhere.
+func (s *Site) GetFile(pattern string, h FileHandler) {
+	if !strings.HasPrefix(pattern, Prefix+"/") {
+		s.errs = append(s.errs, fmt.Errorf("webserver: route %q is not under %s", pattern, Prefix))
+		return
+	}
+	s.handle("GET", pattern, func(w http.ResponseWriter, r *http.Request) {
+		file, err := h(r)
+		if err != nil {
+			s.renderError(w, r, err)
+			return
+		}
+		w.Header().Set("Content-Type", file.ContentType)
+		w.Header().Set("Content-Length", strconv.Itoa(len(file.Data)))
+		_, _ = w.Write(file.Data)
+	})
+}
+
 // handle registers a route, and turns the panic of net/http for a pattern that
 // clashes with another into an error of the build.
 func (s *Site) handle(method, pattern string, h http.HandlerFunc) {

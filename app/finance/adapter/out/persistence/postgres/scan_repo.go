@@ -18,7 +18,7 @@ import (
 	pkgpostgres "github.com/maxjkfc/maxos/pkg/postgres"
 )
 
-// ScanRepo implements repo.ScanRepo on the fin_scan table.
+// ScanRepo implements repo.ScanRepo on the fin_scan table and those of its pictures.
 type ScanRepo struct{ q *dbgen.Queries }
 
 var _ repo.ScanRepo = (*ScanRepo)(nil)
@@ -148,6 +148,38 @@ func (r *ScanRepo) PendingSince(ctx context.Context, since time.Time) (*uuid.UUI
 		return nil, err
 	}
 	return &id, nil
+}
+
+// KeepPicture implements repo.ScanRepo.
+func (r *ScanRepo) KeepPicture(ctx context.Context, id uuid.UUID, picture repo.ScanPicture, drafts []uuid.UUID) error {
+	return r.q.KeepScanPicture(ctx, dbgen.KeepScanPictureParams{ScanID: id, MediaType: picture.MediaType, Data: picture.Data, Drafts: drafts})
+}
+
+// Picture implements repo.ScanRepo.
+func (r *ScanRepo) Picture(ctx context.Context, id uuid.UUID) (repo.ScanPicture, error) {
+	row, err := r.q.GetScanPicture(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return repo.ScanPicture{}, model.ErrNotFound
+	}
+	return repo.ScanPicture(row), err
+}
+
+// PicturedDrafts implements repo.ScanRepo.
+func (r *ScanRepo) PicturedDrafts(ctx context.Context) (map[uuid.UUID]uuid.UUID, error) {
+	rows, err := r.q.ListPicturedDrafts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[uuid.UUID]uuid.UUID, len(rows))
+	for _, row := range rows {
+		out[row.TransactionID] = row.ScanID
+	}
+	return out, nil
+}
+
+// MoveDraft implements repo.ScanRepo.
+func (r *ScanRepo) MoveDraft(ctx context.Context, from, to uuid.UUID) error {
+	return r.q.MoveScanDraft(ctx, dbgen.MoveScanDraftParams{FromID: from, ToID: to})
 }
 
 func scanOf(row dbgen.FinScan) (model.Scan, error) {

@@ -157,7 +157,7 @@ func (s *Service) ask(ctx context.Context, a model.Analysis) (advisor.Answer, er
 	if err != nil {
 		return advisor.Answer{}, fmt.Errorf("read the figures: %w", err)
 	}
-	said, err := s.advisor.Ask(ctx, advisor.Question{System: system, Prompt: prompt})
+	said, err := s.advisor.Ask(ctx, advisor.Question{System: system, Prompt: prompt, For: model.ModelForAnalysis, Subject: a.ID})
 	if err != nil {
 		return advisor.Answer{}, err
 	}

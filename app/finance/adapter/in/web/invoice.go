@@ -73,6 +73,8 @@ type invoicesView struct {
 	// it could not read, which is empty when there was none.
 	Found, Unread string
 	Model         string
+	// Cost is what it cost, as the end of the sentence that says what it took.
+	Cost          string
 	Input, Output string
 	// Noted are the invoices that were noted as drafts, and Skipped those that were not.
 	Noted, Skipped []invoiceRow
@@ -157,6 +159,9 @@ func (h *handlers) invoices(r *http.Request) (webserver.Page, error) {
 		}
 		if last.Model != "" {
 			v.Model, v.Input, v.Output = last.Model, countText(last.InputTokens), countText(last.OutputTokens)
+			if v.Cost, err = h.costOf(r.Context(), last.ID); err != nil {
+				return webserver.Page{}, fail(err)
+			}
 		}
 		switch last.Status {
 		case string(model.AnalysisDone):

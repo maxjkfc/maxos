@@ -1,6 +1,7 @@
 package scan
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -82,6 +83,12 @@ type desk struct {
 	pastErr  error
 	projects []usecase.BookkeepingProject
 
+	// kept is the picture of each scan that was kept and keptFor its drafts; keepErr makes
+	// keeping one fail.
+	kept    map[uuid.UUID]repo.ScanPicture
+	keptFor map[uuid.UUID][]uuid.UUID
+	keepErr error
+
 	inTx, locked bool
 }
 
@@ -137,6 +144,31 @@ func (d *desk) Fail(_ context.Context, id uuid.UUID, why model.AnalysisFailure, 
 	s.Status, s.Failure, s.Entries, s.FinishedAt = model.AnalysisFailed, why, noted, &at
 	return true, nil
 }
+
+func (d *desk) KeepPicture(_ context.Context, id uuid.UUID, picture repo.ScanPicture, drafts []uuid.UUID) error {
+	if s := d.find(id); s == nil || s.Status != model.AnalysisPending {
+		return errors.New("the picture is kept after the scan is done")
+	}
+	if d.keepErr != nil {
+		return d.keepErr
+	}
+	if d.kept == nil {
+		d.kept, d.keptFor = map[uuid.UUID]repo.ScanPicture{}, map[uuid.UUID][]uuid.UUID{}
+	}
+	d.kept[id], d.keptFor[id] = picture, drafts
+	return nil
+}
+
+func (d *desk) Picture(_ context.Context, id uuid.UUID) (repo.ScanPicture, error) {
+	if p, ok := d.kept[id]; ok {
+		return p, nil
+	}
+	return repo.ScanPicture{}, model.ErrNotFound
+}
+
+func (d *desk) PicturedDrafts(context.Context) (map[uuid.UUID]uuid.UUID, error) { return nil, nil }
+
+func (d *desk) MoveDraft(context.Context, uuid.UUID, uuid.UUID) error { return nil }
 
 func (d *desk) Get(_ context.Context, id uuid.UUID) (model.Scan, error) {
 	if s := d.find(id); s != nil {
@@ -755,6 +787,44 @@ func TestADraftHasTheAreaOfWhatItsCategoryWasBefore(t *testing.T) {
 			}
 			if c.projects == nil && len(c.past) <= usecase.MaxListLimit && (len(d.pastIn) != 1 || !d.pastIn[0].From.Equal(date(2025, 11, 14)) || !d.pastIn[0].To.Equal(date(2026, 11, 14)) || d.pastIn[0].Category != "飲食/午餐" || d.pastIn[0].Status != "confirmed" || d.pastIn[0].Kind != "expense") {
 				t.Errorf("what was before was looked for as %+v, want once", d.pastIn)
+			}
+		})
+	}
+}
+
+// The picture is kept beside the drafts that were read off it and nothing else, and a scan is
+// done though its picture could not be.
+func TestThePictureIsKeptForTheDraftsThatWereReadOffIt(t *testing.T) {
+	skipped := lunch(func(r *read) { r.Kind = "other" })
+	for name, c := range map[string]struct {
+		entries []read
+		keepErr error
+		kept    int
+	}{
+		"with a draft":              {entries: []read{lunch(nil), skipped}, kept: 1},
+		"nothing noted":             {entries: []read{skipped}},
+		"one that cannot be stored": {entries: []read{lunch(nil)}, keepErr: errors.New("away")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			d := newDesk()
+			d.entries, d.keepErr = c.entries, c.keepErr
+			s := d.service()
+			out, err := s.RequestScan(t.Context(), png)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := s.GetScan(t.Context(), out.ID)
+			if err != nil || got.Status != "done" {
+				t.Fatalf("the scan is %+v, %v", got, err)
+			}
+			if len(d.kept) != c.kept || len(d.keptFor[out.ID]) != c.kept {
+				t.Fatalf("%d pictures are kept for %v", len(d.kept), d.keptFor)
+			}
+			if c.kept == 1 && (!bytes.Equal(d.kept[out.ID].Data, png.Picture) || d.keptFor[out.ID][0] != *got.Entries[0].TransactionID) {
+				t.Errorf("kept %+v for %v", d.kept[out.ID], d.keptFor[out.ID])
+			}
+			if q := d.asked[0]; q.For != model.ModelForScan || q.Subject != out.ID {
+				t.Errorf("the model is asked for %s of %s", q.For, q.Subject)
 			}
 		})
 	}

@@ -12,6 +12,6 @@
 {{end}}{{end}}</article>
 {{if .Truncated}}<p class="notice notice-refused ask-note" role="note">回答到這裡被截斷了：它寫到了長度上限，後面的沒有寫完。</p>
 {{end}}
-<p class="muted small ask-note">這是 AI（{{.Model}}）寫的，數字可能有錯，以<a href="{{.Dashboard}}">儀表板</a>和<a href="{{.Spending}}">支出</a>這兩頁為準。這次用了 {{.Input}} 個輸入 token、{{.Output}} 個輸出 token。</p>
+<p class="muted small ask-note">這是 AI（{{.Model}}）寫的，數字可能有錯，以<a href="{{.Dashboard}}">儀表板</a>和<a href="{{.Spending}}">支出</a>這兩頁為準。這次用了 {{.Input}} 個輸入 token、{{.Output}} 個輸出 token{{.Cost}}。</p>
 {{end}}<p class="notice-more"><a href="{{.Back}}">回到分析</a></p>
 {{end}}{{end}}

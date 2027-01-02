@@ -175,7 +175,7 @@ func (c *Client) Ask(ctx context.Context, q advisor.Question) (advisor.Answer, e
 		return advisor.Answer{}, fmt.Errorf("read the answer of the model: %w", unread)
 	}
 	if out.StopReason == stoppedRefused {
-		return advisor.Answer{}, advisor.ErrRefused
+		return advisor.Answer{Model: out.Model, InputTokens: out.Usage.InputTokens, OutputTokens: out.Usage.OutputTokens}, advisor.ErrRefused
 	}
 
 	var text strings.Builder

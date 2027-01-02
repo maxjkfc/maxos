@@ -112,6 +112,8 @@ type expenseView struct {
 	// Replaces is the draft that the form is a change of, and Editing what it is called;
 	// both are empty for a form that notes something new.
 	Replaces, Editing string
+	// Picture is the picture that the draft was read off, and empty for none.
+	Picture string
 	// Gone says that the draft the form was to be a change of cannot be changed here.
 	Gone string
 	// EditingArea and EditingProject are the area and the project of the draft, which the
@@ -238,6 +240,13 @@ func (h *handlers) expenseForm(r *http.Request) (webserver.Page, error) {
 		Foreign:    q.Get(fieldForeign) != "",
 		Currencies: currencyChoices(names, q.Get(fieldCurrency)),
 		Waiting:    waiting,
+	}
+	if v.Replaces != "" {
+		pictures, err := h.pictures(ctx)
+		if err != nil {
+			return webserver.Page{}, fail(err)
+		}
+		v.Picture = pictures[v.Replaces]
 	}
 	if q.Get("done") == "recorded" {
 		v.Also = alsoRecorded[q.Get("also")]

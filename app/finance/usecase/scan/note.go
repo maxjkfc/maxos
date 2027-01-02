@@ -141,7 +141,9 @@ func (s *Service) note(ctx context.Context, scan model.Scan, picture advisor.Pic
 	if err != nil {
 		return repo.ScanResult{}, fmt.Errorf("read the names: %w", err)
 	}
-	said, err := s.advisor.Ask(ctx, advisor.Question{System: system, Prompt: brief(names), Picture: &picture, Schema: []byte(schema)})
+	said, err := s.advisor.Ask(ctx, advisor.Question{
+		System: system, Prompt: brief(names), Picture: &picture, Schema: []byte(schema), For: model.ModelForScan, Subject: scan.ID,
+	})
 	if err != nil {
 		return repo.ScanResult{}, err
 	}

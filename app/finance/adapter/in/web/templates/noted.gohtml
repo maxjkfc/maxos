@@ -10,7 +10,7 @@
 </details>
 {{end}}{{if .Drafts}}<ul class="noted">
 {{range .Drafts}}<li class="card" id="d-{{.ID}}">
-{{template "said" .Said}}{{template "noted-draft" .}}{{template "twice" .Twice}}<div class="noted-actions">
+{{template "said" .Said}}{{template "noted-draft" .}}{{template "twice" .Twice}}{{template "shot" .Picture}}<div class="noted-actions">
 <form method="post" action="/app/expenses/{{.ID}}/confirm"><input type="hidden" name="token" value="{{$.Token}}"><input type="hidden" name="next" value="{{.Next}}"><button class="button-primary" type="submit" aria-label="確認 {{.Title}}">確認</button></form>
 <form method="post" action="/app/expenses/{{.ID}}/discard"><input type="hidden" name="token" value="{{$.Token}}"><input type="hidden" name="next" value="{{.Next}}"><button type="submit" aria-label="丟掉 {{.Title}}">丟掉</button></form>
 {{if .EditHref}}<a class="button" href="{{.EditHref}}" aria-label="修改 {{.Title}}">修改</a>

@@ -1,0 +1,27 @@
+{{define "content"}}{{with .Data}}
+<p class="muted small">圖片記帳、發票分類與支出分析每問一次 Claude，就照當時的公告價用 token 數算一次，讀失敗但有計費的也算。實際金額以 Anthropic 的帳單為準：稅、折扣，以及等太久而中斷的那幾次，這裡算不到。這些錢不會自動記成支出。</p>
+<section class="card hero" aria-labelledby="cost-month">
+<h2 class="card-title" id="cost-month">{{.Month}} 的花費</h2>
+<p class="hero-figure"><span class="num">{{.Total}}</span> 美元</p>
+<p class="muted small">問了 {{.Calls}} 次。</p>
+</section>
+{{with .Unpriced}}<p class="notice">有 {{.}} 次用的模型不知道單價，沒有算進合計。</p>
+{{end}}{{if .Months}}<div class="table-wrap compact">
+<table>
+<caption>每個月的花費（美元）</caption>
+<thead><tr><th scope="col">月份</th><th scope="col" class="num">圖片</th><th scope="col" class="num">發票</th><th scope="col" class="num">分析</th><th scope="col" class="num">合計</th></tr></thead>
+<tbody>
+{{range .Months}}<tr><th scope="row">{{.Month}}</th><td class="num">{{.Scan}}</td><td class="num">{{.Invoices}}</td><td class="num">{{.Analysis}}</td><td class="num">{{.Total}}</td></tr>
+{{end}}</tbody>
+</table>
+</div>
+{{end}}{{if .Recent}}<h2>最近的每一次</h2>
+<ul class="noted">
+{{range .Recent}}<li class="card">
+<div class="noted-head"><span>{{if .Href}}<a href="{{.Href}}">{{.Purpose}}</a>{{else}}{{.Purpose}}{{end}}</span><span class="num">{{.Cost}} 美元</span></div>
+<div class="muted small">{{.At}}・{{.Model}}・輸入 {{.Input}}、輸出 {{.Output}} token</div>
+</li>
+{{end}}</ul>
+{{else}}<p class="empty">還沒有問過 AI。</p>
+{{end}}
+{{end}}{{end}}

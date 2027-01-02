@@ -19,7 +19,14 @@ type ScanResult struct {
 	OutputTokens int
 }
 
-// ScanRepo stores the pictures that were given to be read, without the pictures.
+// ScanPicture is a picture as it was sent to the model.
+type ScanPicture struct {
+	MediaType string
+	Data      []byte
+}
+
+// ScanRepo stores the pictures that were given to be read: what came of each, and the
+// picture itself while a draft that was read off it waits.
 type ScanRepo interface {
 	// Lock lets one caller at a time through until its database transaction ends, as
 	// AnalysisRepo.Lock does. It must be called in a transaction.
@@ -38,4 +45,14 @@ type ScanRepo interface {
 	// PendingSince returns the last scan asked for at since or after it that is still
 	// pending, or nil when there is none.
 	PendingSince(ctx context.Context, since time.Time) (*uuid.UUID, error)
+	// KeepPicture keeps the picture of a scan for the drafts, unless none of them is a
+	// draft any more. It goes with the last of them: TransactionRepo.DropPictures.
+	KeepPicture(ctx context.Context, id uuid.UUID, picture ScanPicture, drafts []uuid.UUID) error
+	// Picture returns the picture of a scan, or model.ErrNotFound when none is kept.
+	Picture(ctx context.Context, id uuid.UUID) (ScanPicture, error)
+	// PicturedDrafts returns the scan of each draft that a picture is kept for.
+	PicturedDrafts(ctx context.Context) (map[uuid.UUID]uuid.UUID, error)
+	// MoveDraft has the picture that is kept for the draft from, if there is one, kept for
+	// to.
+	MoveDraft(ctx context.Context, from, to uuid.UUID) error
 }

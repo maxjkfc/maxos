@@ -69,7 +69,7 @@ func (s *Service) ConfirmTransactions(ctx context.Context, in usecase.ConfirmTra
 			}
 			out.Transactions = append(out.Transactions, toTransaction(next))
 		}
-		return nil
+		return s.dropPictures(ctx)
 	})
 	if err != nil {
 		return usecase.ConfirmTransactionsOutput{}, err
@@ -107,8 +107,16 @@ func (s *Service) DiscardDraft(ctx context.Context, id uuid.UUID) error {
 				}
 			}
 		}
-		return nil
+		return s.dropPictures(ctx)
 	})
+}
+
+// dropPictures deletes the pictures whose drafts are all dealt with now.
+func (s *Service) dropPictures(ctx context.Context) error {
+	if err := s.transactions.DropPictures(ctx); err != nil {
+		return fmt.Errorf("delete the pictures of the drafts: %w", err)
+	}
+	return nil
 }
 
 // VoidTransaction voids a confirmed transaction. The origin of an instalment plan

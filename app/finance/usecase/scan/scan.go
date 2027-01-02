@@ -48,7 +48,8 @@ type Books struct {
 	Instruments usecase.ListInstruments
 }
 
-// Service implements usecase.RequestScan and GetScan.
+// Service implements usecase.RequestScan, GetScan, GetScanPicture, ListScanPictures and
+// MoveScanDraft.
 type Service struct {
 	repo    repo.ScanRepo
 	tx      tx.Transactor
@@ -61,8 +62,11 @@ type Service struct {
 }
 
 var (
-	_ usecase.RequestScan = (*Service)(nil)
-	_ usecase.GetScan     = (*Service)(nil)
+	_ usecase.RequestScan      = (*Service)(nil)
+	_ usecase.GetScan          = (*Service)(nil)
+	_ usecase.GetScanPicture   = (*Service)(nil)
+	_ usecase.ListScanPictures = (*Service)(nil)
+	_ usecase.MoveScanDraft    = (*Service)(nil)
 )
 
 // New returns the use cases. A picture is read in a goroutine of its own.
@@ -70,8 +74,8 @@ func New(r repo.ScanRepo, t tx.Transactor, a advisor.Advisor, books Books, clk c
 	return &Service{repo: r, tx: t, advisor: a, books: books, clock: clk, logger: logger, spawn: func(f func()) { go f() }}
 }
 
-// Module provides the use cases to the Fx graph as usecase.RequestScan and GetScan, backed
-// by one Service. It needs a repo.ScanRepo, a tx.Transactor, an advisor.Advisor, the use
+// Module provides the use cases to the Fx graph as usecase.RequestScan, GetScan,
+// GetScanPicture, ListScanPictures and MoveScanDraft, backed by one Service. It needs a repo.ScanRepo, a tx.Transactor, an advisor.Advisor, the use
 // cases of Books, the clock and the logger.
 func Module() fx.Option {
 	return fx.Provide(fx.Annotate(
@@ -85,6 +89,9 @@ func Module() fx.Option {
 		},
 		fx.As(new(usecase.RequestScan)),
 		fx.As(new(usecase.GetScan)),
+		fx.As(new(usecase.GetScanPicture)),
+		fx.As(new(usecase.ListScanPictures)),
+		fx.As(new(usecase.MoveScanDraft)),
 	))
 }
 
@@ -146,6 +153,7 @@ func (s *Service) read(scan model.Scan, picture advisor.Picture, fallback string
 	defer cancel()
 
 	result, err := s.note(ctx, scan, picture, fallback)
+	s.keep(scan, picture, noted(result.Entries))
 	why := advisor.WhyNot(err)
 	if errors.Is(err, errUnread) {
 		why = model.AnalysisFailedUnread
@@ -164,6 +172,24 @@ func (s *Service) read(scan model.Scan, picture advisor.Picture, fallback string
 	defer cancel()
 	if _, err := s.repo.Fail(store, scan.ID, why, noted(result.Entries), s.clock.Now()); err != nil {
 		s.logger.Error("scan: the failure was not stored", "scan", scan.ID, "err", err)
+	}
+}
+
+// keep keeps the picture beside the drafts that were read off it, before the scan is done
+// and the owner is told of them. A picture that nothing was noted from is not kept, and one
+// that could not be is no reason for the scan to fail.
+func (s *Service) keep(scan model.Scan, picture advisor.Picture, noted []model.ScanEntry) {
+	if len(noted) == 0 {
+		return
+	}
+	drafts := make([]uuid.UUID, len(noted))
+	for i, e := range noted {
+		drafts[i] = *e.TransactionID
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), storeTimeout)
+	defer cancel()
+	if err := s.repo.KeepPicture(ctx, scan.ID, repo.ScanPicture(picture), drafts); err != nil {
+		s.logger.Error("scan: the picture was not kept", "scan", scan.ID, "err", err)
 	}
 }
 
@@ -196,6 +222,35 @@ func (s *Service) GetScan(ctx context.Context, id uuid.UUID) (usecase.Scan, erro
 		out.Status, out.Failure = string(model.AnalysisFailed), string(model.AnalysisFailedInterrupted)
 	}
 	return out, nil
+}
+
+// GetScanPicture implements usecase.GetScanPicture.
+func (s *Service) GetScanPicture(ctx context.Context, id uuid.UUID) (usecase.ScanPicture, error) {
+	picture, err := s.repo.Picture(ctx, id)
+	if err != nil {
+		if errors.Is(err, model.ErrNotFound) {
+			return usecase.ScanPicture{}, err
+		}
+		return usecase.ScanPicture{}, fmt.Errorf("get the picture of a scan: %w", err)
+	}
+	return usecase.ScanPicture(picture), nil
+}
+
+// ListScanPictures implements usecase.ListScanPictures.
+func (s *Service) ListScanPictures(ctx context.Context) (map[uuid.UUID]uuid.UUID, error) {
+	scans, err := s.repo.PicturedDrafts(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list the drafts that have a picture: %w", err)
+	}
+	return scans, nil
+}
+
+// MoveScanDraft implements usecase.MoveScanDraft.
+func (s *Service) MoveScanDraft(ctx context.Context, from, to uuid.UUID) error {
+	if err := s.repo.MoveDraft(ctx, from, to); err != nil {
+		return fmt.Errorf("keep the picture of a draft that was changed: %w", err)
+	}
+	return nil
 }
 
 // startOfDay is when the day of now began, where now is.

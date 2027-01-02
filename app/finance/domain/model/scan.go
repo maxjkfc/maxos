@@ -59,7 +59,7 @@ type ScanEntry struct {
 }
 
 // Scan is a picture that the owner gave a model to read transactions off, and what came of
-// it. The picture is not kept. A scan that failed keeps what was noted before it did.
+// it. The picture is kept apart, and only while a draft read off it waits. A scan that failed keeps what was noted before it did.
 type Scan struct {
 	ID      uuid.UUID
 	Status  AnalysisStatus

@@ -220,6 +220,11 @@ func (r *TransactionRepo) Delete(ctx context.Context, id uuid.UUID) error {
 	return nil
 }
 
+// DropPictures implements repo.TransactionRepo.
+func (r *TransactionRepo) DropPictures(ctx context.Context) error {
+	return r.q.DropSettledPictures(ctx)
+}
+
 // List returns the transactions that match the filter, newest first. The order
 // and the paging are decided by the statement of listIDs; the rows themselves,
 // and their postings and tags, are then read by the generated queries.

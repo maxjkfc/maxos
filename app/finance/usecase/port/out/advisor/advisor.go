@@ -7,6 +7,8 @@ import (
 	"context"
 	"errors"
 
+	"github.com/google/uuid"
+
 	"github.com/maxjkfc/maxos/app/finance/domain/model"
 )
 
@@ -51,6 +53,10 @@ type Question struct {
 	// Schema, when set, is a JSON Schema: the text of the answer is then JSON that fits
 	// it, unless the answer is cut short.
 	Schema []byte
+	// For is what the answer is for, and Subject which analysis, scan or fetch: what it
+	// costs is kept by them, and neither is sent.
+	For     model.ModelPurpose
+	Subject uuid.UUID
 }
 
 // Picture is a picture as a model takes it: a JPEG, PNG, WebP or GIF of a few megabytes.
@@ -72,6 +78,7 @@ type Answer struct {
 }
 
 // Advisor asks a model once and returns what it said. It keeps nothing of what it is asked.
+// With an error, the answer has the model and what it took when that is known.
 type Advisor interface {
 	Ask(ctx context.Context, q Question) (Answer, error)
 }

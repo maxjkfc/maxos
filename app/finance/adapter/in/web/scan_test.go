@@ -131,7 +131,7 @@ func TestThePagesOfTheScansAreOnlyWhereAModelCanBeAsked(t *testing.T) {
 		`<input type="file" name="picture" accept="image/jpeg,image/png" required>`,
 		`<option value="">不指定：看不出來的就不記</option>`, `<option value="信用卡">信用卡</option>`,
 		// What is sent is said before it is sent.
-		"把這張圖片送到 Anthropic 的 Claude API", "今天的日期、帳戶的名稱與種類、支出類別的名稱與幣別代碼", "拍攝地點、時間與手機型號不會送出去", "圖片不會存下來", "只會記成草稿",
+		"把這張圖片送到 Anthropic 的 Claude API", "今天的日期、帳戶的名稱與種類、支出類別的名稱與幣別代碼", "拍攝地點、時間與手機型號不會送出去", "草稿都確認或丟掉後自動刪掉；沒有記成任何草稿的不留", "只會記成草稿",
 	)
 	// An account that is archived is none to fall back on.
 	wantNotIn(t, page, "舊存摺")
